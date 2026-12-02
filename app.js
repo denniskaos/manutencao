@@ -1449,23 +1449,41 @@ async function apagarHora(id){
   if(error){ S.horas[id] = h; writeErr(error); if(fhTec) openFolha(fhTec); else render(); }
 }
 // escritório: ver a semana de um técnico, imprimir a folha e (só o dono) a declaração
+// seleção de vários registos de horas para apagar de uma vez (só o dono)
+let FH_MODO = false, FH_SEL = new Set();
+const fhCk = on => `<span class="fh-ck${on ? " on" : ""}" aria-hidden="true"></span>`;
+async function fhRedesenhar(){ const y = $("#sheet").scrollTop; await openFolha(fhTec); $("#sheet").scrollTop = y; }
+function fhModo(on){ if(!VE_STOCK()) return; FH_MODO = !!on; FH_SEL = new Set(); fhRedesenhar(); }
+function fhTog(id){ FH_SEL.has(id) ? FH_SEL.delete(id) : FH_SEL.add(id); fhRedesenhar(); }
+function fhDia(d){ const ls = Object.values(S.horas).filter(h => h.tecnico === fhTec && h.dia === d); const todos = ls.every(h => FH_SEL.has(h.id)); for(const h of ls) todos ? FH_SEL.delete(h.id) : FH_SEL.add(h.id); fhRedesenhar(); }
+async function fhApagarSel(){
+  if(!VE_STOCK()) return;
+  const ids = [...FH_SEL].filter(id => S.horas[id]); if(!ids.length) return;
+  const guard = ids.map(id => S.horas[id]); for(const id of ids) delete S.horas[id];
+  FH_MODO = false; FH_SEL = new Set(); openFolha(fhTec); toast(`${ids.length} ${ids.length === 1 ? "registo apagado" : "registos apagados"}.`);
+  const { error } = await sb.from("horas").delete().in("id", ids);
+  if(error){ for(const h of guard) S.horas[h.id] = h; writeErr(error); openFolha(fhTec); }
+}
 async function openFolha(tec, ini){
   if(!VE_STOCK() && !(tec === ME && (S.equipa[ME] || {}).folhaVer)) return;
+  if(tec !== fhTec || (ini && ini !== fhIni)){ FH_MODO = false; FH_SEL = new Set(); }
   fhTec = tec; if(ini) fhIni = ini; if(!fhIni) fhIni = segDe(today());
   const fim = addDays(fhIni, 6);
   if(!horasDe(tec, fhIni, fim).length) await carregarHoras(tec, fhIni, fim);
   const l = horasDe(tec, fhIni, fim); const tot = l.reduce((a, h) => a + h.minutos, 0);
   const dias = {}; for(const h of l) (dias[h.dia] ||= []).push(h);
-  const cartoes = Object.keys(dias).sort().map(d => `<div class="fh-dia"><span>${diaCurto(d)}</span><span>${hm(dias[d].reduce((a, h) => a + h.minutos, 0))}</span></div>` + dias[d].map(h => `<div class="fh-r" onclick="openHora('${h.id}')"><span class="p">${esc(localH(h))}</span><span class="t">${hm(h.minutos)}</span><span class="h">${esc(h.entrada)} – ${esc(h.saida)}</span><span></span>${h.descricao ? `<span class="d">${esc(h.descricao)}</span>` : ""}</div>`).join("")).join("");
+  const cartoes = Object.keys(dias).sort().map(d => `<div class="fh-dia"${FH_MODO ? ` onclick="fhDia('${d}')" style="cursor:pointer"` : ""}><span>${FH_MODO ? fhCk(dias[d].every(h => FH_SEL.has(h.id))) : ""}${diaCurto(d)}</span><span>${hm(dias[d].reduce((a, h) => a + h.minutos, 0))}</span></div>` + dias[d].map(h => `<div class="fh-r${FH_SEL.has(h.id) ? " sel" : ""}" onclick="${FH_MODO ? `fhTog('${h.id}')` : `openHora('${h.id}')`}"><span class="p">${FH_MODO ? fhCk(FH_SEL.has(h.id)) : ""}${esc(localH(h))}</span><span class="t">${hm(h.minutos)}</span><span class="h">${esc(h.entrada)} – ${esc(h.saida)}</span><span></span>${h.descricao ? `<span class="d">${esc(h.descricao)}</span>` : ""}</div>`).join("")).join("");
   openSheet("Folha de horas — " + esc(nm(tec)), `<div id="fhAdm"></div>
     <div class="fh-nav"><button class="btn sm" onclick="fhMover(-7)" aria-label="Semana anterior">‹</button><div><b>Semana ${fmtDate(fhIni).slice(0, 5)} a ${fmtDate(fim).slice(0, 5)}</b><span>${fhIni.slice(0, 4)}</span></div><button class="btn sm" onclick="fhMover(7)" aria-label="Semana seguinte">›</button></div>
     <div class="fh-mini"><div><b>${hm(tot)}</b><span>horas</span></div><div><b>${new Set(l.map(localH)).size}</b><span>prédios</span></div><div><b>${new Set(l.map(h => h.dia)).size}</b><span>dias</span></div></div>
     ${l.length ? `<div class="fh-cards">${cartoes}</div>
-      <div class="fh-tab"><table class="fh"><tr><th>Dia</th><th>Prédio / tarefa</th><th>Entrada</th><th>Saída</th><th>Total</th><th>Descrição do serviço</th></tr>${l.map(h => `<tr onclick="openHora('${h.id}')" style="cursor:pointer"><td class="m">${diaCurto(h.dia)}</td><td>${esc(localH(h))}</td><td class="m">${esc(h.entrada)}</td><td class="m">${esc(h.saida)}</td><td class="m">${hm(h.minutos)}</td><td>${esc(h.descricao)}</td></tr>`).join("")}<tr class="tt"><td colspan="4">Total da semana</td><td class="m">${hm(tot)}</td><td></td></tr></table></div>`
+      <div class="fh-tab"><table class="fh"><tr><th>Dia</th><th>Prédio / tarefa</th><th>Entrada</th><th>Saída</th><th>Total</th><th>Descrição do serviço</th></tr>${l.map(h => `<tr onclick="${FH_MODO ? `fhTog('${h.id}')` : `openHora('${h.id}')`}" style="cursor:pointer"${FH_SEL.has(h.id) ? ` class="sel"` : ""}><td class="m">${FH_MODO ? fhCk(FH_SEL.has(h.id)) : ""}${diaCurto(h.dia)}</td><td>${esc(localH(h))}</td><td class="m">${esc(h.entrada)}</td><td class="m">${esc(h.saida)}</td><td class="m">${hm(h.minutos)}</td><td>${esc(h.descricao)}</td></tr>`).join("")}<tr class="tt"><td colspan="4">Total da semana</td><td class="m">${hm(tot)}</td><td></td></tr></table></div>`
       : `<div class="list">${emptyBox("Sem horas registadas nesta semana.")}</div>`}
     <div class="fh-acoes">
       ${VE_STOCK() ? `<button class="btn pri" onclick="openDeclaracao('${tec}')"><i class=ico-print></i>Declaração</button>` : ""}
-      <div class="duo"><button class="btn" onclick="printSemana('${tec}')"><i class=ico-print></i>Imprimir semana</button><button class="btn" onclick="openHora(null,'${tec}')">+ Registar horas</button></div>
+      ${FH_MODO ? `<div class="fh-selbar"><span><b>${[...FH_SEL].filter(id => l.some(h => h.id === id)).length}</b> selecionados</span><span class="sp"></span><button class="btn" onclick="fhModo(false)">Cancelar</button><button class="btn danger" ${FH_SEL.size ? "" : "disabled"} onclick="armDelete(this, () => fhApagarSel())">Apagar selecionados</button></div>`
+        : `<div class="duo"><button class="btn" onclick="printSemana('${tec}')"><i class=ico-print></i>Imprimir semana</button><button class="btn" onclick="openHora(null,'${tec}')">+ Registar horas</button></div>
+      ${VE_STOCK() && l.length ? `<button class="btn" style="width:100%;justify-content:center" onclick="fhModo(true)"><i class=ico-check></i>Selecionar vários para apagar</button>` : ""}`}
     </div>
     <details class="fh-outro"><summary>Imprimir outro período</summary>
       <div class="grid2" style="margin-top:8px"><label class="f" style="margin:0"><span>De</span><input id="fp_de" type="date" value="${esc(fhIni)}"></label><label class="f" style="margin:0"><span>Até</span><input id="fp_ate" type="date" value="${esc(fim)}"></label></div>
@@ -3168,7 +3186,7 @@ function stockExport(){
 /* ---------- expor funções usadas no HTML ---------- */
 Object.defineProperty(window, 'stkLoc', { get: () => stkLoc, set: v => { stkLoc = v; } }); for(const [k, g, st] of [['matQ', () => matQ, v => { matQ = v; }], ['matSel', () => matSel, v => { matSel = v; }], ['otOrig', () => otOrig, v => { otOrig = v; }], ['condoPend', () => condoPend, v => { condoPend = v; }], ['listMax', () => listMax, v => { listMax = v; }], ['prevF', () => prevF, v => { prevF = v; }], ['prevTec', () => prevTec, v => { prevTec = v; }], ['prevQ', () => prevQ, v => { prevQ = v; }], ['prevOpen', () => prevOpen, v => { prevOpen = v; }]]) Object.defineProperty(window, k, { get: g, set: st });
 Object.defineProperty(window, 'stkTipo', { get: () => stkTipo, set: v => { stkTipo = v; } }); Object.defineProperty(window, 'stkPer', { get: () => stkPer, set: v => { stkPer = v; } }); Object.defineProperty(window, 'stkMovF', { get: () => stkMovF, set: v => { stkMovF = v; } }); Object.defineProperty(window, 'movLines', { get: () => movLines }); Object.defineProperty(window, 'twLines', { get: () => twLines }); Object.defineProperty(window, 'twFotos', { get: () => twFotos });
-Object.assign(window, { ftProcurar, jtAbrir, fecharTratada, openFecharTratadas, ftDesenhar, ftUma, ftTodas, ftFechar, markNotifsRead, batchUma, batchGrupo, batchTodas, go, tarefaRapida, setFolhaVer, printSemana, printPeriodo, fecharFolha, abrirFolha, openHora, hTot, guardarHora, apagarHora, openFolha, printFolha, openDeclaracao, printDeclaracao, setFolhaHoras, fhMover, mpkAbrir, mpkLista, mpkEscolher, geoInfo, geoAqui, guardarAqui, detetarPredio, mudarLocalMeteo, procLocalMeteo, escolherLocalMeteo, usarLocalizacaoMeteo, togAlmoco, mudarForn, procCondoF, sugMat, verPredio, openResumos, svcTab, setSoRegMat, poeServico, cdmVoltar, naoTerminado, setFalta, horaDia, limparHoras, tirarDia, maisDia, twDiasMud, onTempo, ajudaNotificacoes, origemEntrega, verAcessos, abrirAcessos, escolherCondo, setOculto, openDesativar, desativarPassar, setZonaResp, passarZona, atribuirPorZona, armMat, togMat, onGrpSel, mudarGrupo, empresaTexto, empresaGuardar, empresaLogo, openEntrega, apagarEntrega, confirmarApagarEntrega, guiaPronta, render, renderListOnly, openSheet, closeSheet, armDelete, filterCondoSel, onCondoChange,
+Object.assign(window, { fhModo, fhTog, fhDia, fhApagarSel, ftProcurar, jtAbrir, fecharTratada, openFecharTratadas, ftDesenhar, ftUma, ftTodas, ftFechar, markNotifsRead, batchUma, batchGrupo, batchTodas, go, tarefaRapida, setFolhaVer, printSemana, printPeriodo, fecharFolha, abrirFolha, openHora, hTot, guardarHora, apagarHora, openFolha, printFolha, openDeclaracao, printDeclaracao, setFolhaHoras, fhMover, mpkAbrir, mpkLista, mpkEscolher, geoInfo, geoAqui, guardarAqui, detetarPredio, mudarLocalMeteo, procLocalMeteo, escolherLocalMeteo, usarLocalizacaoMeteo, togAlmoco, mudarForn, procCondoF, sugMat, verPredio, openResumos, svcTab, setSoRegMat, poeServico, cdmVoltar, naoTerminado, setFalta, horaDia, limparHoras, tirarDia, maisDia, twDiasMud, onTempo, ajudaNotificacoes, origemEntrega, verAcessos, abrirAcessos, escolherCondo, setOculto, openDesativar, desativarPassar, setZonaResp, passarZona, atribuirPorZona, armMat, togMat, onGrpSel, mudarGrupo, empresaTexto, empresaGuardar, empresaLogo, openEntrega, apagarEntrega, confirmarApagarEntrega, guiaPronta, render, renderListOnly, openSheet, closeSheet, armDelete, filterCondoSel, onCondoChange,
   doLogin, logout, enablePush, openPerfil, savePerfil, changePw, newUser, createUser, openPessoa, savePessoa, resetPw, setAtivo, copyText,
   exportJSON, exportCSV, openNotifs, editCondo, saveCondo, delCondo, openCondo, editEquip, saveEquip, delEquip, openEquip,
   editPlan, savePlan, openPlan, genFromPlan, editOt, saveOt, assignOt, setEstado, toggleCk, addPart, rmPart, onNotes, onTempo,
