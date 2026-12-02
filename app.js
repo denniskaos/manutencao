@@ -1549,7 +1549,8 @@ async function printDeclaracao(tec){
   const sems = []; for(let d = segDe(ini); d <= fim; d = addDays(d, 7)){ const a = d < ini ? ini : d, b = addDays(d, 4) < fim ? addDays(d, 4) : fim; if(a <= b || l.some(h => segDe(h.dia) === d)) sems.push(d); }
   // Na declaração, as horas de "Manutenção" e "Reunião de manutenção" não aparecem à parte:
   // em cada semana são repartidas pelos prédios onde trabalhou, sempre para o que tem menos horas (de meia em meia hora).
-  const ePool = h => !h.condoId && /^(reuni[aã]o de manuten[cç][aã]o|manuten[cç][aã]o)$/i.test((h.local || "").trim());
+  // "Deixar detergentes" (em qualquer prédio) também conta como manutenção
+  const ePool = h => (!h.condoId && /^(reuni[aã]o de manuten[cç][aã]o|manuten[cç][aã]o)$/i.test((h.local || "").trim())) || /\b(deixar|levar|entregar)\s+(os\s+)?detergentes?\b/i.test(h.descricao || "");
   const lin = {}; const pool = {};
   for(const h of l){ const s0 = segDe(h.dia); if(ePool(h)){ pool[s0] = (pool[s0] || 0) + h.minutos; continue; } const k = localHC(h); (lin[k] ||= {}); lin[k][s0] = (lin[k][s0] || 0) + h.minutos; }
   for(const s0 of Object.keys(pool)){
