@@ -43,12 +43,12 @@ const COLS = {
   condominos: ["id","condoId","fracao","nome","telefone","email","notas"],
   equipamentos: ["id","condoId","nome","tipo","local","marca","modelo","serie","empresa","notas"],
   planos: ["id","titulo","condoId","equipId","zona","tecnico","periodo","inicio","ultima","checklist"],
-  ordens: ["id","titulo","condoId","equipId","zona","tecnico","tipo","prioridade","estado","data","solicitante","descricao","checklist","pecas","fotos","notas","tempo","planId","criada","criadaEm","criadoPor","deFolha","atribuida","atribuidaEm","atribuidoPor","concluida","concluidaEm","concluidoPor","deslocacoes","soMaterial","empresa","contactada","refExterna","extra","origemStock","dias","falta","jaTratada","orcDe","orcEnviado","orcValor","orcEmpresa","orcNota"],
+  ordens: ["id","titulo","condoId","equipId","zona","tecnico","tipo","prioridade","estado","data","solicitante","descricao","checklist","pecas","fotos","notas","tempo","planId","criada","criadaEm","criadoPor","deFolha","atribuida","atribuidaEm","atribuidoPor","concluida","concluidaEm","concluidoPor","deslocacoes","soMaterial","empresa","contactada","refExterna","extra","origemStock","dias","falta","jaTratada","orcDe","orcEnviado","orcValor","orcEmpresa","orcNota","agendaDia","agendaOrdem","agendaAdiada","agendaMotivo"],
 };
-const NULLABLE = new Set(["origemStock","equipId","tecnico","planId","data","inicio","ultima","criada","criadaEm","criadoPor","atribuida","atribuidaEm","atribuidoPor","concluida","concluidaEm","concluidoPor","contactada","orcEnviado","orcValor","orcDe","orcEmpresa"]);
+const NULLABLE = new Set(["origemStock","equipId","tecnico","planId","data","inicio","ultima","criada","criadaEm","criadoPor","atribuida","atribuidaEm","atribuidoPor","concluida","concluidaEm","concluidoPor","contactada","orcEnviado","orcValor","orcDe","orcEmpresa","agendaDia","agendaOrdem","agendaMotivo"]);
 const snake = k => k.replace(/[A-Z]/g, m => "_" + m.toLowerCase());
 const camel = k => k.replace(/_([a-z])/g, (_, c) => c.toUpperCase());
-function toRow(table, o){ const r = {}; for(const k of COLS[table]){ if(!(k in o)) continue; let v = o[k]; if(NULLABLE.has(k) && (v === "" || v === undefined)) v = null; if(k === "periodo" || k === "tempo") v = Number(v) || 0; if(k === "deslocacoes") v = (v === "" || v === undefined) ? 1 : (Number(v) || 0); if(k === "soMaterial" || k === "jaTratada" || k === "deFolha") v = v === true; r[snake(k)] = v; } return r; }
+function toRow(table, o){ const r = {}; for(const k of COLS[table]){ if(!(k in o)) continue; let v = o[k]; if(NULLABLE.has(k) && (v === "" || v === undefined)) v = null; if(k === "periodo" || k === "tempo" || k === "agendaAdiada") v = Number(v) || 0; if(k === "deslocacoes") v = (v === "" || v === undefined) ? 1 : (Number(v) || 0); if(k === "soMaterial" || k === "jaTratada" || k === "deFolha") v = v === true; r[snake(k)] = v; } return r; }
 function fromRow(r){ const o = {}; for(const k in r){ const v = r[k]; o[camel(k)] = v === null ? "" : v; } return o; }
 
 /* ---------- estado ---------- */
@@ -486,6 +486,7 @@ const waBtn = (tel, text, label) => `<a class="btn wa" href="${esc(waLink(tel, t
 /* ---------- navegação ---------- */
 let tab = "inicio", otFilter = "ativas", condoF = "", techF = "", q = "";
 const ICONS = {
+  plano:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4.5" width="18" height="16" rx="2"/><path d="M3 9.5h18M8 2.5v4M16 2.5v4M7.5 14h3M13.5 14h3M7.5 17.5h3"/></svg>',
   apagar:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 12a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2l1-12M9 7V4h6v3"/></svg>',
   editar:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20h4L19 9l-4-4L4 16z"/><path d="M13.5 6.5l4 4"/></svg>',
   inicio:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 11l9-7 9 7v9a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/></svg>',
@@ -496,7 +497,7 @@ const ICONS = {
   equipa:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20a6.5 6.5 0 0 1 13 0M16 4.5a3.5 3.5 0 0 1 0 7M18 14.5a6.5 6.5 0 0 1 3.5 5.5"/></svg>'
 };
 const tabsFor = () => IS_ADMIN
-  ? [["inicio","Início"],["ordens","Ordens"],["prev","Preventiva"],["condos","Condomínios"],...(VE_STOCK() ? [["stock","Stock"]] : []),["equipa","Equipa"]]
+  ? [["inicio","Início"],["ordens","Ordens"],["prev","Preventiva"],["condos","Condomínios"],...(VE_STOCK() ? [["stock","Stock"]] : []),...(VE_PLANO() ? [["plano","Plano"]] : []),["equipa","Equipa"]]
   : [["inicio","Hoje"],["ordens","As minhas"],["condos","Condomínios"]];
 function go(t){
   if(t !== "inicio" && !tabHist){ try{ history.pushState({ tab: 1 }, ""); tabHist = true; }catch(e){} }
@@ -683,6 +684,7 @@ function viewInicio(){
     const mes = mine.filter(o => o.estado === "concluida" && (o.concluida||"").slice(0,7) === t.slice(0,7)).length;
     const first = ((S.equipa[ME]||{}).nome||"").split(" ")[0];
     return `<h2>Olá${first?", "+esc(first):""} <span class="mono" style="font-size:14px;color:var(--muted)">${fmtDate(t)}</span></h2>${meteoAviso()}${installBanner()}${pushBanner()}${(S.equipa[ME]||{}).assinatura ? "" : `<div class="note" style="display:flex;gap:10px;align-items:center;justify-content:space-between"><span>Guarde a sua assinatura para ela sair nos relatórios.</span><button class="btn sm pri" onclick="openPerfil()">Assinar</button></div>`}
+    ${meuDiaBloco()}
     ${folhaBloco()}
     <div class="stats">
       ${statCard(hoje.length, "Para hoje / em atraso", "otFilter='ativas';go('ordens')", true)}
@@ -1072,7 +1074,8 @@ function render(){
   if(mode !== "ok"){ $("#app").innerHTML = viewEstado(); return; }
   if(!IS_ADMIN && (tab === "prev" || tab === "equipa")) tab = "inicio";
   if(tab === "stock" && !VE_STOCK()) tab = "inicio";
-  const v = {inicio:viewInicio, ordens:viewOrdens, prev:viewPrev, condos:viewCondos, equipa:viewEquipa, stock:viewStock}[tab];
+  if(tab === "plano" && !(IS_ADMIN && VE_PLANO())) tab = "inicio";
+  const v = {inicio:viewInicio, ordens:viewOrdens, prev:viewPrev, condos:viewCondos, equipa:viewEquipa, stock:viewStock, plano:viewPlano}[tab];
   const active = document.activeElement && document.activeElement.tagName === "INPUT" && document.activeElement.classList.contains("search");
   $("#app").innerHTML = v();
   if(active){ const s = $("input.search"); if(s){ s.focus(); s.setSelectionRange(s.value.length, s.value.length); } }
@@ -3254,7 +3257,154 @@ function stockExport(){
 /* ---------- expor funções usadas no HTML ---------- */
 Object.defineProperty(window, 'stkLoc', { get: () => stkLoc, set: v => { stkLoc = v; } }); for(const [k, g, st] of [['matQ', () => matQ, v => { matQ = v; }], ['matSel', () => matSel, v => { matSel = v; }], ['otOrig', () => otOrig, v => { otOrig = v; }], ['condoPend', () => condoPend, v => { condoPend = v; }], ['listMax', () => listMax, v => { listMax = v; }], ['prevF', () => prevF, v => { prevF = v; }], ['prevTec', () => prevTec, v => { prevTec = v; }], ['prevQ', () => prevQ, v => { prevQ = v; }], ['prevOpen', () => prevOpen, v => { prevOpen = v; }]]) Object.defineProperty(window, k, { get: g, set: st });
 Object.defineProperty(window, 'stkTipo', { get: () => stkTipo, set: v => { stkTipo = v; } }); Object.defineProperty(window, 'stkPer', { get: () => stkPer, set: v => { stkPer = v; } }); Object.defineProperty(window, 'stkMovF', { get: () => stkMovF, set: v => { stkMovF = v; } }); Object.defineProperty(window, 'movLines', { get: () => movLines }); Object.defineProperty(window, 'twLines', { get: () => twLines }); Object.defineProperty(window, 'twFotos', { get: () => twFotos });
-Object.assign(window, { condoSync, condoAbrir, avalAbrir, pedirOrc, setOrc, orcAprovar, orcRecusarAbrir, orcRecusar, fhModo, fhTog, fhDia, fhApagarSel, ftProcurar, jtAbrir, fecharTratada, openFecharTratadas, ftDesenhar, ftUma, ftTodas, ftFechar, markNotifsRead, batchUma, batchGrupo, batchTodas, go, tarefaRapida, setFolhaVer, printSemana, printPeriodo, fecharFolha, abrirFolha, openHora, hTot, guardarHora, apagarHora, openFolha, printFolha, openDeclaracao, printDeclaracao, setFolhaHoras, fhMover, mpkAbrir, mpkLista, mpkEscolher, geoInfo, geoAqui, guardarAqui, detetarPredio, mudarLocalMeteo, procLocalMeteo, escolherLocalMeteo, usarLocalizacaoMeteo, togAlmoco, mudarForn, procCondoF, sugMat, verPredio, openResumos, svcTab, setSoRegMat, poeServico, cdmVoltar, naoTerminado, setFalta, horaDia, limparHoras, tirarDia, maisDia, twDiasMud, onTempo, ajudaNotificacoes, origemEntrega, verAcessos, abrirAcessos, escolherCondo, setOculto, openDesativar, desativarPassar, setZonaResp, passarZona, atribuirPorZona, armMat, togMat, onGrpSel, mudarGrupo, empresaTexto, empresaGuardar, empresaLogo, openEntrega, apagarEntrega, confirmarApagarEntrega, guiaPronta, render, renderListOnly, openSheet, closeSheet, armDelete, filterCondoSel, onCondoChange,
+/* ---------- planeamento semanal (agenda) — em teste: só contas com "ve_plano" ---------- */
+const VE_PLANO = () => !!(S.equipa[ME] || {}).vePlano;
+const AG_CAP = 360, AG_MIN = 60, AG_MESMO = 30;
+const AG_MOTIVOS = ["Falta peça / material", "Sem acesso ao local", "Precisa de orçamento", "Não houve tempo", "Outro"];
+let AG_SEM = "", AG_SEL = "";
+const agSegunda = d => { const [y, m, dd] = d.split("-").map(Number); const x = new Date(y, m - 1, dd); const w = (x.getDay() + 6) % 7; return addDays(d, -w); };
+const agDias = s => [0, 1, 2, 3, 4].map(i => addDays(s, i));
+const agProxUtil = d => { let x = addDays(d, 1); for(let i = 0; i < 7; i++){ const w = new Date(x + "T12:00").getDay(); if(w !== 0 && w !== 6) return x; x = addDays(x, 1); } return x; };
+const agIdade = o => { const c = o.criada || (o.criadaEm || "").slice(0, 10); if(!c) return 0; return Math.max(0, Math.round((new Date(today() + "T12:00") - new Date(c + "T12:00")) / 864e5)); };
+const agZona = o => { const c = S.condos[condoOf(o)]; return c ? localidade(c) : "Outras"; };
+const agCod = o => { const c = S.condos[condoOf(o)]; return c ? (c.codigo || "") : ""; };
+const agPool = tec => Object.values(S.ots).filter(o => o.tecnico === tec && ativa(o) && !o.jaTratada && !isExt(o) && !isEntrega(o));
+const agUrg = o => o.prioridade === "alta";
+const agCmp = (a, b) => (agUrg(b) - agUrg(a)) || (agIdade(b) - agIdade(a));
+function agOrdenarDia(lst){
+  const porCondo = {}; for(const o of lst){ const k = condoOf(o); (porCondo[k] = porCondo[k] || []).push(o); }
+  let grupos = Object.values(porCondo).map(g => g.sort(agCmp));
+  const ini = { lat: 41.2888, lon: -8.3405 };
+  const out = []; let pos = ini;
+  while(grupos.length){
+    let best = 0, bd = Infinity;
+    grupos.forEach((g, i) => { const c = S.condos[condoOf(g[0])]; const d = temGeo(c) && pos ? distM(pos.lat, pos.lon, +c.lat, +c.lon) : 5e7 - agIdade(g[0]); if(d < bd){ bd = d; best = i; } });
+    const g = grupos.splice(best, 1)[0]; out.push(...g);
+    const c = S.condos[condoOf(g[0])]; if(temGeo(c)) pos = { lat: +c.lat, lon: +c.lon };
+  }
+  return out;
+}
+function agSugerir(){
+  if(!(IS_ADMIN && VE_PLANO())) return;
+  const sem = AG_SEM || agSegunda(today()); const dias = agDias(sem).filter(d => d >= today());
+  if(!dias.length){ toast("Esta semana já passou."); return; }
+  let n = 0;
+  for(const t of tecsOnly()){
+    const pool = agPool(t.id).filter(o => !(o.agendaDia && o.agendaDia < sem));
+    const resto = pool.slice().sort(agCmp); const plano = {};
+    for(const d of dias){
+      if(!resto.length) break;
+      const zonas = {}; for(const o of resto){ const z = agZona(o); (zonas[z] = zonas[z] || []).push(o); }
+      const ordemZonas = Object.entries(zonas).sort((a, b) => agCmp(a[1][0], b[1][0]) || b[1].length - a[1].length).map(x => x[0]);
+      let cap = AG_CAP; const dia = []; const condosDia = new Set();
+      for(const z of ordemZonas){
+        for(const o of zonas[z]){ const custo = condosDia.has(condoOf(o)) ? AG_MESMO : AG_MIN; if(custo > cap) continue; dia.push(o); condosDia.add(condoOf(o)); cap -= custo; }
+        if(cap < AG_MESMO) break;
+      }
+      for(const o of dia) resto.splice(resto.indexOf(o), 1);
+      plano[d] = agOrdenarDia(dia);
+    }
+    const novo = {}; for(const [d, lst] of Object.entries(plano)) lst.forEach((o, i) => { novo[o.id] = [d, i + 1]; });
+    for(const o of pool){
+      const nv = novo[o.id];
+      if(nv){ if(o.agendaDia !== nv[0] || Number(o.agendaOrdem) !== nv[1]){ updOt(o.id, { agendaDia: nv[0], agendaOrdem: nv[1] }, true); n++; } }
+      else if(o.agendaDia && o.agendaDia >= dias[0]){ updOt(o.id, { agendaDia: "", agendaOrdem: "" }, true); n++; }
+    }
+  }
+  render(); toast(n ? "Plano sugerido. Ajuste o que quiser." : "O plano já estava assim.");
+}
+function agLimpar(){
+  const sem = AG_SEM || agSegunda(today()); const dias = agDias(sem);
+  let n = 0; for(const o of Object.values(S.ots)) if(ativa(o) && dias.includes(o.agendaDia)){ updOt(o.id, { agendaDia: "", agendaOrdem: "" }, true); n++; }
+  render(); toast(n + " retiradas do plano desta semana.");
+}
+function agSemana(delta){ AG_SEM = addDays(AG_SEM || agSegunda(today()), 7 * delta); AG_SEL = ""; render(); }
+function agSel(id){ AG_SEL = AG_SEL === id ? "" : id; render(); }
+function agPor(id, tec, dia){
+  const o = S.ots[id]; if(!o) return;
+  const lst = Object.values(S.ots).filter(x => x.id !== id && x.tecnico === tec && x.agendaDia === dia).sort((a, b) => (a.agendaOrdem || 0) - (b.agendaOrdem || 0));
+  const patch = { agendaDia: dia, agendaOrdem: lst.length + 1 };
+  if(o.tecnico !== tec){ Object.assign(patch, { tecnico: tec, atribuida: today(), atribuidaEm: nowIso(), atribuidoPor: ME }); }
+  updOt(id, patch, true); AG_SEL = ""; render();
+  toast(o.tecnico !== tec ? "Passou para " + nm(tec) + " — " + fmtDate(dia) : "Marcada para " + fmtDate(dia));
+}
+function agCelula(tec, dia){ if(AG_SEL) agPor(AG_SEL, tec, dia); }
+function agTirar(id){ updOt(id, { agendaDia: "", agendaOrdem: "" }, true); AG_SEL = ""; render(); toast("Retirada do plano."); }
+function agDrop(ev, tec, dia){ ev.preventDefault(); const id = ev.dataTransfer.getData("text/plain"); if(id) agPor(id, tec, dia); }
+function agChip(o, sel){
+  const idade = agIdade(o); const cls = agUrg(o) ? "ag-u" : idade > 30 ? "ag-a" : "";
+  const adi = Number(o.agendaAdiada) > 0 ? ` <span class="ag-adi" title="${esc(o.agendaMotivo || "")}">adiada ${o.agendaAdiada}x</span>` : "";
+  const feita = o.estado === "concluida" ? " ag-ok" : "";
+  return `<div class="ag-chip ${cls}${feita}${sel === o.id ? " ag-sel" : ""}" draggable="true" ondragstart="event.dataTransfer.setData('text/plain','${o.id}')" onclick="event.stopPropagation();agSel('${o.id}')" title="${esc(cName(condoOf(o)))} · ${idade} dias">${esc(agCod(o))} ${esc(o.titulo || "")}${idade > 30 && !agUrg(o) ? ` · ${idade} d` : ""}${adi}</div>`;
+}
+function viewPlano(){
+  if(!(IS_ADMIN && VE_PLANO())) return "";
+  const sem = AG_SEM || (AG_SEM = agSegunda(today())); const dias = agDias(sem);
+  const DS = ["Seg", "Ter", "Qua", "Qui", "Sex"];
+  const tecs = tecsOnly();
+  const naSemana = Object.values(S.ots).filter(o => dias.includes(o.agendaDia));
+  const fechadas = naSemana.filter(o => o.estado === "concluida").length;
+  const adiadas = Object.values(S.ots).filter(o => ativa(o) && Number(o.agendaAdiada) >= 2).length;
+  const porPlanear = tecs.reduce((a, t) => a + agPool(t.id).filter(o => !dias.includes(o.agendaDia)).length, 0);
+  const sel = AG_SEL && S.ots[AG_SEL];
+  const linhas = tecs.map(t => {
+    const cel = dias.map(d => {
+      const lst = Object.values(S.ots).filter(o => o.tecnico === t.id && o.agendaDia === d).sort((a, b) => (a.agendaOrdem || 0) - (b.agendaOrdem || 0));
+      const zonas = [...new Set(lst.map(agZona))].join(", ");
+      const min = lst.reduce((a, o, i) => a + (i && condoOf(lst[i - 1]) === condoOf(o) ? AG_MESMO : AG_MIN), 0);
+      return `<div class="ag-cel${sel ? " ag-alvo" : ""}${d === today() ? " ag-hoje" : ""}" ondragover="event.preventDefault()" ondrop="agDrop(event,'${t.id}','${d}')" onclick="agCelula('${t.id}','${d}')">
+        <div class="ag-z">${esc(zonas) || "&nbsp;"}${lst.length ? ` <span>${Math.round(min / 6) / 10} h</span>` : ""}</div>${lst.map(o => agChip(o, AG_SEL)).join("")}</div>`;
+    }).join("");
+    const resto = agPool(t.id).filter(o => !dias.includes(o.agendaDia)).length;
+    return `<div class="ag-tec"><b>${esc(t.nome)}</b><small>${resto} por planear</small></div>${cel}`;
+  }).join("");
+  const livres = tecs.map(t => { const l = agPool(t.id).filter(o => !dias.includes(o.agendaDia)).sort(agCmp); return l.length ? `<div class="ag-livre"><div class="ag-z">${esc(t.nome)} · ${l.length}</div>${l.slice(0, 40).map(o => agChip(o, AG_SEL)).join("")}${l.length > 40 ? `<div class="ag-z">+ ${l.length - 40}</div>` : ""}</div>` : ""; }).join("");
+  return `<h2>Planeamento <span class="pill" style="font-size:12px">em teste</span></h2>
+  <div class="actions" style="margin:4px 0 10px;flex-wrap:wrap"><button class="btn sm" onclick="agSemana(-1)">‹</button><b style="align-self:center">Semana de ${fmtDate(dias[0])} a ${fmtDate(dias[4])}</b><button class="btn sm" onclick="agSemana(1)">›</button><span class="sp"></span><button class="btn sm" onclick="agLimpar()">Limpar semana</button><button class="btn sm dark" onclick="agSugerir()">Sugerir plano</button></div>
+  <div class="stats">${statCard(naSemana.length, "Planeadas esta semana", "")}${statCard(fechadas, "Fechadas", "")}${statCard(adiadas, "Adiadas 2+ vezes", "")}${statCard(porPlanear, "Por planear", "")}</div>
+  ${sel ? `<div class="note ag-barra"><span>Selecionada: <b>${esc(agCod(sel))} ${esc(sel.titulo || "")}</b> — toque num dia para a mudar${sel.agendaMotivo ? `<br><small>Último motivo: ${esc(sel.agendaMotivo)}</small>` : ""}</span><span><button class="btn sm" onclick="openOt('${sel.id}')">Abrir</button>${sel.agendaDia ? `<button class="btn sm" onclick="agTirar('${sel.id}')">Tirar do plano</button>` : ""}<button class="btn sm" onclick="agSel('')">Cancelar</button></span></div>` : `<p class="muted" style="font-size:13px;margin:6px 0">Toque numa ocorrência e depois no dia (ou arraste, no computador). Vermelho = urgente · laranja = mais de 30 dias.</p>`}
+  <div class="ag-scroll"><div class="ag-grid"><div></div>${dias.map((d, i) => `<div class="ag-h${d === today() ? " ag-hoje" : ""}">${DS[i]} ${d.slice(8)}/${d.slice(5, 7)}</div>`).join("")}${linhas}</div></div>
+  <h3>Por planear</h3>${livres || `<div class="list">${emptyBox("Está tudo planeado.")}</div>`}`;
+}
+function meuDiaBloco(){
+  if(IS_ADMIN || !VE_PLANO()) return "";
+  const t = today();
+  const doDia = Object.values(S.ots).filter(o => o.tecnico === ME && o.agendaDia === t).sort((a, b) => (a.agendaOrdem || 0) - (b.agendaOrdem || 0));
+  const atras = Object.values(S.ots).filter(o => o.tecnico === ME && ativa(o) && o.agendaDia && o.agendaDia < t).sort((a, b) => a.agendaDia.localeCompare(b.agendaDia));
+  const abertas = doDia.filter(ativa);
+  if(!doDia.length && !atras.length) return `<div class="panel" style="font-size:14px"><b>O meu dia</b><br><span class="muted">Ainda não tem nada planeado para hoje.</span></div>`;
+  const paragens = [...atras, ...abertas].map(o => S.condos[condoOf(o)]).filter(Boolean);
+  const vistos = new Set(); const pts = [];
+  for(const c of paragens){ if(vistos.has(c.id)) continue; vistos.add(c.id); const p = temGeo(c) ? c.lat + "," + c.lon : c.morada; if(p) pts.push(p); }
+  const rota = pts.length ? `https://www.google.com/maps/dir/?api=1&travelmode=driving&destination=${encodeURIComponent(pts[pts.length - 1])}${pts.length > 1 ? "&waypoints=" + encodeURIComponent(pts.slice(0, -1).slice(0, 9).join("|")) : ""}` : "";
+  const item = (o, i) => { const c = S.condos[condoOf(o)]; const feita = o.estado === "concluida"; const id = agIdade(o);
+    return `<div class="md-it${feita ? " md-ok" : ""}"><div class="md-n">${feita ? "✓" : i}</div><div style="flex:1;min-width:0">
+      <div style="font-weight:600">${esc(agCod(o))} · ${esc(o.titulo || "")}</div>
+      <div class="muted" style="font-size:12.5px">${esc(c ? c.nome : "")}${id > 30 ? ` · <span style="color:#a15c07">aberta há ${id} dias</span>` : ""}${agUrg(o) ? ` · <span style="color:var(--red)">urgente</span>` : ""}</div>
+      ${feita ? "" : `<div style="display:flex;gap:6px;margin-top:6px;flex-wrap:wrap"><button class="btn sm pri" onclick="openOt('${o.id}')">Abrir</button>${rotaUrl(c) ? `<a class="btn sm" href="${rotaUrl(c)}" target="_blank" rel="noopener">Ir</a>` : ""}<button class="btn sm" onclick="agNaoAbrir('${o.id}')">Não consegui</button></div>`}</div></div>`; };
+  return `<div class="panel md"><div style="display:flex;justify-content:space-between;align-items:center"><b style="font-size:16px">O meu dia</b><span class="muted" style="font-size:13px">${doDia.filter(o => o.estado === "concluida").length} de ${doDia.length} feitas</span></div>
+    ${rota ? `<a class="btn" style="width:100%;margin:10px 0 4px;justify-content:center" href="${rota}" target="_blank" rel="noopener">Abrir percurso no mapa</a>` : ""}
+    ${atras.length ? `<div class="muted" style="font-size:12.5px;margin-top:8px">De dias anteriores</div>${atras.map((o, i) => item(o, "!")).join("")}` : ""}
+    ${doDia.length ? `${atras.length ? `<div class="muted" style="font-size:12.5px;margin-top:8px">Hoje</div>` : ""}${doDia.map((o, i) => item(o, i + 1)).join("")}` : ""}</div>`;
+}
+function agNaoAbrir(id){
+  const o = S.ots[id]; if(!o) return;
+  openSheet("Não consegui fazer", `<p style="margin-top:0"><b>${esc(agCod(o))} · ${esc(o.titulo || "")}</b></p>
+    <div class="f"><span>Porquê?</span>${AG_MOTIVOS.map((m, i) => `<label class="fatchk" style="display:flex;gap:8px;margin:6px 0"><input type="radio" name="ag_mot" value="${esc(m)}" ${i === 0 ? "checked" : ""}> ${esc(m)}</label>`).join("")}</div>
+    <label class="f"><span>Nota (opcional)</span><input id="ag_nota" placeholder="Ex.: falta o motor do portão"></label>
+    <p class="muted" style="font-size:13px">Passa para o próximo dia útil. O escritório vê o motivo.</p>
+    <div class="actions"><span class="sp"></span><button class="btn" onclick="closeSheet()">Cancelar</button><button class="btn pri" onclick="agNaoGuardar('${id}')">Guardar</button></div>`);
+}
+function agNaoGuardar(id){
+  const o = S.ots[id]; if(!o) return;
+  const r = document.querySelector("input[name=ag_mot]:checked"); const nota = val("ag_nota");
+  const motivo = (r ? r.value : "Outro") + (nota ? " — " + nota : "") + " (" + fmtDate(today()) + ")";
+  const dia = agProxUtil(today());
+  updOt(id, { agendaDia: dia, agendaOrdem: 99, agendaAdiada: (Number(o.agendaAdiada) || 0) + 1, agendaMotivo: motivo });
+  closeSheet(); toast("Passou para " + fmtDate(dia) + ".");
+}
+
+Object.assign(window, { agSugerir, agLimpar, agSemana, agSel, agPor, agCelula, agTirar, agDrop, agNaoAbrir, agNaoGuardar, condoSync, condoAbrir, avalAbrir, pedirOrc, setOrc, orcAprovar, orcRecusarAbrir, orcRecusar, fhModo, fhTog, fhDia, fhApagarSel, ftProcurar, jtAbrir, fecharTratada, openFecharTratadas, ftDesenhar, ftUma, ftTodas, ftFechar, markNotifsRead, batchUma, batchGrupo, batchTodas, go, tarefaRapida, setFolhaVer, printSemana, printPeriodo, fecharFolha, abrirFolha, openHora, hTot, guardarHora, apagarHora, openFolha, printFolha, openDeclaracao, printDeclaracao, setFolhaHoras, fhMover, mpkAbrir, mpkLista, mpkEscolher, geoInfo, geoAqui, guardarAqui, detetarPredio, mudarLocalMeteo, procLocalMeteo, escolherLocalMeteo, usarLocalizacaoMeteo, togAlmoco, mudarForn, procCondoF, sugMat, verPredio, openResumos, svcTab, setSoRegMat, poeServico, cdmVoltar, naoTerminado, setFalta, horaDia, limparHoras, tirarDia, maisDia, twDiasMud, onTempo, ajudaNotificacoes, origemEntrega, verAcessos, abrirAcessos, escolherCondo, setOculto, openDesativar, desativarPassar, setZonaResp, passarZona, atribuirPorZona, armMat, togMat, onGrpSel, mudarGrupo, empresaTexto, empresaGuardar, empresaLogo, openEntrega, apagarEntrega, confirmarApagarEntrega, guiaPronta, render, renderListOnly, openSheet, closeSheet, armDelete, filterCondoSel, onCondoChange,
   doLogin, logout, enablePush, openPerfil, savePerfil, changePw, newUser, createUser, openPessoa, savePessoa, resetPw, setAtivo, copyText,
   exportJSON, exportCSV, openNotifs, editCondo, saveCondo, delCondo, openCondo, editEquip, saveEquip, delEquip, openEquip,
   editPlan, savePlan, openPlan, genFromPlan, editOt, saveOt, assignOt, setEstado, toggleCk, addPart, rmPart, onNotes, onTempo,
