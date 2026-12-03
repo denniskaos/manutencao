@@ -273,7 +273,8 @@ async function doLogin(){
 async function logout(){
   try{ localStorage.removeItem("snap:" + ME); }catch(_){}
   try{ const reg = await navigator.serviceWorker?.ready; const s = await reg?.pushManager?.getSubscription(); if(s){ await sb.from("push_subscricoes").delete().eq("endpoint", s.endpoint); await s.unsubscribe(); } }catch(e){}
-  await sb.auth.signOut(); location.reload();
+  // só neste aparelho — os outros aparelhos da mesma pessoa continuam com a sessão aberta
+  await sb.auth.signOut({ scope: "local" }); location.reload();
 }
 
 /* ---------- notificações push ---------- */
@@ -1265,7 +1266,9 @@ async function changePw(){
 const randPw = () => { const a = "abcdefghjkmnpqrstuvwxyz23456789"; let s = ""; const r = crypto.getRandomValues(new Uint8Array(10)); for(const x of r) s += a[x % a.length]; return s; };
 async function callUsers(body){
   const { data, error } = await sb.functions.invoke("gerir-utilizadores", { body });
-  if(error){ let msg = error.message; try{ const j = await error.context.json(); msg = j.erro || msg; }catch(e){} throw new Error(msg); }
+  if(error){ let msg = error.message, st = 0; try{ st = error.context.status; const j = await error.context.json(); msg = j.erro || msg; }catch(e){}
+    if(st === 401 || /sess[aã]o inv[aá]lida/i.test(msg)) msg = "A sessão terminou neste aparelho — saia e volte a entrar.";
+    throw new Error(msg); }
   if(data && data.erro) throw new Error(data.erro);
   return data;
 }
