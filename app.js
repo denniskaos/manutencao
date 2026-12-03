@@ -45,10 +45,10 @@ const COLS = {
   planos: ["id","titulo","condoId","equipId","zona","tecnico","periodo","inicio","ultima","checklist"],
   ordens: ["id","titulo","condoId","equipId","zona","tecnico","tipo","prioridade","estado","data","solicitante","descricao","checklist","pecas","fotos","notas","tempo","planId","criada","criadaEm","criadoPor","deFolha","atribuida","atribuidaEm","atribuidoPor","concluida","concluidaEm","concluidoPor","deslocacoes","soMaterial","empresa","contactada","refExterna","extra","origemStock","dias","falta","jaTratada","orcDe","orcEnviado","orcValor","orcEmpresa","orcNota"],
 };
-const NULLABLE = new Set(["origemStock","equipId","tecnico","planId","data","inicio","ultima","criada","criadaEm","criadoPor","atribuida","atribuidaEm","atribuidoPor","concluida","concluidaEm","concluidoPor","contactada"]);
+const NULLABLE = new Set(["origemStock","equipId","tecnico","planId","data","inicio","ultima","criada","criadaEm","criadoPor","atribuida","atribuidaEm","atribuidoPor","concluida","concluidaEm","concluidoPor","contactada","orcEnviado","orcValor","orcDe","orcEmpresa"]);
 const snake = k => k.replace(/[A-Z]/g, m => "_" + m.toLowerCase());
 const camel = k => k.replace(/_([a-z])/g, (_, c) => c.toUpperCase());
-function toRow(table, o){ const r = {}; for(const k of COLS[table]){ if(!(k in o)) continue; let v = o[k]; if(NULLABLE.has(k) && (v === "" || v === undefined)) v = null; if(k === "periodo" || k === "tempo") v = Number(v) || 0; if(k === "deslocacoes") v = (v === "" || v === undefined) ? 1 : (Number(v) || 0); if(k === "soMaterial") v = v === true; r[snake(k)] = v; } return r; }
+function toRow(table, o){ const r = {}; for(const k of COLS[table]){ if(!(k in o)) continue; let v = o[k]; if(NULLABLE.has(k) && (v === "" || v === undefined)) v = null; if(k === "periodo" || k === "tempo") v = Number(v) || 0; if(k === "deslocacoes") v = (v === "" || v === undefined) ? 1 : (Number(v) || 0); if(k === "soMaterial" || k === "jaTratada" || k === "deFolha") v = v === true; r[snake(k)] = v; } return r; }
 function fromRow(r){ const o = {}; for(const k in r){ const v = r[k]; o[camel(k)] = v === null ? "" : v; } return o; }
 
 /* ---------- estado ---------- */
@@ -62,11 +62,18 @@ const chains = {};
 const semNotaGecond = n => (n || "").replace(/^\s*Responsável no Gecond:[^\n]*\n?/m, "").replace(/^\n+/, "").replace(/\n+$/, "");
 async function put(col, obj, quiet){
   if(col === "ots" && obj.tecnico && /Responsável no Gecond:/.test(obj.notas || "")) obj = { ...obj, notas: semNotaGecond(obj.notas) };
+  // ordens já existentes: envia só os campos que mudaram, para um aparelho desatualizado
+  // não apagar o material/horas/extra que outra pessoa entretanto acrescentou
+  const antes = col === "ots" ? S[col][obj.id] : null;
+  const mud = antes ? Object.keys(obj).filter(k => k !== "id" && JSON.stringify(obj[k]) !== JSON.stringify(antes[k])) : null;
   S[col][obj.id] = obj; if(!quiet) render();
+  if(mud && !mud.length) return chains[col + "/" + obj.id] || Promise.resolve();
   const table = TABLES[col]; const key = col + "/" + obj.id;
-  const row = toRow(table, obj);
+  const full = toRow(table, obj);
+  const row = mud ? Object.fromEntries(Object.entries(full).filter(([k]) => mud.some(m => snake(m) === k))) : full;
+  if(mud && !Object.keys(row).length) return chains[key] || Promise.resolve();
   chains[key] = (chains[key] || Promise.resolve()).then(async () => {
-    const q = sb.from(table).upsert(row);
+    const q = mud ? sb.from(table).update(row).eq("id", obj.id) : sb.from(table).upsert(row);
     const { data, error } = col === "ots" ? await q.select("numero").maybeSingle() : await q;
     if(error){ writeErr(error); await reloadRow(col, obj.id); }
     else if(col === "ots"){ if(data && data.numero && S.ots[obj.id] && S.ots[obj.id].numero !== data.numero){ S.ots[obj.id] = { ...S.ots[obj.id], numero: data.numero }; render(); } flushPush(); }
@@ -1198,6 +1205,7 @@ let sigDrawn = false;
 function sigInit(){
   const c = document.getElementById("sigPad"); if(!c) return;
   const r = c.getBoundingClientRect(), dpr = Math.max(1, window.devicePixelRatio || 1);
+  if(r.width < 20 || r.height < 20){ if((sigInit.n = (sigInit.n || 0) + 1) < 40) setTimeout(sigInit, 150); return; } sigInit.n = 0;
   c.width = Math.round(r.width * dpr); c.height = Math.round(r.height * dpr);
   const ctx = c.getContext("2d"); ctx.scale(dpr, dpr); ctx.lineWidth = 2.4; ctx.lineCap = "round"; ctx.lineJoin = "round"; ctx.strokeStyle = "#0b2a6b";
   sigDrawn = false; let down = false, last = null;
@@ -2553,6 +2561,8 @@ function openOt(id){
     if(keep){ const el = document.getElementById(keep.id); if(el && "value" in el){ el.value = keep.v; el.focus(); try{ el.setSelectionRange(keep.s, keep.s); }catch(e){} } }
     $("#sheet").scrollTop = st;
   });
+  // vai buscar a versão atual da ordem (o aparelho pode ter ficado desatualizado em segundo plano)
+  sb.from("ordens").select("*").eq("id", id).maybeSingle().then(({ data }) => { if(!data || !S.ots[id]) return; const f = fromRow(data); if(JSON.stringify(f) !== JSON.stringify({ ...S.ots[id], ...f })) { S.ots[id] = { ...S.ots[id], ...f }; render(); } }).catch(() => {});
 }
 
 /* ---------- relatório ---------- */
