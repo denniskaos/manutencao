@@ -1201,7 +1201,25 @@ const equipOptions = (condoId, sel) => {
 const pessoasAgrupadas = sel => { const opt = t => `<option value="${t.id}" ${t.id===sel?"selected":""}>${esc(t.nome)}</option>`; const tec = tecnicos().filter(t => t.papel !== "admin"), adm = tecnicos().filter(t => t.papel === "admin");
   return (tec.length ? `<optgroup label="Técnicos">${tec.map(opt).join("")}</optgroup>` : "") + (adm.length ? `<optgroup label="Administrativos">${adm.map(opt).join("")}</optgroup>` : ""); };
 const techOptions = sel => `<option value="">— Por atribuir —</option>` + pessoasAgrupadas(sel) + (sel && !(S.equipa[sel] && S.equipa[sel].ativo) ? `<option value="${esc(sel)}" selected>${esc(nm(sel))}</option>` : "");
-function onCondoChange(){ const s = $("#f_eq"); if(s) s.innerHTML = equipOptions(val("f_condo"), "");
+/* Zona / fração: sugere as frações e os condóminos registados no prédio escolhido */
+const fracK = f => String(f || "").trim().replace(/^(cave|garagem|-\d)/i, "0$1").replace(/^r\s*\/?\s*c\b/i, "00");
+function fracSug(){
+  const box = $("#f_zona_sug"), inp = $("#f_zona"); if(!box || !inp) return;
+  const cid = val("f_condo"); const q = inp.value.trim();
+  const lst = Object.values(S.cdm).filter(x => x.condoId === cid && (x.fracao || x.nome))
+    .filter(x => !q || hit([x.fracao, x.nome].join(" "), q))
+    .sort((a, b) => (a.fracao ? 0 : 1) - (b.fracao ? 0 : 1) || fracK(a.fracao).localeCompare(fracK(b.fracao), "pt", {numeric:true}) || (a.nome || "").localeCompare(b.nome || "", "pt"));
+  if(!lst.length || (lst.length === 1 && norm(lst[0].fracao || lst[0].nome) === norm(q))){ box.innerHTML = ""; box.classList.remove("on"); return; }
+  box.innerHTML = `<div class="fsug-t">Condóminos deste prédio</div>` + lst.slice(0, 30).map(x => `<button type="button" onmousedown="event.preventDefault()" onclick="fracPor('${x.id}')">${x.fracao ? `<b>${esc(x.fracao)}</b>` : ""}<span>${esc(x.nome || "")}</span></button>`).join("");
+  box.classList.add("on");
+}
+function fracFecha(){ const box = $("#f_zona_sug"); if(box){ box.innerHTML = ""; box.classList.remove("on"); } }
+function fracPor(id){
+  const x = S.cdm[id]; if(!x) return; const inp = $("#f_zona"); if(inp) inp.value = x.fracao || x.nome || "";
+  const sol = $("#f_sol"); if(sol && !sol.value.trim() && x.nome) sol.value = x.nome + (x.fracao ? " (" + x.fracao + ")" : "");
+  fracFecha();
+}
+function onCondoChange(){ fracFecha(); const s = $("#f_eq"); if(s) s.innerHTML = equipOptions(val("f_condo"), "");
   const t = $("#f_tec"); const r = respZona(val("f_condo"));
   if(t && r && (!t.value || t.dataset.auto === "1")){ t.value = r; t.dataset.auto = "1"; const h = $("#f_tec_h"); if(h) h.textContent = "Responsável da zona " + localidade(S.condos[val("f_condo")]) + "."; } }
 
@@ -2078,7 +2096,7 @@ function editOt(id, condoId, equipId){
     ${condoPicker(cid, true)}
     ${o.equipId ? `<div class="grid2"><label class="f"><span>Equipamento (opcional)</span><select id="f_eq">${equipOptions(cid, o.equipId)}</select></label>
     <label class="f"><span>Zona / fração</span><input id="f_zona" value="${esc(o.zona)}" placeholder="Ex.: Hall do 3º esq., garagem -1"></label></div>` : `<select id="f_eq" hidden><option value=""></option></select>
-    <label class="f"><span>Zona / fração</span><input id="f_zona" value="${esc(o.zona)}" placeholder="Ex.: Hall do 3º esq., garagem -1"></label>`}
+    <label class="f"><span>Zona / fração</span><input id="f_zona" value="${esc(o.zona)}" placeholder="Ex.: Hall do 3º esq., garagem -1" autocomplete="off" onfocus="fracSug()" oninput="fracSug()" onblur="setTimeout(fracFecha,200)"></label><div id="f_zona_sug" class="fsug"></div>`}
     ${IS_ADMIN?`<label class="f"><span>Atribuir a</span><select id="f_tec" onchange="this.dataset.auto='0'">${techOptions(o.tecnico || (!id ? respZona(cid) : ""))}</select><small id="f_tec_h" style="color:var(--muted)">${!id && !o.tecnico && respZona(cid) ? "Responsável da zona " + esc(localidade(S.condos[cid])) + "." : ""}</small></label>`:""}
     <div class="grid2"><label class="f"><span>Tipo</span>${escolhas("f_tipo", Object.entries({...TIPOS_OT, ...(TIPOS_OT_ANTIGOS[o.tipo] ? {[o.tipo]: TIPOS_OT_ANTIGOS[o.tipo]} : {})}).map(([k,l]) => [k, l]), o.tipo || "corretiva")}</label>
     <label class="f"><span>Urgência</span>${escolhas("f_pri", Object.entries(PRIOR).map(([k,v]) => [k, v[0], "u-" + k]), PRIOR[o.prioridade] ? o.prioridade : "media")}</label></div>
@@ -3454,7 +3472,7 @@ function agNaoGuardar(id){
   closeSheet(); toast("Passou para " + fmtDate(dia) + ".");
 }
 
-Object.assign(window, { agTec, agSugerir, agLimpar, agSemana, agSel, agPor, agCelula, agTirar, agDrop, agNaoAbrir, agNaoGuardar, condoSync, condoAbrir, avalAbrir, pedirOrc, setOrc, orcAprovar, orcRecusarAbrir, orcRecusar, fhModo, fhTog, fhDia, fhApagarSel, ftProcurar, jtAbrir, fecharTratada, openFecharTratadas, ftDesenhar, ftUma, ftTodas, ftFechar, markNotifsRead, batchUma, batchGrupo, batchTodas, go, tarefaRapida, setFolhaVer, printSemana, printPeriodo, fecharFolha, abrirFolha, openHora, hTot, guardarHora, apagarHora, openFolha, printFolha, openDeclaracao, printDeclaracao, setFolhaHoras, fhMover, mpkAbrir, mpkLista, mpkEscolher, geoInfo, geoAqui, guardarAqui, detetarPredio, mudarLocalMeteo, procLocalMeteo, escolherLocalMeteo, usarLocalizacaoMeteo, togAlmoco, mudarForn, procCondoF, sugMat, verPredio, openResumos, svcTab, setSoRegMat, poeServico, cdmVoltar, naoTerminado, setFalta, horaDia, limparHoras, tirarDia, maisDia, twDiasMud, onTempo, ajudaNotificacoes, origemEntrega, verAcessos, abrirAcessos, escolherCondo, setOculto, openDesativar, desativarPassar, setZonaResp, passarZona, atribuirPorZona, armMat, togMat, onGrpSel, mudarGrupo, empresaTexto, empresaGuardar, empresaLogo, openEntrega, apagarEntrega, confirmarApagarEntrega, guiaPronta, render, renderListOnly, openSheet, closeSheet, armDelete, filterCondoSel, onCondoChange,
+Object.assign(window, { fracSug, fracFecha, fracPor, agTec, agSugerir, agLimpar, agSemana, agSel, agPor, agCelula, agTirar, agDrop, agNaoAbrir, agNaoGuardar, condoSync, condoAbrir, avalAbrir, pedirOrc, setOrc, orcAprovar, orcRecusarAbrir, orcRecusar, fhModo, fhTog, fhDia, fhApagarSel, ftProcurar, jtAbrir, fecharTratada, openFecharTratadas, ftDesenhar, ftUma, ftTodas, ftFechar, markNotifsRead, batchUma, batchGrupo, batchTodas, go, tarefaRapida, setFolhaVer, printSemana, printPeriodo, fecharFolha, abrirFolha, openHora, hTot, guardarHora, apagarHora, openFolha, printFolha, openDeclaracao, printDeclaracao, setFolhaHoras, fhMover, mpkAbrir, mpkLista, mpkEscolher, geoInfo, geoAqui, guardarAqui, detetarPredio, mudarLocalMeteo, procLocalMeteo, escolherLocalMeteo, usarLocalizacaoMeteo, togAlmoco, mudarForn, procCondoF, sugMat, verPredio, openResumos, svcTab, setSoRegMat, poeServico, cdmVoltar, naoTerminado, setFalta, horaDia, limparHoras, tirarDia, maisDia, twDiasMud, onTempo, ajudaNotificacoes, origemEntrega, verAcessos, abrirAcessos, escolherCondo, setOculto, openDesativar, desativarPassar, setZonaResp, passarZona, atribuirPorZona, armMat, togMat, onGrpSel, mudarGrupo, empresaTexto, empresaGuardar, empresaLogo, openEntrega, apagarEntrega, confirmarApagarEntrega, guiaPronta, render, renderListOnly, openSheet, closeSheet, armDelete, filterCondoSel, onCondoChange,
   doLogin, logout, enablePush, openPerfil, savePerfil, changePw, newUser, createUser, openPessoa, savePessoa, resetPw, setAtivo, copyText,
   exportJSON, exportCSV, openNotifs, editCondo, saveCondo, delCondo, openCondo, editEquip, saveEquip, delEquip, openEquip,
   editPlan, savePlan, openPlan, genFromPlan, editOt, saveOt, assignOt, setEstado, toggleCk, addPart, rmPart, onNotes, onTempo,
