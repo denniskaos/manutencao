@@ -507,8 +507,26 @@ function go(t){
 function renderNav(){
   if(mode !== "ok"){ $("#nav").innerHTML = ""; return; }
   $("#nav").classList.toggle("many", tabsFor().length > 5);
-  $("#nav").innerHTML = tabsFor().map(([k,l]) => `<button class="${tab===k?"on":""}" onclick="go('${k}')">${ICONS[k]}${esc(l)}</button>`).join("");
+  $("#nav").innerHTML = tabsFor().map(([k,l]) => `<button class="${tab===k?"on":""}" onclick="go('${k}')">${ICONS[k]}<span class="nl" data-l="${esc(l)}"${NAV_CURTO[l] ? ` data-c="${esc(NAV_CURTO[l])}"` : ""}>${esc(l)}</span></button>`).join("");
+  fitNav();
 }
+/* Encolhe as letras do menu até todos os nomes caberem (o número de separadores muda de pessoa para pessoa) */
+const NAV_CURTO = { "Condomínios": "Prédios" };
+function fitNav(){
+  const bs = [...document.querySelectorAll("#nav button")]; if(!bs.length) return;
+  const ls = bs.map(b => b.querySelector(".nl")).filter(Boolean);
+  const set = fs => bs.forEach(b => { b.style.fontSize = fs ? fs + "px" : ""; b.style.letterSpacing = fs ? "-.2px" : ""; });
+  set(0); ls.forEach(t => { t.textContent = t.dataset.l || t.textContent; });
+  if(matchMedia("(min-width:1100px)").matches) return;
+  const over = () => ls.some(t => t.scrollWidth > t.clientWidth + 0.5);
+  const base = parseFloat(getComputedStyle(bs[0]).fontSize) || 12;
+  const shrink = min => { let fs = base; while(over() && fs > min){ fs = Math.round((fs - 0.25) * 100) / 100; set(fs); } };
+  shrink(9.5);
+  if(over() && ls.some(t => t.dataset.c)){ set(0); ls.forEach(t => { if(t.dataset.c) t.textContent = t.dataset.c; }); shrink(8.5); }
+}
+{ let tFit = 0; const reFit = () => { clearTimeout(tFit); tFit = setTimeout(fitNav, 80); };
+  addEventListener("resize", reFit); addEventListener("orientationchange", reFit);
+  try{ document.fonts && document.fonts.ready.then(reFit); }catch(_){} }
 /* ---------- meteorologia (IPMA, dados abertos) ---------- */
 const WX = { 1:"☀️", 2:"🌤️", 3:"⛅", 4:"☁️", 5:"🌥️", 6:"🌦️", 7:"🌦️", 8:"🌧️", 9:"🌧️", 10:"🌦️", 11:"🌧️", 12:"🌧️", 13:"🌦️", 14:"🌧️", 15:"🌦️", 16:"🌫️", 17:"🌫️", 18:"🌨️", 19:"⛈️", 20:"⛈️", 21:"🌨️", 22:"❄️", 23:"⛈️", 24:"☁️", 25:"🌥️", 26:"🌫️", 27:"☁️", 28:"🌨️", 29:"🌨️", 30:"🌨️" };
 let meteo = null, meteoPos = null, meteoNegado = false;
