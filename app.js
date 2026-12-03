@@ -24,7 +24,9 @@ const isStandalone = window.matchMedia("(display-mode: standalone)").matches || 
 
 const TIPOS_EQ = ["Elevador","Portão de garagem","Porta de entrada / fechadura","Intercomunicador / videoporteiro","Iluminação de áreas comuns","Quadro elétrico","Hidropressor / bombas de água","Bomba de esgoto / drenagem","Ventilação / desenfumagem da garagem","Extintores / SADI / incêndio","Antena / ITED","Piscina","Jardim / rega","Caldeira / AQS","Outro"];
 const PRIOR = {alta:["Alta","b-red","red"], media:["Média","b-amber","amber"], baixa:["Baixa","b-blue","blue"]};
-const ESTADOS = {aberta:"Aberta", curso:"Em curso", concluida:"Concluída"};
+const ESTADOS = {aberta:"Aberta", curso:"Em curso", concluida:"Concluída", orcamento:"Aguarda orçamento"};
+// ordens em que se trabalha (as que aguardam aprovação de orçamento ficam à parte)
+const ativa = o => o.estado === "aberta" || o.estado === "curso";
 const TIPOS_OT = {corretiva:"Corretiva / avaria", preventiva:"Preventiva", inspecao:"Inspeção / ronda", pedido:"Pedido de condómino", externa:"Avaria — empresa externa"};
 const isExt = o => o && o.tipo === "externa";
 const PERIODOS = [[7,"Semanal"],[14,"Quinzenal"],[30,"Mensal"],[90,"Trimestral"],[180,"Semestral"],[365,"Anual"]];
@@ -41,7 +43,7 @@ const COLS = {
   condominos: ["id","condoId","fracao","nome","telefone","email","notas"],
   equipamentos: ["id","condoId","nome","tipo","local","marca","modelo","serie","empresa","notas"],
   planos: ["id","titulo","condoId","equipId","zona","tecnico","periodo","inicio","ultima","checklist"],
-  ordens: ["id","titulo","condoId","equipId","zona","tecnico","tipo","prioridade","estado","data","solicitante","descricao","checklist","pecas","fotos","notas","tempo","planId","criada","criadaEm","criadoPor","deFolha","atribuida","atribuidaEm","atribuidoPor","concluida","concluidaEm","concluidoPor","deslocacoes","soMaterial","empresa","contactada","refExterna","extra","origemStock","dias","falta","jaTratada"],
+  ordens: ["id","titulo","condoId","equipId","zona","tecnico","tipo","prioridade","estado","data","solicitante","descricao","checklist","pecas","fotos","notas","tempo","planId","criada","criadaEm","criadoPor","deFolha","atribuida","atribuidaEm","atribuidoPor","concluida","concluidaEm","concluidoPor","deslocacoes","soMaterial","empresa","contactada","refExterna","extra","origemStock","dias","falta","jaTratada","orcDe","orcEnviado","orcValor","orcEmpresa","orcNota"],
 };
 const NULLABLE = new Set(["origemStock","equipId","tecnico","planId","data","inicio","ultima","criada","criadaEm","criadoPor","atribuida","atribuidaEm","atribuidoPor","concluida","concluidaEm","concluidoPor","contactada"]);
 const snake = k => k.replace(/[A-Z]/g, m => "_" + m.toLowerCase());
@@ -348,7 +350,7 @@ function planStatus(p){
   return ["Em dia", "b-green", "green", d];
 }
 const perLabel = p => (PERIODOS.find(x=>x[0]==p.periodo)||[0,"A cada "+p.periodo+" dias"])[1];
-const openOtForPlan = pid => Object.values(S.ots).find(o => o.planId === pid && o.estado !== "concluida");
+const openOtForPlan = pid => Object.values(S.ots).find(o => o.planId === pid && ativa(o));
 const myOts = () => Object.values(S.ots).filter(o => IS_ADMIN || o.tecnico === ME);
 const sortOts = arr => arr.sort((a,b) => {
   const r = {curso:0, aberta:1, concluida:2};
@@ -586,8 +588,8 @@ function renderWho(){
 
 /* ---------- itens de lista ---------- */
 function otRow(o, hideCondo){
-  const late = o.estado !== "concluida" && o.data && o.data < today();
-  const est = o.estado === "concluida" ? '<span class="badge b-green">Concluída</span>' : o.estado === "curso" ? '<span class="badge b-blue">Em curso</span>' : "";
+  const late = ativa(o) && o.data && o.data < today();
+  const est = o.estado === "concluida" ? '<span class="badge b-green">Concluída</span>' : o.estado === "curso" ? '<span class="badge b-blue">Em curso</span>' : o.estado === "orcamento" ? '<span class="badge b-amber">Aguarda orçamento</span>' : "";
   const sub = [hideCondo ? "" : cName(condoOf(o)), IS_ADMIN ? (o.tecnico ? nm(o.tecnico) : (gecResp(o) ? "Gecond: " + gecResp(o) : "Por atribuir")) : ""].filter(Boolean).join(" · ");
   const pr = o.prioridade === "alta" ? '<b style="color:var(--red)"><i class=ico-alert></i></b>' : "";
   return `<div class="prow" onclick="openOt('${o.id}')"><span class="mono pd">${esc(numOt(o) || "")}</span><span class="pn">${pr}${isTrab(o) ? "<i class=ico-wrench></i>" : ""}${esc(o.titulo)}${isExt(o) ? " <i class=ico-lift></i>" : ""}<small>${esc(sub)}</small></span>${est}<span class="badge ${late ? "b-red" : ""}" style="white-space:nowrap">${o.estado==="concluida" ? fmtDate(o.concluida) : fmtDate(o.data)}</span></div>`;
@@ -606,7 +608,7 @@ async function assignMany(key, tec){
 }
 function otItem(o, hideCondo){
   const p = PRIOR[o.prioridade] || PRIOR.media;
-  const late = o.estado !== "concluida" && o.data && o.data < today();
+  const late = ativa(o) && o.data && o.data < today();
   const ck = o.checklist || []; const done = ck.filter(c => c.ok).length;
   const est = o.estado === "concluida" ? '<span class="badge b-green">Concluída</span>' : o.estado === "curso" ? '<span class="badge b-blue">Em curso</span>' : '<span class="badge">Aberta</span>';
   const sub = [hideCondo ? "" : cName(condoOf(o)), whereTxt(o)].filter(Boolean).join(" · ");
@@ -661,15 +663,15 @@ function porTipoAdm(lista){ return blocosTipo(lista, "tp:" + techF + ":" + otFil
 function blocosTipo(lista, pref){
   const t = today(); const g = {}; for(const o of lista){ const k = grupoOc(o); (g[k] ||= []).push(o); }
   const ks = Object.keys(g).sort((a, b) => (a === "Outros") - (b === "Outros") || g[b].length - g[a].length);
-  return ks.map(k => { const os = g[k]; const atr = os.filter(o => o.estado !== "concluida" && o.data && o.data < t).length; const urg = os.filter(o => o.estado !== "concluida" && o.prioridade === "alta").length;
+  return ks.map(k => { const os = g[k]; const atr = os.filter(o => ativa(o) && o.data && o.data < t).length; const urg = os.filter(o => ativa(o) && o.prioridade === "alta").length;
     return grpBlock(pref + ":" + k, `<i class="ico-${ICO_TIPO[k] || "wrench"}"></i>${esc(k)}`, [urg ? `<span class="warnTxt">${urg} urgente${urg === 1 ? "" : "s"}</span>` : "", atr ? `<span class="warnTxt">${atr} em atraso</span>` : ""].filter(Boolean).join(" · "), os); }).join("");
 }
 function viewInicio(){
   const t = today();
   if(!IS_ADMIN){
     const mine = otsSorted();
-    const hoje = mine.filter(o => o.estado !== "concluida" && (!o.data || o.data <= t));
-    const prox = mine.filter(o => o.estado !== "concluida" && o.data && o.data > t);
+    const hoje = mine.filter(o => ativa(o) && (!o.data || o.data <= t));
+    const prox = mine.filter(o => ativa(o) && o.data && o.data > t);
     const mes = mine.filter(o => o.estado === "concluida" && (o.concluida||"").slice(0,7) === t.slice(0,7)).length;
     const first = ((S.equipa[ME]||{}).nome||"").split(" ")[0];
     return `<h2>Olá${first?", "+esc(first):""} <span class="mono" style="font-size:14px;color:var(--muted)">${fmtDate(t)}</span></h2>${meteoAviso()}${installBanner()}${pushBanner()}${(S.equipa[ME]||{}).assinatura ? "" : `<div class="note" style="display:flex;gap:10px;align-items:center;justify-content:space-between"><span>Guarde a sua assinatura para ela sair nos relatórios.</span><button class="btn sm pri" onclick="openPerfil()">Assinar</button></div>`}
@@ -687,10 +689,10 @@ function viewInicio(){
     <p style="font-size:13px;color:var(--muted);margin-top:6px">Fez um trabalho num prédio? Registe-o aqui com o material, as horas e as fotos.</p>`;
   }
   const ots = Object.values(S.ots);
-  const porAtribuir = sortOts(ots.filter(o => o.estado !== "concluida" && !o.tecnico));
+  const porAtribuir = sortOts(ots.filter(o => ativa(o) && !o.tecnico));
   const plans = Object.values(S.plans);
   const atrasadas = plans.filter(p => planStatus(p)[3] < 0).length;
-  const late = sortOts(ots.filter(o => o.estado !== "concluida" && o.tecnico && o.data && o.data < t));
+  const late = sortOts(ots.filter(o => ativa(o) && o.tecnico && o.data && o.data < t));
   const due = plans.filter(p => planStatus(p)[3] <= 7 && !openOtForPlan(p.id)).sort((a,b) => planNext(a).localeCompare(planNext(b)));
   const tecs = tecnicos().filter(x => x.papel === "tec");
   return `<h2>Painel <span style="display:flex;gap:8px;align-items:center"><button class="btn sm" onclick="openResumos()"><i class=ico-clip></i>Resumos</button><button class="btn sm" onclick="openSaidaDireta()"><i class=ico-box></i>Entrega de material</button><span class="mono" style="font-size:14px;color:var(--muted)">${fmtDate(t)}</span></span></h2>${installBanner()}${pushBanner()}${copiaBanner()}${meteoAviso()}
@@ -703,6 +705,9 @@ function viewInicio(){
   ${(() => { const desde = addDays(t, -7); const tr = Object.values(S.ots).filter(o => isTrab(o) && !o.jaTratada && o.estado === "concluida" && (o.concluida || "") >= desde).sort((a,b) => (b.concluida||"").localeCompare(a.concluida||""));
     if(!tr.length) return ""; window.__grp = window.__grp || {};
     return `<h3><i class=ico-wrench></i>Trabalhos registados pelos técnicos <span style="font-weight:400;text-transform:none;letter-spacing:0">— últimos 7 dias</span></h3>` + grpBlock("tr:7d", "Concluídos", `${tr.length} para imprimir no resumo da semana`, tr, `<div class="actions" style="margin:6px 0"><span class="sp"></span><button class="btn sm" onclick="otOrig='trab';otFilter='concluida';go('ordens')">Ver todos</button><button class="btn sm" onclick="openBatchPrint()"><i class=ico-print></i>Imprimir semana</button></div>`); })()}
+  ${(() => { const ao = Object.values(S.ots).filter(o => o.estado === "orcamento").sort((a, b) => (a.criada || "").localeCompare(b.criada || ""));
+    if(!ao.length) return ""; const velhos = ao.filter(o => o.criada && diffDays(t, o.criada) > 30).length;
+    return `<h3><i class=ico-clip></i>A aguardar aprovação de orçamento</h3>` + grpBlock("orc:todos", `${ao.length} ${ao.length === 1 ? "orçamento" : "orçamentos"} por aprovar`, velhos ? `<span style="color:var(--amber);font-weight:600">${velhos} há mais de 30 dias</span>` : "", ao); })()}
   ${(() => { const desde = addDays(t, -7); const fe = Object.values(S.ots).filter(o => o.estado === "concluida" && !o.jaTratada && !isTrab(o) && !isEntrega(o) && (o.concluida || "") >= desde).sort((a,b) => (b.concluida||"").localeCompare(a.concluida||""));
     if(!fe.length) return ""; const g = {}; for(const o of fe){ const k = isExt(o) ? "Elevadores / empresa externa" : o.tecnico ? nm(o.tecnico) : "Sem técnico"; (g[k] ||= []).push(o); }
     return `<h3><i class=ico-check></i>Ocorrências fechadas <span style="font-weight:400;text-transform:none;letter-spacing:0">— últimos 7 dias</span></h3>` + Object.entries(g).sort((a,b) => b[1].length - a[1].length).map(([k, os]) => {
@@ -718,7 +723,7 @@ function viewInicio(){
   <h3>Técnicos</h3>
   ${tecs.length ? `<div class="list">${tecs.map(x => {
       const mine = ots.filter(o => o.tecnico === x.id);
-      const pend = mine.filter(o => o.estado !== "concluida"); const lt = pend.filter(o => o.data && o.data < t).length;
+      const pend = mine.filter(o => ativa(o)); const lt = pend.filter(o => o.data && o.data < t).length;
       const curso = mine.filter(o => o.estado === "curso").length;
       return `<div class="item" onclick="techF='${x.id}';otFilter='ativas';go('ordens')"><div class="bar ${lt?"red":pend.length?"amber":"green"}"></div><div class="main"><div class="t">${esc(x.nome)}</div><div class="s">${pend.length} pendente${pend.length===1?"":"s"} · ${curso} em curso</div></div><div class="r">${lt?`<span class="badge b-red">${lt} em atraso</span>`:""}</div></div>`;
     }).join("")}</div>` : emptyBox("Ainda não há técnicos. Crie as contas no separador <b>Equipa</b>.", `<button class="btn pri" onclick="go('equipa')">Ir para Equipa</button>`)}
@@ -734,14 +739,14 @@ function viewInicio(){
 const isTrab = o => !!o.criadoPor && (S.equipa[o.criadoPor] || {}).papel === "tec" && !(o.descricao || "").startsWith("Ocorrência Gecond");
 let otOrig = "";
 function viewOrdens(){
-  const f = {ativas:o=>o.estado!=="concluida", aberta:o=>o.estado==="aberta", curso:o=>o.estado==="curso", concluida:o=>o.estado==="concluida", todas:()=>true}[otFilter] || (()=>true);
+  const f = {ativas:o=>ativa(o), aberta:o=>o.estado==="aberta", curso:o=>o.estado==="curso", orcamento:o=>o.estado==="orcamento", concluida:o=>o.estado==="concluida", todas:()=>true}[otFilter] || (()=>true);
   const tf = !IS_ADMIN || !techF ? () => true : techF === "-" ? o => !o.tecnico : o => o.tecnico === techF;
   const fo = !IS_ADMIN || !otOrig ? () => true : otOrig === "trab" ? isTrab : otOrig === "entr" ? isEntrega : o => !isTrab(o) && !isEntrega(o);
   const base = otsSorted().filter(f).filter(tf).filter(o => !condoF || condoOf(o) === condoF);
   const nTrab = base.filter(isTrab).length, nEntrB = base.filter(isEntrega).length;
   const nEntr = otsSorted().filter(tf).filter(isEntrega).filter(o => !condoF || condoOf(o) === condoF).length;
   const list = otsSorted().filter(otOrig === "entr" ? () => true : f).filter(tf).filter(fo).filter(o => !condoF || condoOf(o) === condoF).filter(o => !q || hit([numOt(o), o.numero, o.titulo, cName(condoOf(o)), whereTxt(o), o.solicitante, o.descricao, o.notas, IS_ADMIN ? nm(o.tecnico) : ""].join(" "), q));
-  const chips = [["ativas","Pendentes"],["aberta","Abertas"],["curso","Em curso"],["concluida","Concluídas"],["todas","Todas"]];
+  const chips = [["ativas","Pendentes"],["aberta","Abertas"],["curso","Em curso"],["orcamento","Aguardam orçamento"],["concluida","Concluídas"],["todas","Todas"]];
   const any = myOts().length;
   return `<h2>${IS_ADMIN?"Ordens de trabalho":"As minhas ordens"} <span style="display:flex;gap:6px">${IS_ADMIN?'<button class="btn sm" onclick="openSaidaDireta()"><i class=ico-box></i>Entrega de material</button>':""}${IS_ADMIN?'<button class="btn sm" onclick="openFecharTratadas()"><i class=ico-check></i>Fechar já tratadas</button><button class="btn sm" onclick="openPendPrint()"><i class=ico-print></i>Por fechar</button><button class="btn sm" onclick="openBatchPrint()"><i class=ico-print></i>Imprimir semana</button>':""}<button class="btn pri sm" onclick="${IS_ADMIN ? "editOt()" : "openTrabalho()"}">+ ${IS_ADMIN?"Nova":"Novo trabalho"}</button></span></h2>
   ${IS_ADMIN ? `<div class="seg" style="margin-bottom:10px">${[["","Tudo", base.length],["ocorr","<i class=ico-clip></i>Ocorrências", base.length - nTrab - nEntrB],["trab","<i class=ico-wrench></i>Trabalhos dos técnicos", nTrab],["entr","<i class=ico-box></i>Entregas", nEntr]].map(([k, l, n]) => `<button class="${otOrig===k?"on":""}" onclick="otOrig='${k}';listMax=50;render()">${l} <span class="mono" style="opacity:.7">${n}</span></button>`).join("")}</div>` : ""}
@@ -843,7 +848,7 @@ async function setZonaResp(z, tec){
   if(!tec){ toast(z + " ficou sem responsável."); return; }
   const naZona = cid => { const c = S.condos[cid]; return c && localidade(c) === z; };
   const elegivel = t => !t || t === antes;
-  const ots = Object.values(S.ots).filter(o => o.estado !== "concluida" && !isExt(o) && !isEntrega(o) && naZona(condoOf(o)) && elegivel(o.tecnico) && o.tecnico !== tec);
+  const ots = Object.values(S.ots).filter(o => ativa(o) && !isExt(o) && !isEntrega(o) && naZona(condoOf(o)) && elegivel(o.tecnico) && o.tecnico !== tec);
   const pls = Object.values(S.plans).filter(p => naZona(condoOf(p)) && elegivel(p.tecnico) && p.tecnico !== tec);
   if(!ots.length && !pls.length){ toast(nm(tec) + " é agora o responsável de " + z + "."); return; }
   window.__zmov = { tec, ots: ots.map(o => o.id), pls: pls.map(p => p.id) };
@@ -859,14 +864,14 @@ function passarZona(){
   render(); const pl = (n, a, b) => n + " " + (n === 1 ? a : b); toast(pl(m.ots.length, "ordem", "ordens") + " e " + pl(m.pls.length, "plano", "planos") + " passaram para " + nm(m.tec) + ".");
 }
 function atribuirPorZona(){
-  const ots = Object.values(S.ots).filter(o => !o.tecnico && o.estado !== "concluida" && !isExt(o) && respZona(condoOf(o)));
+  const ots = Object.values(S.ots).filter(o => !o.tecnico && ativa(o) && !isExt(o) && respZona(condoOf(o)));
   if(!ots.length){ toast("Não há ordens por atribuir em zonas com responsável."); return; }
   for(const o of ots) updOt(o.id, { tecnico: respZona(condoOf(o)), atribuida: today(), atribuidaEm: nowIso(), atribuidoPor: ME }, true);
   render(); toast(ots.length === 1 ? "1 ordem atribuída ao responsável da zona." : ots.length + " ordens atribuídas ao responsável da zona.");
 }
 function viewCondos(){
   const mine = myOts();
-  const pendOf = {}; for(const o of mine) if(o.estado !== "concluida"){ const c = condoOf(o); pendOf[c] = (pendOf[c] || 0) + 1; }
+  const pendOf = {}; for(const o of mine) if(ativa(o)){ const c = condoOf(o); pendOf[c] = (pendOf[c] || 0) + 1; }
   const lateOf = {}; if(IS_ADMIN) for(const p of Object.values(S.plans)) if(planStatus(p)[3] < 0){ const c = condoOf(p); lateOf[c] = (lateOf[c] || 0) + 1; }
   const list = procCondos(q, c => [c.admin]).filter(c => !condoPend || pendOf[c.id]);
   const nPend = condosSorted().filter(c => pendOf[c.id]).length;
@@ -896,7 +901,7 @@ function viewEquipa(){
   return `<h2>Equipa <button class="btn pri sm" onclick="newUser()">+ Novo utilizador</button></h2>
   <div class="list">${all.map(x => {
     const mine = ots.filter(o => o.tecnico === x.id);
-    const pend = mine.filter(o => o.estado !== "concluida").length;
+    const pend = mine.filter(o => ativa(o)).length;
     const mes = mine.filter(o => o.estado === "concluida" && (o.concluida||"").slice(0,7) === t.slice(0,7)).length;
     return `<div class="item" onclick="openPessoa('${x.id}')" style="${x.ativo?"":"opacity:.55"}"><div class="bar ${x.papel==="admin"?"amber":"blue"}"></div><div class="main"><div class="t">${esc(x.nome)}${x.id===ME?" (eu)":""}${x.ativo?"":' <span class="badge">Desativado</span>'}${x.oculto?' <span class="badge" style="background:#e8eef7;color:var(--blue)"><i class=ico-lock></i>Só eu vejo</span>':""}${x.soRegistaMaterial?' <span class="badge">Só material</span>':""}</div><div class="s">${x.papel==="admin"?"Administrativo":"Técnico"} · ${esc(x.email||"")}</div><div class="s"><i class=ico-mobile></i>${x.telefone?esc(x.telefone):'<span class="warnTxt">sem número</span>'} · <i class=ico-sign></i>${x.assinatura?"assinatura guardada":'<span class="warnTxt">sem assinatura</span>'}</div>${x.papel==="tec"?`<div class="s">${pend} pendente${pend===1?"":"s"} · ${mes} concluída${mes===1?"":"s"} este mês</div>`:""}</div></div>`;
   }).join("")}</div>
@@ -1326,7 +1331,7 @@ async function resetPw(id){
 }
 /* ---------- desativar: passar o que a pessoa tem para outra ---------- */
 function pendentesDe(id){
-  const ots = Object.values(S.ots).filter(o => o.tecnico === id && o.estado !== "concluida");
+  const ots = Object.values(S.ots).filter(o => o.tecnico === id && ativa(o));
   const pls = Object.values(S.plans).filter(p => p.tecnico === id);
   const zonas = Object.entries(S.zonas || {}).filter(([, t]) => t === id).map(([z]) => z);
   const cars = VE_STOCK() && S.stk && S.stk.locais ? Object.values(S.stk.locais).filter(l => l.tipo === "carrinha" && l.tecnico === id) : [];
@@ -1840,7 +1845,7 @@ function openCondo(id, startSub){
     const ots = otsSorted().filter(o => condoOf(o) === id);
     const plans = Object.values(S.plans).filter(p => condoOf(p) === id).sort((a,b) => planNext(a).localeCompare(planNext(b)));
     const eqs = Object.values(S.equip).filter(e => e.condoId === id).sort((a,b)=>a.nome.localeCompare(b.nome, "pt"));
-    const pend = ots.filter(o => o.estado !== "concluida");
+    const pend = ots.filter(o => ativa(o));
     let content = "";
     if(sub === "ordens") content = `<div class="list">${ots.length ? ots.map(o=>otItem(o,true)).join("") : emptyBox(IS_ADMIN?"Sem ordens de trabalho neste condomínio.":"Não tem ordens neste condomínio.")}</div>`;
     if(sub === "prev") content = `<div class="list">${plans.length ? plans.map(p=>planItem(p,true)).join("") : emptyBox("Sem planos preventivos.")}</div><div class="actions" style="margin-top:10px"><button class="btn" onclick="editPlan(null,'${id}')">+ Plano preventivo</button></div>`;
@@ -2053,7 +2058,7 @@ function updOt(id, patch, quiet){ const o = S.ots[id]; if(!o) return; return put
 function assignOt(id, tec){ updOt(id, {tecnico: tec, atribuida: tec ? today() : "", atribuidaEm: tec ? nowIso() : "", atribuidoPor: tec ? ME : ""}); toast(tec ? "Atribuída a " + nm(tec) + "." : "Ordem sem técnico atribuído."); }
 function svcPanel(o, id, locked){
   if(locked) return o.jaTratada ? `<div class="panel svc ok"><i class=ico-check></i><b>Fechada por já estar tratada</b>${o.concluida ? " (fechada em " + fmtDate(o.concluida) + ")" : ""} <span style="color:var(--muted);font-size:13px">— não entra nas semanas</span></div>`
-    : `<div class="panel svc ok"><i class=ico-check></i><b>Serviço terminado</b>${o.concluida ? " em " + fmtDate(o.concluida) : ""}</div>`;
+    : `<div class="panel svc ok"><i class=ico-check></i><b>Serviço terminado</b>${o.concluida ? " em " + fmtDate(o.concluida) : ""}${(() => { const f = Object.values(S.ots).find(x => x.orcDe === id); return f ? `<div style="margin-top:6px;font-size:13.5px">Avaliação — pedido de orçamento: ${IS_ADMIN ? `<a href="#" onclick="openOt('${f.id}');return false">ordem ${esc(numOt(f))}</a> (${esc(ESTADOS[f.estado])})` : "enviado ao escritório"}</div>` : ""; })()}</div>`;
   const porTerminar = o.estado === "curso" && (nDias(o) > 0 || o.falta || Number(o.tempo) > 0);
   return `<div class="panel svc"><b>O serviço ficou terminado?</b>
     <div class="svcbtns"><button class="btn pri" id="btnConc" onclick="setEstado('${id}','concluida')"><i class=ico-check></i>Sim, está terminado</button>
@@ -2063,13 +2068,17 @@ function svcPanel(o, id, locked){
       <label class="f" style="margin:0"><span>Quando foi feito? (opcional)</span><input type="date" id="jt_dia" max="${today()}"></label>
       <div style="font-size:12px;color:var(--muted);margin:2px 0 8px">Se puser a data, fica concluída nesse dia (conta só para essa semana). Sem data, não conta para semana nenhuma.</div>
       <div class="actions" style="margin:0"><span class="sp"></span><button class="btn" onclick="jtAbrir()">Cancelar</button><button class="btn pri" onclick="fecharTratada('${id}')">Fechar</button></div></div>
+    ${o.orcDe ? "" : `<button type="button" class="linkbtn jt-l" style="display:block" onclick="avalAbrir()">Fiz a avaliação — precisa de orçamento</button>
+    <div id="av_box" class="jt-box" style="display:none"><div style="font-size:13px;margin-bottom:6px">A visita fica <b>concluída hoje e é cobrada</b> (tempo e deslocação como num serviço normal). O escritório recebe um pedido de orçamento com o que escrever aqui.</div>
+      <label class="f" style="margin:0"><span>O que é preciso fazer / orçamentar *</span><textarea id="av_nota" rows="3" placeholder="Ex.: motor do portão queimado — substituir motor e central"></textarea></label>
+      <div class="actions" style="margin:8px 0 0"><span class="sp"></span><button class="btn" onclick="avalAbrir()">Cancelar</button><button class="btn pri" onclick="pedirOrc('${id}')">Fechar visita e pedir orçamento</button></div></div>`}
     <div id="svc_falta" style="${porTerminar ? "" : "display:none"}"><label class="f" style="margin:8px 0 0"><span>O que falta fazer</span><input id="t_falta" value="${esc(o.falta || "")}" placeholder="Ex.: falta pintar; volto quinta-feira com a peça" onchange="setFalta('${id}', this.value)"></label>
       <div style="font-size:12.5px;color:var(--muted);margin-top:4px">Fica <b>Em curso</b>. Quando voltar, acrescente o dia no tempo gasto e no fim carregue em "Sim, está terminado".</div></div>
   </div>`;
 }
 // escritório: fechar de uma vez várias ordens antigas que já estavam resolvidas
 let FT_SEL = new Set(), FT_Q = "";
-function ftLista(){ return Object.values(S.ots).filter(o => o.estado !== "concluida" && !isExt(o) && !isEntrega(o)).filter(o => !FT_Q || hit([numOt(o), o.numero, o.titulo, cName(condoOf(o)), o.descricao, nm(o.tecnico)].join(" "), FT_Q)).sort((a, b) => (dataOt(a) || "").localeCompare(dataOt(b) || "") || (a.numero || 0) - (b.numero || 0)); }
+function ftLista(){ return Object.values(S.ots).filter(o => ativa(o) && !isExt(o) && !isEntrega(o)).filter(o => !FT_Q || hit([numOt(o), o.numero, o.titulo, cName(condoOf(o)), o.descricao, nm(o.tecnico)].join(" "), FT_Q)).sort((a, b) => (dataOt(a) || "").localeCompare(dataOt(b) || "") || (a.numero || 0) - (b.numero || 0)); }
 function openFecharTratadas(){
   if(!IS_ADMIN) return; FT_SEL = new Set(); FT_Q = "";
   openSheet("Fechar ordens já tratadas", `<div class="note" style="margin-top:0">Marque as ordens que já estavam resolvidas e ninguém fechou. Ficam concluídas mas <b>não entram</b> nos relatórios nem nos resumos das semanas. As mais antigas aparecem primeiro.</div>
@@ -2096,6 +2105,39 @@ function ftFechar(){
   for(const id of ids) updOt(id, { estado: "concluida", concluida: dia || today(), concluidaEm: nowIso(), concluidoPor: ME, jaTratada: !dia }, true);
   render(); closeSheet(); toast(`${ids.length} ${ids.length === 1 ? "ordem fechada" : "ordens fechadas"} — não entram nas semanas.`);
 }
+function avalAbrir(){ const b = $("#av_box"); if(b){ b.style.display = b.style.display === "none" ? "" : "none"; if(b.style.display === "") $("#av_nota").focus(); } }
+// técnico avaliou e precisa de orçamento: fecha a visita (cobrada) e cria a ordem "Aguarda orçamento" para o escritório
+async function pedirOrc(id){
+  const o = S.ots[id]; if(!o) return; const nota = val("av_nota").trim();
+  if(!nota){ toast("Escreva o que é preciso fazer."); $("#av_nota").focus(); return; }
+  const tn = document.getElementById("t_notas"); const notas = (tn ? tn.value : (o.notas || "")).trim();
+  const patch = { estado: "concluida", concluida: today(), concluidaEm: nowIso(), concluidoPor: ME, notas: (notas ? notas + "\n" : "") + "Avaliação — precisa de orçamento: " + nota };
+  const pend = pendingPart(); if(pend){ patch.pecas = [...(o.pecas || []), pend]; clearPart(); }
+  if(document.getElementById("t_h")) patch.tempo = (parseInt(val("t_h")) || 0) * 60 + (parseInt(val("t_m")) || 0);
+  clearTimeout(notesTimer); await updOt(id, patch); readNotifsForOrder(id);
+  const { data: nid, error } = await sb.rpc("pedir_orcamento", { vid: id, nota });
+  if(error){ writeErr(error); return; }
+  flushPush(); toast("Visita fechada — pedido de orçamento enviado ao escritório.");
+  if(IS_ADMIN) refreshQuiet();
+}
+function orcPanel(o, id){
+  const dias = o.criada ? diffDays(today(), o.criada) : 0; const orig = o.orcDe && S.ots[o.orcDe];
+  return `<div class="panel svc" style="background:var(--amber-bg);border-color:#f0d9a8"><b>Aguarda aprovação do orçamento</b> <span style="font-size:13px;color:var(--muted)">· há ${dias} dia${dias === 1 ? "" : "s"}</span>
+    ${o.orcNota ? `<div style="margin:6px 0;font-size:14px">${esc(o.orcNota)}</div>` : ""}
+    ${orig ? `<div style="font-size:13px;color:var(--muted)">Avaliação feita por ${esc(nm(orig.tecnico))} em ${fmtDate(orig.concluida)} — <a href="#" onclick="openOt('${orig.id}');return false">ver visita ${esc(numOt(orig))}</a></div>` : ""}
+    <div class="grid2" style="margin-top:8px"><label class="f" style="margin:0"><span>Orçamento enviado em</span><input type="date" value="${esc(o.orcEnviado || "")}" onchange="setOrc('${id}','orcEnviado',this.value)"></label>
+      <label class="f" style="margin:0"><span>Valor (€)</span><input type="number" step="0.01" inputmode="decimal" value="${o.orcValor ?? ""}" onchange="setOrc('${id}','orcValor',this.value)"></label></div>
+    <label class="f" style="margin:6px 0 0"><span>Empresa / quem orçamentou</span><input value="${esc(o.orcEmpresa || "")}" placeholder="Ex.: Valportas, nós próprios…" onchange="setOrc('${id}','orcEmpresa',this.value)"></label>
+    <div class="svcbtns" style="margin-top:10px"><button class="btn pri" onclick="orcAprovar('${id}')"><i class=ico-check></i>Orçamento aprovado</button><button class="btn" onclick="orcRecusarAbrir()">Não avança</button></div>
+    <div id="orc_rec" class="jt-box" style="display:none"><label class="f" style="margin:0"><span>Motivo (opcional)</span><input id="orc_mot" placeholder="Ex.: assembleia não aprovou; condómino resolveu por conta própria"></label>
+      <div class="actions" style="margin:8px 0 0"><span class="sp"></span><button class="btn" onclick="orcRecusarAbrir()">Cancelar</button><button class="btn danger" onclick="orcRecusar('${id}')">Fechar — não avança</button></div></div>
+  </div>`;
+}
+function setOrc(id, k, v){ const o = S.ots[id]; if(!o) return; updOt(id, { [k]: k === "orcValor" ? (v === "" ? null : Number(String(v).replace(",", "."))) : v }, true); }
+function orcAprovar(id){ const o = S.ots[id]; if(!o) return; updOt(id, { estado: "aberta", data: today(), notas: ((o.notas || "") ? o.notas + "\n" : "") + "Orçamento aprovado em " + fmtDate(today()) + (o.orcValor ? " (" + eur(o.orcValor) + ")" : "") + "." }); toast("Orçamento aprovado — a ordem está aberta. Atribua-a ao técnico ou à empresa."); }
+function orcRecusarAbrir(){ const b = $("#orc_rec"); if(b) b.style.display = b.style.display === "none" ? "" : "none"; }
+function orcRecusar(id){ const o = S.ots[id]; if(!o) return; const m = val("orc_mot").trim();
+  updOt(id, { estado: "concluida", concluida: today(), concluidaEm: nowIso(), concluidoPor: ME, jaTratada: true, notas: ((o.notas || "") ? o.notas + "\n" : "") + "Orçamento não avançou" + (m ? ": " + m : "") + "." }); toast("Fechada — o orçamento não avançou."); }
 function jtAbrir(){ const b = $("#jt_box"); if(b) b.style.display = b.style.display === "none" ? "" : "none"; }
 // fechar sem contar para a semana: com data → concluída nesse dia; sem data → marcada "já tratada" (fora de todas as semanas)
 function fecharTratada(id){
@@ -2213,7 +2255,7 @@ function openResumos(k){
   const fech = all.filter(o => o.estado === "concluida" && !o.jaTratada && dentro(o.concluida));
   const dias = fech.map(o => { const a = dataOt(o); return a ? (Date.parse(o.concluida) - Date.parse(a)) / 86400e3 : null; }).filter(x => x !== null && x >= 0);
   const media = dias.length ? (dias.reduce((a, b) => a + b, 0) / dias.length) : null;
-  const velhas = all.filter(o => o.estado !== "concluida" && !isExt(o) && dataOt(o) && dataOt(o) <= addDays(today(), -30)).length;
+  const velhas = all.filter(o => ativa(o) && !isExt(o) && dataOt(o) && dataOt(o) <= addDays(today(), -30)).length;
   const unid = fech.reduce((a, o) => a + (o.pecas || []).reduce((b, x) => b + (Number(x.q) || 0), 0), 0);
   const conta = (arr, f) => { const m = {}; for(const o of arr){ const k = f(o); if(k) m[k] = (m[k] || 0) + 1; } return Object.entries(m).sort((a, b) => b[1] - a[1]); };
   const porTec = conta(fech, o => o.tecnico); const maxT = porTec.length ? porTec[0][1] : 1;
@@ -2479,7 +2521,7 @@ function openOt(id){
       `}
       ${sm ? "" : `<label class="f"><span>${isExt(o) ? "Ponto de situação / notas" : "Notas do técnico"}</span><textarea id="t_notas" oninput="onNotes('${id}',this.value)" placeholder="${isExt(o) ? "Ex.: liguei à empresa, técnico vem amanhã de manhã…" : "O que foi encontrado, o que foi feito, o que fica por fazer…"}">${esc(o.notas)}</textarea></label>`}
       ${!isExt(o) && !sm && mine && !locked ? servicosPicker("t_notas", o.notas) : ""}
-      ${isExt(o) || !mine ? "" : sm ? (locked ? svcPanel(o, id, true) : `<div class="panel svc"><button class="btn pri" id="btnConc" style="width:100%;justify-content:center" onclick="setEstado('${id}','concluida')"><i class=ico-check></i>Concluir — material registado</button></div>`) : svcPanel(o, id, locked)}
+      ${o.estado === "orcamento" ? (IS_ADMIN ? orcPanel(o, id) : "") : isExt(o) || !mine ? "" : sm ? (locked ? svcPanel(o, id, true) : `<div class="panel svc"><button class="btn pri" id="btnConc" style="width:100%;justify-content:center" onclick="setEstado('${id}','concluida')"><i class=ico-check></i>Concluir — material registado</button></div>`) : svcPanel(o, id, locked)}
       ${!IS_ADMIN && locked ? (() => { const to = o.atribuidoPor || o.criadoPor; const tel = phoneOf(to); return tel && to !== ME ? `<div class="panel" style="background:var(--green-bg);border-color:#bfe0cb;font-size:14px"><i class=ico-check></i>Concluída. O escritório já recebeu uma notificação. ${waBtn(tel, waConcl(o), "Avisar também por WhatsApp")}</div>` : ""; })() : ""}
       <div class="actions">${canEditOt(o)?`<button class="btn" onclick="editOt('${id}')">Editar</button>`:""}<button class="btn" onclick="showReport('${id}')">Relatório</button>${(IS_ADMIN||locked) && !isExt(o)?`<button class="btn${isEntrega(o)?" pri":""}" onclick="printOt('${id}')"><i class=ico-print></i>Imprimir${isEntrega(o)?" guia":""}</button>`:""}<span class="sp"></span>
       ${mine && !locked ? `<button class="btn" onclick="saveClose('${id}')"><i class=ico-save></i>Guardar e sair</button>` : ""}
@@ -2787,13 +2829,13 @@ const pendKey = o => o.tecnico ? nm(o.tecnico) : (gecResp(o) || "Por atribuir");
 const diasDesde = s => s ? Math.max(0, Math.round((new Date(today()) - new Date(String(s).slice(0,10))) / 864e5)) : 0;
 function pendList(){
   const tec = val("p_tec"), so = val("p_est");
-  return Object.values(S.ots).filter(o => !isExt(o) && o.estado !== "concluida" && (!so || o.estado === so) && (!tec || pendKey(o) === tec))
+  return Object.values(S.ots).filter(o => !isExt(o) && ativa(o) && (!so || o.estado === so) && (!tec || pendKey(o) === tec))
     .sort((a,b) => pendKey(a).localeCompare(pendKey(b), "pt") || (a.data||a.criada||"").localeCompare(b.data||b.criada||"") || (a.numero||0) - (b.numero||0));
 }
 function pendCount(){ const n = pendList().length; const el = $("#p_count"); if(el) el.textContent = n ? `${n} ${n===1?"ordem por fechar":"ordens por fechar"}` : "Não há ordens por fechar com estes filtros"; const b = $("#p_btn"); if(b) b.disabled = !n; }
 function openPendPrint(){
   if(!IS_ADMIN) return;
-  const abertas = Object.values(S.ots).filter(o => !isExt(o) && o.estado !== "concluida");
+  const abertas = Object.values(S.ots).filter(o => !isExt(o) && ativa(o));
   const cnt = {}; for(const o of abertas){ const k = pendKey(o); cnt[k] = (cnt[k] || 0) + 1; }
   const nomes = Object.keys(cnt).sort((a,b) => a.localeCompare(b, "pt"));
   openSheet("Imprimir ordens por fechar", `
@@ -3188,7 +3230,7 @@ function stockExport(){
 /* ---------- expor funções usadas no HTML ---------- */
 Object.defineProperty(window, 'stkLoc', { get: () => stkLoc, set: v => { stkLoc = v; } }); for(const [k, g, st] of [['matQ', () => matQ, v => { matQ = v; }], ['matSel', () => matSel, v => { matSel = v; }], ['otOrig', () => otOrig, v => { otOrig = v; }], ['condoPend', () => condoPend, v => { condoPend = v; }], ['listMax', () => listMax, v => { listMax = v; }], ['prevF', () => prevF, v => { prevF = v; }], ['prevTec', () => prevTec, v => { prevTec = v; }], ['prevQ', () => prevQ, v => { prevQ = v; }], ['prevOpen', () => prevOpen, v => { prevOpen = v; }]]) Object.defineProperty(window, k, { get: g, set: st });
 Object.defineProperty(window, 'stkTipo', { get: () => stkTipo, set: v => { stkTipo = v; } }); Object.defineProperty(window, 'stkPer', { get: () => stkPer, set: v => { stkPer = v; } }); Object.defineProperty(window, 'stkMovF', { get: () => stkMovF, set: v => { stkMovF = v; } }); Object.defineProperty(window, 'movLines', { get: () => movLines }); Object.defineProperty(window, 'twLines', { get: () => twLines }); Object.defineProperty(window, 'twFotos', { get: () => twFotos });
-Object.assign(window, { fhModo, fhTog, fhDia, fhApagarSel, ftProcurar, jtAbrir, fecharTratada, openFecharTratadas, ftDesenhar, ftUma, ftTodas, ftFechar, markNotifsRead, batchUma, batchGrupo, batchTodas, go, tarefaRapida, setFolhaVer, printSemana, printPeriodo, fecharFolha, abrirFolha, openHora, hTot, guardarHora, apagarHora, openFolha, printFolha, openDeclaracao, printDeclaracao, setFolhaHoras, fhMover, mpkAbrir, mpkLista, mpkEscolher, geoInfo, geoAqui, guardarAqui, detetarPredio, mudarLocalMeteo, procLocalMeteo, escolherLocalMeteo, usarLocalizacaoMeteo, togAlmoco, mudarForn, procCondoF, sugMat, verPredio, openResumos, svcTab, setSoRegMat, poeServico, cdmVoltar, naoTerminado, setFalta, horaDia, limparHoras, tirarDia, maisDia, twDiasMud, onTempo, ajudaNotificacoes, origemEntrega, verAcessos, abrirAcessos, escolherCondo, setOculto, openDesativar, desativarPassar, setZonaResp, passarZona, atribuirPorZona, armMat, togMat, onGrpSel, mudarGrupo, empresaTexto, empresaGuardar, empresaLogo, openEntrega, apagarEntrega, confirmarApagarEntrega, guiaPronta, render, renderListOnly, openSheet, closeSheet, armDelete, filterCondoSel, onCondoChange,
+Object.assign(window, { avalAbrir, pedirOrc, setOrc, orcAprovar, orcRecusarAbrir, orcRecusar, fhModo, fhTog, fhDia, fhApagarSel, ftProcurar, jtAbrir, fecharTratada, openFecharTratadas, ftDesenhar, ftUma, ftTodas, ftFechar, markNotifsRead, batchUma, batchGrupo, batchTodas, go, tarefaRapida, setFolhaVer, printSemana, printPeriodo, fecharFolha, abrirFolha, openHora, hTot, guardarHora, apagarHora, openFolha, printFolha, openDeclaracao, printDeclaracao, setFolhaHoras, fhMover, mpkAbrir, mpkLista, mpkEscolher, geoInfo, geoAqui, guardarAqui, detetarPredio, mudarLocalMeteo, procLocalMeteo, escolherLocalMeteo, usarLocalizacaoMeteo, togAlmoco, mudarForn, procCondoF, sugMat, verPredio, openResumos, svcTab, setSoRegMat, poeServico, cdmVoltar, naoTerminado, setFalta, horaDia, limparHoras, tirarDia, maisDia, twDiasMud, onTempo, ajudaNotificacoes, origemEntrega, verAcessos, abrirAcessos, escolherCondo, setOculto, openDesativar, desativarPassar, setZonaResp, passarZona, atribuirPorZona, armMat, togMat, onGrpSel, mudarGrupo, empresaTexto, empresaGuardar, empresaLogo, openEntrega, apagarEntrega, confirmarApagarEntrega, guiaPronta, render, renderListOnly, openSheet, closeSheet, armDelete, filterCondoSel, onCondoChange,
   doLogin, logout, enablePush, openPerfil, savePerfil, changePw, newUser, createUser, openPessoa, savePessoa, resetPw, setAtivo, copyText,
   exportJSON, exportCSV, openNotifs, editCondo, saveCondo, delCondo, openCondo, editEquip, saveEquip, delEquip, openEquip,
   editPlan, savePlan, openPlan, genFromPlan, editOt, saveOt, assignOt, setEstado, toggleCk, addPart, rmPart, onNotes, onTempo,
