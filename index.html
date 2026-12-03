@@ -464,6 +464,28 @@ a.btn{text-decoration:none;color:var(--ink);display:inline-flex;align-items:cent
 .ag-livre .ag-chip{margin:0}
 .ag-barra{display:flex;justify-content:space-between;gap:10px;align-items:center;flex-wrap:wrap}
 .ag-barra span:last-child{display:flex;gap:6px}
+.ag-mob{display:none}
+@media(max-width:760px){
+  .ag-scroll,.ag-desk{display:none}
+  .ag-mob{display:block}
+  .ag-tecs{display:flex;gap:6px;overflow-x:auto;margin:8px -14px 10px;padding:6px 14px;position:sticky;top:-16px;z-index:2;background:var(--bg);scrollbar-width:none}
+  .ag-tecs::-webkit-scrollbar{display:none}
+  .ag-tb{flex:0 0 auto;border:1px solid var(--line);background:#fff;border-radius:999px;padding:7px 12px;font:inherit;font-size:13.5px;font-weight:600;color:var(--ink);white-space:nowrap;cursor:pointer}
+  .ag-tb small{font-weight:400;color:var(--muted);margin-left:5px}
+  .ag-tb.on{background:#1f2a30;border-color:#1f2a30;color:#fff}
+  .ag-tb.on small{color:#d7dadc}
+  .ag-sem{background:#fff;border:1px solid var(--line);border-radius:12px;overflow:hidden;margin-bottom:6px}
+  .ag-row{display:grid;grid-template-columns:58px minmax(0,1fr);gap:10px;padding:9px 12px;border-top:1px solid var(--line);align-items:start}
+  .ag-row:first-child{border-top:0}
+  .ag-row.ag-hoje{background:#f5f9ff}
+  .ag-row.ag-alvo{cursor:pointer;background:#f5f9ff;box-shadow:inset 0 0 0 1px #9ec5fe}
+  .ag-rd{display:flex;flex-direction:column;line-height:1.2}
+  .ag-rd span{font-size:12px;color:var(--muted)}
+  .ag-rd b{font-size:14.5px}
+  .ag-row.ag-hoje .ag-rd span{color:#1f6feb;font-weight:600}
+  .ag-row .ag-chip{font-size:13px;padding:5px 8px;margin:0 0 4px}
+  .ag-vazio{font-size:13px;color:#b5b1a8;padding-top:8px}
+}
 .md{margin-bottom:14px}
 .md-it{display:flex;gap:10px;padding:10px 0;border-top:1px solid var(--line)}
 .md-n{width:24px;height:24px;border-radius:50%;background:#f1efe8;display:flex;align-items:center;justify-content:center;font-size:12.5px;flex-shrink:0}
@@ -486,7 +508,7 @@ a.btn{text-decoration:none;color:var(--ink);display:inline-flex;align-items:cent
 <nav><div class="in" id="nav"></div><div class="navver" id="navver"></div></nav>
 <div class="scrim" id="scrim"><div class="sheet" id="sheet"></div></div>
 <div class="toast" id="toast"></div>
-<script src="config.js?v=172"></script>
-<script type="module" src="app.js?v=172"></script>
+<script src="config.js?v=173"></script>
+<script type="module" src="app.js?v=173"></script>
 </body>
 </html>

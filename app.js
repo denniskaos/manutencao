@@ -3286,7 +3286,7 @@ const AG_VIZINHAS = {
   "Vizela": ["Felgueiras"], "Marco de Canaveses": ["Penafiel"], "Porto": [], "Outras": []
 };
 const AG_MOTIVOS = ["Falta peça / material", "Sem acesso ao local", "Precisa de orçamento", "Não houve tempo", "Outro"];
-let AG_SEM = "", AG_SEL = "";
+let AG_SEM = "", AG_SEL = "", AG_TEC = "";
 const agSegunda = d => { const [y, m, dd] = d.split("-").map(Number); const x = new Date(y, m - 1, dd); const w = (x.getDay() + 6) % 7; return addDays(d, -w); };
 const agDias = s => [0, 1, 2, 3, 4].map(i => addDays(s, i));
 const agProxUtil = d => { let x = addDays(d, 1); for(let i = 0; i < 7; i++){ const w = new Date(x + "T12:00").getDay(); if(w !== 0 && w !== 6) return x; x = addDays(x, 1); } return x; };
@@ -3347,6 +3347,7 @@ function agLimpar(){
   render(); toast(n + " retiradas do plano desta semana.");
 }
 function agSemana(delta){ AG_SEM = addDays(AG_SEM || agSegunda(today()), 7 * delta); AG_SEL = ""; render(); }
+function agTec(t){ AG_TEC = t; render(); }
 function agSel(id){ AG_SEL = AG_SEL === id ? "" : id; render(); }
 function agPor(id, tec, dia){
   const o = S.ots[id]; if(!o) return;
@@ -3375,24 +3376,36 @@ function viewPlano(){
   const adiadas = Object.values(S.ots).filter(o => ativa(o) && Number(o.agendaAdiada) >= 2).length;
   const porPlanear = tecs.reduce((a, t) => a + agPool(t.id).filter(o => !dias.includes(o.agendaDia)).length, 0);
   const sel = AG_SEL && S.ots[AG_SEL];
+  const doDia = (tid, d) => Object.values(S.ots).filter(o => o.tecnico === tid && o.agendaDia === d).sort((a, b) => (a.agendaOrdem || 0) - (b.agendaOrdem || 0));
+  const resto = tid => agPool(tid).filter(o => !dias.includes(o.agendaDia)).length;
   const linhas = tecs.map(t => {
     const cel = dias.map(d => {
-      const lst = Object.values(S.ots).filter(o => o.tecnico === t.id && o.agendaDia === d).sort((a, b) => (a.agendaOrdem || 0) - (b.agendaOrdem || 0));
+      const lst = doDia(t.id, d);
       const zonas = [...new Set(lst.map(agZona))].join(", ");
-      const min = lst.reduce((a, o, i) => a + (i && condoOf(lst[i - 1]) === condoOf(o) ? AG_MESMO : AG_MIN), 0);
       return `<div class="ag-cel${sel ? " ag-alvo" : ""}${d === today() ? " ag-hoje" : ""}" ondragover="event.preventDefault()" ondrop="agDrop(event,'${t.id}','${d}')" onclick="agCelula('${t.id}','${d}')">
         <div class="ag-z">${esc(zonas) || "&nbsp;"}${lst.length ? ` <span>${lst.length}/${AG_MAX}</span>` : ""}</div>${lst.map(o => agChip(o, AG_SEL)).join("")}</div>`;
     }).join("");
-    const resto = agPool(t.id).filter(o => !dias.includes(o.agendaDia)).length;
-    return `<div class="ag-tec"><b>${esc(t.nome)}</b><small>${resto} por planear</small></div>${cel}`;
+    return `<div class="ag-tec"><b>${esc(t.nome)}</b><small>${resto(t.id)} por planear</small></div>${cel}`;
   }).join("");
+  /* Telemóvel: escolhe-se o técnico e vê-se a semana dele, um dia por linha */
+  const tecM = tecs.find(t => t.id === AG_TEC) || tecs[0];
+  const livresDe = tid => agPool(tid).filter(o => !dias.includes(o.agendaDia)).sort((a, b) => agIdade(b) - agIdade(a));
+  const mob = !tecM ? "" : `<div class="ag-mob">
+    <div class="ag-tecs">${tecs.map(t => `<button class="ag-tb${t.id === tecM.id ? " on" : ""}" onclick="agTec('${t.id}')">${esc(t.nome)}<small>${resto(t.id)}</small></button>`).join("")}</div>
+    <div class="ag-sem">${dias.map((d, i) => { const lst = doDia(tecM.id, d); const zonas = [...new Set(lst.map(agZona))].join(", "); const hoje = d === today();
+      return `<div class="ag-row${hoje ? " ag-hoje" : ""}${sel ? " ag-alvo" : ""}" onclick="agCelula('${tecM.id}','${d}')"><div class="ag-rd"><span>${hoje ? "Hoje" : DS[i]}</span><b>${d.slice(8)}/${d.slice(5, 7)}</b></div><div>${lst.length
+        ? `<div class="ag-z"><span>${esc(zonas)}</span><span>${lst.length}/${AG_MAX}</span></div>${lst.map(o => agChip(o, AG_SEL)).join("")}`
+        : `<div class="ag-vazio">${sel ? "Toque para pôr aqui" : "Livre"}</div>`}</div></div>`; }).join("")}</div>
+    <h3>Por planear · ${esc(tecM.nome)}</h3>${(l => l.length ? `<div class="ag-livre">${l.slice(0, 60).map(o => agChip(o, AG_SEL)).join("")}${l.length > 60 ? `<div class="ag-z">+ ${l.length - 60}</div>` : ""}</div>` : `<div class="list">${emptyBox("Está tudo planeado.")}</div>`)(livresDe(tecM.id))}
+  </div>`;
   const livres = tecs.map(t => { const l = agPool(t.id).filter(o => !dias.includes(o.agendaDia)).sort((a, b) => agIdade(b) - agIdade(a)); return l.length ? `<div class="ag-livre"><div class="ag-z">${esc(t.nome)} · ${l.length}</div>${l.slice(0, 40).map(o => agChip(o, AG_SEL)).join("")}${l.length > 40 ? `<div class="ag-z">+ ${l.length - 40}</div>` : ""}</div>` : ""; }).join("");
   return `<h2>Planeamento <span class="pill" style="font-size:12px">em teste</span></h2>
   <div class="actions" style="margin:4px 0 10px;flex-wrap:wrap"><button class="btn sm" onclick="agSemana(-1)">‹</button><b style="align-self:center">Semana de ${fmtDate(dias[0])} a ${fmtDate(dias[4])}</b><button class="btn sm" onclick="agSemana(1)">›</button><span class="sp"></span><button class="btn sm" onclick="agLimpar()">Limpar semana</button><button class="btn sm dark" onclick="agSugerir()">Sugerir plano</button></div>
   <div class="stats">${statCard(naSemana.length, "Planeadas esta semana", "")}${statCard(fechadas, "Fechadas", "")}${statCard(adiadas, "Adiadas 2+ vezes", "")}${statCard(porPlanear, "Por planear", "")}</div>
   ${sel ? `<div class="note ag-barra"><span>Selecionada: <b>${esc(agCod(sel))} ${esc(sel.titulo || "")}</b> — toque num dia para a mudar${sel.agendaMotivo ? `<br><small>Último motivo: ${esc(sel.agendaMotivo)}</small>` : ""}</span><span><button class="btn sm" onclick="openOt('${sel.id}')">Abrir</button>${sel.agendaDia ? `<button class="btn sm" onclick="agTirar('${sel.id}')">Tirar do plano</button>` : ""}<button class="btn sm" onclick="agSel('')">Cancelar</button></span></div>` : `<p class="muted" style="font-size:13px;margin:6px 0">Plano: 3 por dia, das mais antigas para as mais recentes, uma zona por dia. Toque numa ocorrência e depois no dia (ou arraste, no computador). Laranja = mais de 30 dias · vermelho = urgente.</p>`}
+  ${mob}
   <div class="ag-scroll"><div class="ag-grid"><div></div>${dias.map((d, i) => `<div class="ag-h${d === today() ? " ag-hoje" : ""}">${DS[i]} ${d.slice(8)}/${d.slice(5, 7)}</div>`).join("")}${linhas}</div></div>
-  <h3>Por planear</h3>${livres || `<div class="list">${emptyBox("Está tudo planeado.")}</div>`}`;
+  <div class="ag-desk"><h3>Por planear</h3>${livres || `<div class="list">${emptyBox("Está tudo planeado.")}</div>`}</div>`;
 }
 function meuDiaBloco(){
   if(IS_ADMIN || !VE_PLANO()) return "";
@@ -3432,7 +3445,7 @@ function agNaoGuardar(id){
   closeSheet(); toast("Passou para " + fmtDate(dia) + ".");
 }
 
-Object.assign(window, { agSugerir, agLimpar, agSemana, agSel, agPor, agCelula, agTirar, agDrop, agNaoAbrir, agNaoGuardar, condoSync, condoAbrir, avalAbrir, pedirOrc, setOrc, orcAprovar, orcRecusarAbrir, orcRecusar, fhModo, fhTog, fhDia, fhApagarSel, ftProcurar, jtAbrir, fecharTratada, openFecharTratadas, ftDesenhar, ftUma, ftTodas, ftFechar, markNotifsRead, batchUma, batchGrupo, batchTodas, go, tarefaRapida, setFolhaVer, printSemana, printPeriodo, fecharFolha, abrirFolha, openHora, hTot, guardarHora, apagarHora, openFolha, printFolha, openDeclaracao, printDeclaracao, setFolhaHoras, fhMover, mpkAbrir, mpkLista, mpkEscolher, geoInfo, geoAqui, guardarAqui, detetarPredio, mudarLocalMeteo, procLocalMeteo, escolherLocalMeteo, usarLocalizacaoMeteo, togAlmoco, mudarForn, procCondoF, sugMat, verPredio, openResumos, svcTab, setSoRegMat, poeServico, cdmVoltar, naoTerminado, setFalta, horaDia, limparHoras, tirarDia, maisDia, twDiasMud, onTempo, ajudaNotificacoes, origemEntrega, verAcessos, abrirAcessos, escolherCondo, setOculto, openDesativar, desativarPassar, setZonaResp, passarZona, atribuirPorZona, armMat, togMat, onGrpSel, mudarGrupo, empresaTexto, empresaGuardar, empresaLogo, openEntrega, apagarEntrega, confirmarApagarEntrega, guiaPronta, render, renderListOnly, openSheet, closeSheet, armDelete, filterCondoSel, onCondoChange,
+Object.assign(window, { agTec, agSugerir, agLimpar, agSemana, agSel, agPor, agCelula, agTirar, agDrop, agNaoAbrir, agNaoGuardar, condoSync, condoAbrir, avalAbrir, pedirOrc, setOrc, orcAprovar, orcRecusarAbrir, orcRecusar, fhModo, fhTog, fhDia, fhApagarSel, ftProcurar, jtAbrir, fecharTratada, openFecharTratadas, ftDesenhar, ftUma, ftTodas, ftFechar, markNotifsRead, batchUma, batchGrupo, batchTodas, go, tarefaRapida, setFolhaVer, printSemana, printPeriodo, fecharFolha, abrirFolha, openHora, hTot, guardarHora, apagarHora, openFolha, printFolha, openDeclaracao, printDeclaracao, setFolhaHoras, fhMover, mpkAbrir, mpkLista, mpkEscolher, geoInfo, geoAqui, guardarAqui, detetarPredio, mudarLocalMeteo, procLocalMeteo, escolherLocalMeteo, usarLocalizacaoMeteo, togAlmoco, mudarForn, procCondoF, sugMat, verPredio, openResumos, svcTab, setSoRegMat, poeServico, cdmVoltar, naoTerminado, setFalta, horaDia, limparHoras, tirarDia, maisDia, twDiasMud, onTempo, ajudaNotificacoes, origemEntrega, verAcessos, abrirAcessos, escolherCondo, setOculto, openDesativar, desativarPassar, setZonaResp, passarZona, atribuirPorZona, armMat, togMat, onGrpSel, mudarGrupo, empresaTexto, empresaGuardar, empresaLogo, openEntrega, apagarEntrega, confirmarApagarEntrega, guiaPronta, render, renderListOnly, openSheet, closeSheet, armDelete, filterCondoSel, onCondoChange,
   doLogin, logout, enablePush, openPerfil, savePerfil, changePw, newUser, createUser, openPessoa, savePessoa, resetPw, setAtivo, copyText,
   exportJSON, exportCSV, openNotifs, editCondo, saveCondo, delCondo, openCondo, editEquip, saveEquip, delEquip, openEquip,
   editPlan, savePlan, openPlan, genFromPlan, editOt, saveOt, assignOt, setEstado, toggleCk, addPart, rmPart, onNotes, onTempo,
