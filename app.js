@@ -3259,7 +3259,7 @@ Object.defineProperty(window, 'stkLoc', { get: () => stkLoc, set: v => { stkLoc 
 Object.defineProperty(window, 'stkTipo', { get: () => stkTipo, set: v => { stkTipo = v; } }); Object.defineProperty(window, 'stkPer', { get: () => stkPer, set: v => { stkPer = v; } }); Object.defineProperty(window, 'stkMovF', { get: () => stkMovF, set: v => { stkMovF = v; } }); Object.defineProperty(window, 'movLines', { get: () => movLines }); Object.defineProperty(window, 'twLines', { get: () => twLines }); Object.defineProperty(window, 'twFotos', { get: () => twFotos });
 /* ---------- planeamento semanal (agenda) — em teste: só contas com "ve_plano" ---------- */
 const VE_PLANO = () => !!(S.equipa[ME] || {}).vePlano;
-const AG_CAP = 360, AG_MIN = 60, AG_MESMO = 30;
+const AG_MAX = 3, AG_CAP = 360, AG_MIN = 60, AG_MESMO = 30;
 const AG_VIZINHAS = {
   "Freamunde": ["Paços de Ferreira", "Lousada", "Paredes"], "Paços de Ferreira": ["Freamunde", "Paredes", "Lousada"],
   "Paredes": ["Paços de Ferreira", "Freamunde", "Penafiel"], "Penafiel": ["Paredes", "Marco de Canaveses", "Lousada"],
@@ -3301,15 +3301,14 @@ function agSugerir(){
     dias.forEach((d, di) => {
       if(!resto.length) return;
       // zona do dia: a da ocorrência mais antiga (no 1.º dia, a da urgente mais antiga, se houver)
-      const urg = di === 0 ? resto.filter(agUrg).sort((a, b) => agIdade(b) - agIdade(a))[0] : null;
-      const chefe = urg || resto.slice().sort((a, b) => agIdade(b) - agIdade(a))[0];
+      const chefe = resto.slice().sort((a, b) => agIdade(b) - agIdade(a))[0];
       const zona = agZona(chefe);
       const ordemZonas = [zona, ...(AG_VIZINHAS[zona] || [])];
       let cap = AG_CAP; const dia = []; const condosDia = new Set();
       for(const z of ordemZonas){
-        const daZona = resto.filter(o => agZona(o) === z && !dia.includes(o)).sort((a, b) => (agUrg(b) - agUrg(a)) || (agIdade(b) - agIdade(a)));
-        for(const o of daZona){ const custo = condosDia.has(condoOf(o)) ? AG_MESMO : AG_MIN; if(custo > cap) continue; dia.push(o); condosDia.add(condoOf(o)); cap -= custo; }
-        if(cap < AG_MESMO) break;
+        const daZona = resto.filter(o => agZona(o) === z && !dia.includes(o)).sort((a, b) => agIdade(b) - agIdade(a));
+        for(const o of daZona){ if(dia.length >= AG_MAX) break; dia.push(o); condosDia.add(condoOf(o)); }
+        if(dia.length >= AG_MAX) break;
       }
       for(const o of dia) resto.splice(resto.indexOf(o), 1);
       plano[d] = agOrdenarDia(dia);
@@ -3363,16 +3362,16 @@ function viewPlano(){
       const zonas = [...new Set(lst.map(agZona))].join(", ");
       const min = lst.reduce((a, o, i) => a + (i && condoOf(lst[i - 1]) === condoOf(o) ? AG_MESMO : AG_MIN), 0);
       return `<div class="ag-cel${sel ? " ag-alvo" : ""}${d === today() ? " ag-hoje" : ""}" ondragover="event.preventDefault()" ondrop="agDrop(event,'${t.id}','${d}')" onclick="agCelula('${t.id}','${d}')">
-        <div class="ag-z">${esc(zonas) || "&nbsp;"}${lst.length ? ` <span>${Math.round(min / 6) / 10} h</span>` : ""}</div>${lst.map(o => agChip(o, AG_SEL)).join("")}</div>`;
+        <div class="ag-z">${esc(zonas) || "&nbsp;"}${lst.length ? ` <span>${lst.length}/${AG_MAX}</span>` : ""}</div>${lst.map(o => agChip(o, AG_SEL)).join("")}</div>`;
     }).join("");
     const resto = agPool(t.id).filter(o => !dias.includes(o.agendaDia)).length;
     return `<div class="ag-tec"><b>${esc(t.nome)}</b><small>${resto} por planear</small></div>${cel}`;
   }).join("");
-  const livres = tecs.map(t => { const l = agPool(t.id).filter(o => !dias.includes(o.agendaDia)).sort(agCmp); return l.length ? `<div class="ag-livre"><div class="ag-z">${esc(t.nome)} · ${l.length}</div>${l.slice(0, 40).map(o => agChip(o, AG_SEL)).join("")}${l.length > 40 ? `<div class="ag-z">+ ${l.length - 40}</div>` : ""}</div>` : ""; }).join("");
+  const livres = tecs.map(t => { const l = agPool(t.id).filter(o => !dias.includes(o.agendaDia)).sort((a, b) => agIdade(b) - agIdade(a)); return l.length ? `<div class="ag-livre"><div class="ag-z">${esc(t.nome)} · ${l.length}</div>${l.slice(0, 40).map(o => agChip(o, AG_SEL)).join("")}${l.length > 40 ? `<div class="ag-z">+ ${l.length - 40}</div>` : ""}</div>` : ""; }).join("");
   return `<h2>Planeamento <span class="pill" style="font-size:12px">em teste</span></h2>
   <div class="actions" style="margin:4px 0 10px;flex-wrap:wrap"><button class="btn sm" onclick="agSemana(-1)">‹</button><b style="align-self:center">Semana de ${fmtDate(dias[0])} a ${fmtDate(dias[4])}</b><button class="btn sm" onclick="agSemana(1)">›</button><span class="sp"></span><button class="btn sm" onclick="agLimpar()">Limpar semana</button><button class="btn sm dark" onclick="agSugerir()">Sugerir plano</button></div>
   <div class="stats">${statCard(naSemana.length, "Planeadas esta semana", "")}${statCard(fechadas, "Fechadas", "")}${statCard(adiadas, "Adiadas 2+ vezes", "")}${statCard(porPlanear, "Por planear", "")}</div>
-  ${sel ? `<div class="note ag-barra"><span>Selecionada: <b>${esc(agCod(sel))} ${esc(sel.titulo || "")}</b> — toque num dia para a mudar${sel.agendaMotivo ? `<br><small>Último motivo: ${esc(sel.agendaMotivo)}</small>` : ""}</span><span><button class="btn sm" onclick="openOt('${sel.id}')">Abrir</button>${sel.agendaDia ? `<button class="btn sm" onclick="agTirar('${sel.id}')">Tirar do plano</button>` : ""}<button class="btn sm" onclick="agSel('')">Cancelar</button></span></div>` : `<p class="muted" style="font-size:13px;margin:6px 0">Toque numa ocorrência e depois no dia (ou arraste, no computador). Vermelho = urgente · laranja = mais de 30 dias.</p>`}
+  ${sel ? `<div class="note ag-barra"><span>Selecionada: <b>${esc(agCod(sel))} ${esc(sel.titulo || "")}</b> — toque num dia para a mudar${sel.agendaMotivo ? `<br><small>Último motivo: ${esc(sel.agendaMotivo)}</small>` : ""}</span><span><button class="btn sm" onclick="openOt('${sel.id}')">Abrir</button>${sel.agendaDia ? `<button class="btn sm" onclick="agTirar('${sel.id}')">Tirar do plano</button>` : ""}<button class="btn sm" onclick="agSel('')">Cancelar</button></span></div>` : `<p class="muted" style="font-size:13px;margin:6px 0">Plano: 3 por dia, das mais antigas para as mais recentes, uma zona por dia. Toque numa ocorrência e depois no dia (ou arraste, no computador). Laranja = mais de 30 dias · vermelho = urgente.</p>`}
   <div class="ag-scroll"><div class="ag-grid"><div></div>${dias.map((d, i) => `<div class="ag-h${d === today() ? " ag-hoje" : ""}">${DS[i]} ${d.slice(8)}/${d.slice(5, 7)}</div>`).join("")}${linhas}</div></div>
   <h3>Por planear</h3>${livres || `<div class="list">${emptyBox("Está tudo planeado.")}</div>`}`;
 }
