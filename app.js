@@ -696,6 +696,7 @@ function viewInicio(){
   const due = plans.filter(p => planStatus(p)[3] <= 7 && !openOtForPlan(p.id)).sort((a,b) => planNext(a).localeCompare(planNext(b)));
   const tecs = tecnicos().filter(x => x.papel === "tec");
   return `<h2>Painel <span style="display:flex;gap:8px;align-items:center"><button class="btn sm" onclick="openResumos()"><i class=ico-clip></i>Resumos</button><button class="btn sm" onclick="openSaidaDireta()"><i class=ico-box></i>Entrega de material</button><span class="mono" style="font-size:14px;color:var(--muted)">${fmtDate(t)}</span></span></h2>${installBanner()}${pushBanner()}${copiaBanner()}${meteoAviso()}
+  <div class="actions" style="margin:4px 0 14px"><button class="btn dark" onclick="editOt()">+ Nova ordem de trabalho</button><button class="btn" onclick="openBatchPrint()"><i class=ico-print></i>Imprimir relatórios da semana</button></div>
   <div class="stats">
     ${statCard(porAtribuir.length, "Por atribuir", "techF='-';otFilter='ativas';go('ordens')", true)}
     ${statCard(ots.filter(o=>o.estado==="aberta").length, "Ordens abertas", "techF='';otFilter='aberta';go('ordens')")}
@@ -732,7 +733,7 @@ function viewInicio(){
     const linha = p => `<div class="item"><div class="bar ${planStatus(p)[2]}"></div><div class="main" onclick="openPlan('${p.id}')"><div class="t">${esc(p.titulo)}</div><div class="s">${esc(cName(condoOf(p)))} · ${fmtDate(planNext(p))}</div></div><div class="r"><button class="btn sm pri" onclick="genFromPlan('${p.id}')">Criar ordem</button></div></div>`;
     return Object.entries(g).sort((a, b) => (a[0] === "Sem técnico") - (b[0] === "Sem técnico") || b[1].length - a[1].length).map(([k, ps]) => { const key = "pv:" + k; const ab = grpOpen.has(key); const atr = ps.filter(p => planStatus(p)[3] < 0).length;
       return `<details class="pgrp" ${ab ? "open" : ""} ontoggle="grpToggle('${esc(key)}', this.open)"><summary><span class="pg-t">${esc(k)}</span><span class="badge">${ps.length}</span>${atr ? `<span class="pg-s"><span class="warnTxt">${atr} em atraso</span></span>` : `<span class="pg-s">próxima a ${fmtDate(planNext(ps[0]))}</span>`}</summary>${ab ? `<div class="list" style="padding:6px">${ps.map(linha).join("")}</div>` : ""}</details>`; }).join(""); })() : ""}
-  <div class="actions" style="margin-top:18px"><button class="btn dark" onclick="editOt()">+ Nova ordem de trabalho</button><button class="btn" onclick="openBatchPrint()"><i class=ico-print></i>Imprimir relatórios da semana</button></div>`;
+  `;
 }
 
 // Trabalho registado por um técnico no local (não veio do escritório nem do Gecond).
