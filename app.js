@@ -3260,6 +3260,12 @@ Object.defineProperty(window, 'stkTipo', { get: () => stkTipo, set: v => { stkTi
 /* ---------- planeamento semanal (agenda) — em teste: só contas com "ve_plano" ---------- */
 const VE_PLANO = () => !!(S.equipa[ME] || {}).vePlano;
 const AG_CAP = 360, AG_MIN = 60, AG_MESMO = 30;
+const AG_VIZINHAS = {
+  "Freamunde": ["Paços de Ferreira", "Lousada", "Paredes"], "Paços de Ferreira": ["Freamunde", "Paredes", "Lousada"],
+  "Paredes": ["Paços de Ferreira", "Freamunde", "Penafiel"], "Penafiel": ["Paredes", "Marco de Canaveses", "Lousada"],
+  "Lousada": ["Freamunde", "Paços de Ferreira", "Felgueiras", "Penafiel"], "Felgueiras": ["Lousada", "Vizela"],
+  "Vizela": ["Felgueiras"], "Marco de Canaveses": ["Penafiel"], "Porto": [], "Outras": []
+};
 const AG_MOTIVOS = ["Falta peça / material", "Sem acesso ao local", "Precisa de orçamento", "Não houve tempo", "Outro"];
 let AG_SEM = "", AG_SEL = "";
 const agSegunda = d => { const [y, m, dd] = d.split("-").map(Number); const x = new Date(y, m - 1, dd); const w = (x.getDay() + 6) % 7; return addDays(d, -w); };
@@ -3292,18 +3298,22 @@ function agSugerir(){
   for(const t of tecsOnly()){
     const pool = agPool(t.id).filter(o => !(o.agendaDia && o.agendaDia < sem));
     const resto = pool.slice().sort(agCmp); const plano = {};
-    for(const d of dias){
-      if(!resto.length) break;
-      const zonas = {}; for(const o of resto){ const z = agZona(o); (zonas[z] = zonas[z] || []).push(o); }
-      const ordemZonas = Object.entries(zonas).sort((a, b) => agCmp(a[1][0], b[1][0]) || b[1].length - a[1].length).map(x => x[0]);
+    dias.forEach((d, di) => {
+      if(!resto.length) return;
+      // zona do dia: a da ocorrência mais antiga (no 1.º dia, a da urgente mais antiga, se houver)
+      const urg = di === 0 ? resto.filter(agUrg).sort((a, b) => agIdade(b) - agIdade(a))[0] : null;
+      const chefe = urg || resto.slice().sort((a, b) => agIdade(b) - agIdade(a))[0];
+      const zona = agZona(chefe);
+      const ordemZonas = [zona, ...(AG_VIZINHAS[zona] || [])];
       let cap = AG_CAP; const dia = []; const condosDia = new Set();
       for(const z of ordemZonas){
-        for(const o of zonas[z]){ const custo = condosDia.has(condoOf(o)) ? AG_MESMO : AG_MIN; if(custo > cap) continue; dia.push(o); condosDia.add(condoOf(o)); cap -= custo; }
+        const daZona = resto.filter(o => agZona(o) === z && !dia.includes(o)).sort((a, b) => (agUrg(b) - agUrg(a)) || (agIdade(b) - agIdade(a)));
+        for(const o of daZona){ const custo = condosDia.has(condoOf(o)) ? AG_MESMO : AG_MIN; if(custo > cap) continue; dia.push(o); condosDia.add(condoOf(o)); cap -= custo; }
         if(cap < AG_MESMO) break;
       }
       for(const o of dia) resto.splice(resto.indexOf(o), 1);
       plano[d] = agOrdenarDia(dia);
-    }
+    });
     const novo = {}; for(const [d, lst] of Object.entries(plano)) lst.forEach((o, i) => { novo[o.id] = [d, i + 1]; });
     for(const o of pool){
       const nv = novo[o.id];
