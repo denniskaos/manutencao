@@ -1920,7 +1920,7 @@ function openCondo(id, startSub){
         <button class="${sub==="ordens"?"on":""}" onclick="condoSub('ordens')">Ordens${pend.length?` (${pend.length})`:""}</button>
         ${IS_ADMIN?`<button class="${sub==="prev"?"on":""}" onclick="condoSub('prev')">Preventiva (${plans.length})</button>`:""}
         <button class="${sub==="cdm"?"on":""}" onclick="condoSub('cdm')">Condóminos (${cdms.length})</button>
-        <button class="${sub==="equip"?"on":""}" onclick="condoSub('equip')">Equip. (${eqs.length})</button></div>
+        ${eqs.length ? `<button class="${sub==="equip"?"on":""}" onclick="condoSub('equip')">Equip. (${eqs.length})</button>` : ""}</div>
       ${content}`;
   };
   window.condoSub = s => { sub = s; cq = ""; const b = $("#sheet .body"); if(b) b.innerHTML = draw(); };
@@ -2011,8 +2011,9 @@ function editPlan(id, condoId, equipId){
   openSheet(id ? "Editar plano" : "Novo plano preventivo", `
     <label class="f"><span>Título *</span><input id="f_tit" value="${esc(p.titulo)}" placeholder="Ex.: Ronda mensal às áreas comuns"></label>
     ${condoPicker(cid, true)}
-    <div class="grid2"><label class="f"><span>Equipamento (opcional)</span><select id="f_eq">${equipOptions(cid, p.equipId)}</select></label>
-    <label class="f"><span>Zona</span><input id="f_zona" value="${esc(p.zona)}" placeholder="Ex.: Garagem, cobertura"></label></div>
+    ${p.equipId ? `<div class="grid2"><label class="f"><span>Equipamento (opcional)</span><select id="f_eq">${equipOptions(cid, p.equipId)}</select></label>
+    <label class="f"><span>Zona</span><input id="f_zona" value="${esc(p.zona)}" placeholder="Ex.: Garagem, cobertura"></label></div>` : `<select id="f_eq" hidden><option value=""></option></select>
+    <label class="f"><span>Zona</span><input id="f_zona" value="${esc(p.zona)}" placeholder="Ex.: Garagem, cobertura"></label>`}
     <label class="f"><span>Técnico responsável</span><select id="f_tec" onchange="this.dataset.auto='0'">${techOptions(p.tecnico || (!id ? respZona(cid) : ""))}</select><small id="f_tec_h" style="color:var(--muted)"></small></label>
     <div class="grid2"><label class="f"><span>Periodicidade</span><select id="f_per" onchange="document.getElementById('f_perc').parentElement.style.display=this.value==='x'?'block':'none'">${PERIODOS.map(([d,l])=>`<option value="${d}" ${d==p.periodo?"selected":""}>${l}</option>`).join("")}<option value="x" ${custom?"selected":""}>Outra…</option></select></label>
     <label class="f" style="display:${custom?"block":"none"}"><span>A cada (dias)</span><input id="f_perc" type="number" min="1" value="${custom?esc(p.periodo):""}"></label></div>
@@ -2068,8 +2069,9 @@ function editOt(id, condoId, equipId){
     ${IS_ADMIN?"":'<p style="font-size:13px;color:var(--muted);margin-top:0">Para um trabalho feito sem ordem do escritório (manutenção, reparação, avaria encontrada no local). Depois de guardar, acrescente o material, as horas e as fotos e carregue em <b>Concluir</b>. O escritório é avisado.</p>'}
     <label class="f"><span>Título *</span><input id="f_tit" value="${esc(o.titulo)}" placeholder="Ex.: Manutenção geral, troca de lâmpadas no 3º"></label>
     ${condoPicker(cid, true)}
-    <div class="grid2"><label class="f"><span>Equipamento (opcional)</span><select id="f_eq">${equipOptions(cid, o.equipId)}</select></label>
-    <label class="f"><span>Zona / fração</span><input id="f_zona" value="${esc(o.zona)}" placeholder="Ex.: Hall do 3º esq., garagem -1"></label></div>
+    ${o.equipId ? `<div class="grid2"><label class="f"><span>Equipamento (opcional)</span><select id="f_eq">${equipOptions(cid, o.equipId)}</select></label>
+    <label class="f"><span>Zona / fração</span><input id="f_zona" value="${esc(o.zona)}" placeholder="Ex.: Hall do 3º esq., garagem -1"></label></div>` : `<select id="f_eq" hidden><option value=""></option></select>
+    <label class="f"><span>Zona / fração</span><input id="f_zona" value="${esc(o.zona)}" placeholder="Ex.: Hall do 3º esq., garagem -1"></label>`}
     ${IS_ADMIN?`<label class="f"><span>Atribuir a</span><select id="f_tec" onchange="this.dataset.auto='0'">${techOptions(o.tecnico || (!id ? respZona(cid) : ""))}</select><small id="f_tec_h" style="color:var(--muted)">${!id && !o.tecnico && respZona(cid) ? "Responsável da zona " + esc(localidade(S.condos[cid])) + "." : ""}</small></label>`:""}
     <div class="grid2"><label class="f"><span>Tipo</span><select id="f_tipo">${Object.entries(TIPOS_OT).map(([k,l])=>`<option value="${k}" ${o.tipo===k?"selected":""}>${l}</option>`).join("")}</select></label>
     <label class="f"><span>Prioridade</span><select id="f_pri">${Object.entries(PRIOR).map(([k,v])=>`<option value="${k}" ${k===o.prioridade?"selected":""}>${v[0]}</option>`).join("")}</select></label></div>
