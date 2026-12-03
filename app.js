@@ -23,11 +23,16 @@ if(isIOS) document.documentElement.classList.add("ios"); // o iPhone põe margen
 const isStandalone = window.matchMedia("(display-mode: standalone)").matches || navigator.standalone === true;
 
 const TIPOS_EQ = ["Elevador","Portão de garagem","Porta de entrada / fechadura","Intercomunicador / videoporteiro","Iluminação de áreas comuns","Quadro elétrico","Hidropressor / bombas de água","Bomba de esgoto / drenagem","Ventilação / desenfumagem da garagem","Extintores / SADI / incêndio","Antena / ITED","Piscina","Jardim / rega","Caldeira / AQS","Outro"];
-const PRIOR = {alta:["Alta","b-red","red"], media:["Média","b-amber","amber"], baixa:["Baixa","b-blue","blue"]};
+/* Urgência como no Gecond: Muito urgente, Urgente, Normal ("baixa" antiga conta como Normal) */
+const PRIOR = {muito:["Muito urgente","b-red","red"], alta:["Urgente","b-amber","amber"], media:["Normal","b-blue","blue"]};
+const isUrg = o => o.prioridade === "alta" || o.prioridade === "muito";
 const ESTADOS = {aberta:"Aberta", curso:"Em curso", concluida:"Concluída", orcamento:"Aguarda orçamento"};
 // ordens em que se trabalha (as que aguardam aprovação de orçamento ficam à parte)
 const ativa = o => o.estado === "aberta" || o.estado === "curso";
-const TIPOS_OT = {corretiva:"Corretiva / avaria", preventiva:"Preventiva", inspecao:"Inspeção / ronda", pedido:"Pedido de condómino", externa:"Avaria — empresa externa"};
+/* Tipos iguais aos do Gecond (as chaves antigas mantêm-se para não mexer nos dados) */
+const TIPOS_OT = {corretiva:"Avaria", elevadores:"Elevadores", infiltracoes:"Infiltrações", informacoes:"Informações", manutencao:"Manutenção", obras:"Obras", inspecao:"Visita de rotina", externa:"Empresa externa"};
+const TIPOS_OT_ANTIGOS = {preventiva:"Manutenção preventiva", pedido:"Pedido de condómino"};
+const tipoNome = t => TIPOS_OT[t] || TIPOS_OT_ANTIGOS[t] || t || "";
 const isExt = o => o && o.tipo === "externa";
 const PERIODOS = [[7,"Semanal"],[14,"Quinzenal"],[30,"Mensal"],[90,"Trimestral"],[180,"Semestral"],[365,"Anual"]];
 
@@ -364,7 +369,7 @@ const sortOts = arr => arr.sort((a,b) => {
   const r = {curso:0, aberta:1, concluida:2};
   if(r[a.estado] !== r[b.estado]) return r[a.estado] - r[b.estado];
   if(a.estado === "concluida") return (b.concluida||"").localeCompare(a.concluida||"");
-  const pr = {alta:0, media:1, baixa:2};
+  const pr = {muito:0, alta:1, media:2, baixa:2};
   return (a.data||"9999").localeCompare(b.data||"9999") || (pr[a.prioridade]??1) - (pr[b.prioridade]??1);
 });
 const otsSorted = () => sortOts(myOts());
@@ -478,7 +483,7 @@ function waNum(t){ let d = String(t||"").replace(/\D/g, ""); if(d.startsWith("00
 const waLink = (tel, text) => `https://wa.me/${waNum(tel)}?text=${encodeURIComponent(text)}`;
 function waOrdem(o){
   const c = S.condos[condoOf(o)] || {};
-  return [`🔧 Nova ordem de trabalho ${numLabel(o)}`, `*${o.titulo}*`, c.nome ? cLabel(c) : "", c.morada || "", whereTxt(o), `Prioridade: ${(PRIOR[o.prioridade]||PRIOR.media)[0]} · Prevista: ${fmtDate(o.data)}`, o.descricao ? "\n" + o.descricao : "", `\nAbrir: ${APP_URL}?ordem=${o.id}`].filter(Boolean).join("\n");
+  return [`🔧 Nova ordem de trabalho ${numLabel(o)}`, `*${o.titulo}*`, c.nome ? cLabel(c) : "", c.morada || "", whereTxt(o), `Urgência: ${(PRIOR[o.prioridade]||PRIOR.media)[0]} · Prevista: ${fmtDate(o.data)}`, o.descricao ? "\n" + o.descricao : "", `\nAbrir: ${APP_URL}?ordem=${o.id}`].filter(Boolean).join("\n");
 }
 function waConcl(o){ return [`✅ Ordem ${numLabel(o)} concluída`, `*${o.titulo}*`, cName(condoOf(o)), o.notas ? "\n" + o.notas : "", `\nVer: ${APP_URL}?ordem=${o.id}`].filter(Boolean).join("\n"); }
 const waBtn = (tel, text, label) => `<a class="btn wa" href="${esc(waLink(tel, text))}" target="_blank" rel="noopener"><i class=ico-mobile></i>${esc(label)}</a>`;
@@ -618,7 +623,7 @@ function otRow(o, hideCondo){
   const late = ativa(o) && o.data && o.data < today();
   const est = o.estado === "concluida" ? '<span class="badge b-green">Concluída</span>' : o.estado === "curso" ? '<span class="badge b-blue">Em curso</span>' : o.estado === "orcamento" ? '<span class="badge b-amber">Aguarda orçamento</span>' : "";
   const sub = [hideCondo ? "" : cName(condoOf(o)), IS_ADMIN ? (o.tecnico ? nm(o.tecnico) : (gecResp(o) ? "Gecond: " + gecResp(o) : "Por atribuir")) : ""].filter(Boolean).join(" · ");
-  const pr = o.prioridade === "alta" ? '<b style="color:var(--red)"><i class=ico-alert></i></b>' : "";
+  const pr = isUrg(o) ? `<b style="color:var(--${o.prioridade === "muito" ? "red" : "amber"})"><i class=ico-alert></i></b>` : "";
   return `<div class="prow" onclick="openOt('${o.id}')"><span class="mono pd">${esc(numOt(o) || "")}</span><span class="pn">${pr}${isTrab(o) ? "<i class=ico-wrench></i>" : ""}${esc(o.titulo)}${isExt(o) ? " <i class=ico-lift></i>" : ""}<small>${esc(sub)}</small></span>${est}<span class="badge ${late ? "b-red" : ""}" style="white-space:nowrap">${o.estado==="concluida" ? fmtDate(o.concluida) : fmtDate(o.data)}</span></div>`;
 }
 let grpOpen = new Set(), listMax = 50;
@@ -690,7 +695,7 @@ function porTipoAdm(lista){ return blocosTipo(lista, "tp:" + techF + ":" + otFil
 function blocosTipo(lista, pref){
   const t = today(); const g = {}; for(const o of lista){ const k = grupoOc(o); (g[k] ||= []).push(o); }
   const ks = Object.keys(g).sort((a, b) => (a === "Outros") - (b === "Outros") || g[b].length - g[a].length);
-  return ks.map(k => { const os = g[k]; const atr = os.filter(o => ativa(o) && o.data && o.data < t).length; const urg = os.filter(o => ativa(o) && o.prioridade === "alta").length;
+  return ks.map(k => { const os = g[k]; const atr = os.filter(o => ativa(o) && o.data && o.data < t).length; const urg = os.filter(o => ativa(o) && isUrg(o)).length;
     return grpBlock(pref + ":" + k, `<i class="ico-${ICO_TIPO[k] || "wrench"}"></i>${esc(k)}`, [urg ? `<span class="warnTxt">${urg} urgente${urg === 1 ? "" : "s"}</span>` : "", atr ? `<span class="warnTxt">${atr} em atraso</span>` : ""].filter(Boolean).join(" · "), os); }).join("");
 }
 function viewInicio(){
@@ -746,7 +751,7 @@ function viewInicio(){
   ${porAtribuir.length ? (() => { const g = {}; for(const o of porAtribuir){ const k = isExt(o) ? "Elevadores / empresa externa" : (gecResp(o) || "Sem indicação"); (g[k] ||= []).push(o); }
     window.__grp = {};
     return `<h3>Por atribuir <span style="font-weight:400;text-transform:none;letter-spacing:0">— por responsável indicado no Gecond</span></h3>` + (Object.keys(S.zonas || {}).length ? `<div class="actions" style="margin:-4px 0 8px"><span class="sp"></span><button class="btn sm" onclick="atribuirPorZona()"><i class=ico-worker></i>Atribuir ao responsável de cada zona</button></div>` : "") + Object.entries(g).sort((a,b) => b[1].length - a[1].length).map(([k, os]) => { const key = "pa:" + k; window.__grp[key] = os.map(o => o.id);
-      const urg = os.filter(o => o.prioridade === "alta").length; const velhas = os.filter(o => o.data && diffDays(t, o.data) > 30).length;
+      const urg = os.filter(o => isUrg(o)).length; const velhas = os.filter(o => o.data && diffDays(t, o.data) > 30).length;
       return grpBlock(key, esc(k), [urg ? `<span class="warnTxt">${urg} urgente${urg===1?"":"s"}</span>` : "", velhas ? `${velhas} com mais de 30 dias` : ""].filter(Boolean).join(" · "), os,
         `<div class="actions" style="margin:6px 0;flex-wrap:nowrap"><span style="font-size:13px;color:var(--muted);white-space:nowrap">Atribuir todas a</span><select onchange="assignMany('${esc(key)}', this.value)" style="flex:1;min-width:0;border:1px solid var(--line);border-radius:8px;padding:6px;background:#fff">${techOptions("")}</select></div>`); }).join(""); })() : ""}
   <h3>Técnicos</h3>
@@ -1156,6 +1161,8 @@ function armDelete(btn, fn){
   btn.classList.add("arm"); btn.textContent = "Confirmar";
   setTimeout(() => { if(btn.isConnected && !btn.dataset.busy){ btn.classList.remove("arm"); btn.textContent = btn.dataset.label; } }, 5000);
 }
+/* Menu normal do telemóvel (no iPhone abre a lista do próprio sistema) */
+const escolhas = (id, opts, sel) => `<select id="${id}">${opts.map(([k, l]) => `<option value="${esc(k)}" ${k === sel ? "selected" : ""}>${esc(l)}</option>`).join("")}</select>`;
 const val = id => { const el = document.getElementById(id); return el ? el.value.trim() : ""; };
 // procura de prédios: se o texto bate no código ou no nome, mostra só esses; a morada (e o resto) só conta quando não há nenhum pelo nome
 function procCondos(q, extra){
@@ -1787,9 +1794,9 @@ function exportJSON(){
   download(`manutencao-${today()}.json`, JSON.stringify(data, null, 1), "application/json");
 }
 function exportCSV(){
-  const head = ["Nº","Título","Código","Condomínio","Morada","Equipamento","Zona","Técnico","Tipo","Prioridade","Estado","Prevista","Concluída","Pedido por","Descrição","Peças","Tempo (min)","Materiais (€)","Mão de obra (€)","Deslocações","Deslocação (€)","Manutenção extra","Extra (€)","Total (€)","Notas"];
+  const head = ["Nº","Título","Código","Condomínio","Morada","Equipamento","Zona","Técnico","Tipo","Urgência","Estado","Prevista","Concluída","Pedido por","Descrição","Peças","Tempo (min)","Materiais (€)","Mão de obra (€)","Deslocações","Deslocação (€)","Manutenção extra","Extra (€)","Total (€)","Notas"];
   const cell = v => `"${String(v ?? "").replace(/"/g, '""')}"`;
-  const rows = sortOts(Object.values(S.ots)).map(o => { const c = S.condos[condoOf(o)] || {}; return [numOt(o), o.titulo, c.codigo, c.nome, c.morada, eqName(o.equipId), o.zona, nm(o.tecnico), TIPOS_OT[o.tipo]||o.tipo, (PRIOR[o.prioridade]||PRIOR.media)[0], ESTADOS[o.estado], fmtDate(o.data), o.concluida?fmtDate(o.concluida):"", o.solicitante, o.descricao, (o.pecas||[]).map(p => partLabel(p) + " x" + p.q).join("; "), o.tempo, ...(v => [v.mat, v.mo, v.nd, v.desl, v.exTipo ? EXTRAS[v.exTipo] : "", v.ex, v.total].map((x, k) => k === 2 || k === 4 ? x : x.toFixed(2).replace(".", ",")))(valores(o)), o.notas].map(cell).join(";"); });
+  const rows = sortOts(Object.values(S.ots)).map(o => { const c = S.condos[condoOf(o)] || {}; return [numOt(o), o.titulo, c.codigo, c.nome, c.morada, eqName(o.equipId), o.zona, nm(o.tecnico), tipoNome(o.tipo), (PRIOR[o.prioridade]||PRIOR.media)[0], ESTADOS[o.estado], fmtDate(o.data), o.concluida?fmtDate(o.concluida):"", o.solicitante, o.descricao, (o.pecas||[]).map(p => partLabel(p) + " x" + p.q).join("; "), o.tempo, ...(v => [v.mat, v.mo, v.nd, v.desl, v.exTipo ? EXTRAS[v.exTipo] : "", v.ex, v.total].map((x, k) => k === 2 || k === 4 ? x : x.toFixed(2).replace(".", ",")))(valores(o)), o.notas].map(cell).join(";"); });
   download(`ordens-${today()}.csv`, "﻿" + [head.map(cell).join(";"), ...rows].join("\r\n"), "text/csv;charset=utf-8");
 }
 
@@ -2073,8 +2080,8 @@ function editOt(id, condoId, equipId){
     <label class="f"><span>Zona / fração</span><input id="f_zona" value="${esc(o.zona)}" placeholder="Ex.: Hall do 3º esq., garagem -1"></label></div>` : `<select id="f_eq" hidden><option value=""></option></select>
     <label class="f"><span>Zona / fração</span><input id="f_zona" value="${esc(o.zona)}" placeholder="Ex.: Hall do 3º esq., garagem -1"></label>`}
     ${IS_ADMIN?`<label class="f"><span>Atribuir a</span><select id="f_tec" onchange="this.dataset.auto='0'">${techOptions(o.tecnico || (!id ? respZona(cid) : ""))}</select><small id="f_tec_h" style="color:var(--muted)">${!id && !o.tecnico && respZona(cid) ? "Responsável da zona " + esc(localidade(S.condos[cid])) + "." : ""}</small></label>`:""}
-    <div class="grid2"><label class="f"><span>Tipo</span><select id="f_tipo">${Object.entries(TIPOS_OT).map(([k,l])=>`<option value="${k}" ${o.tipo===k?"selected":""}>${l}</option>`).join("")}</select></label>
-    <label class="f"><span>Prioridade</span><select id="f_pri">${Object.entries(PRIOR).map(([k,v])=>`<option value="${k}" ${k===o.prioridade?"selected":""}>${v[0]}</option>`).join("")}</select></label></div>
+    <div class="grid2"><label class="f"><span>Tipo</span>${escolhas("f_tipo", Object.entries({...TIPOS_OT, ...(TIPOS_OT_ANTIGOS[o.tipo] ? {[o.tipo]: TIPOS_OT_ANTIGOS[o.tipo]} : {})}).map(([k,l]) => [k, l]), o.tipo || "corretiva")}</label>
+    <label class="f"><span>Urgência</span>${escolhas("f_pri", Object.entries(PRIOR).map(([k,v]) => [k, v[0], "u-" + k]), PRIOR[o.prioridade] ? o.prioridade : "media")}</label></div>
     <div class="grid2"><label class="f"><span>Data prevista</span><input type="date" id="f_data" value="${esc(o.data)}"></label>
     <label class="f"><span>Pedido por</span><input id="f_sol" value="${esc(o.solicitante)}" placeholder="Administração, condómino 2º dto…"></label></div>
     <label class="f"><span>Descrição da avaria / pedido</span><textarea id="f_desc">${esc(o.descricao)}</textarea></label>
@@ -2271,11 +2278,11 @@ function sugestoesPanel(o, id, mine, locked, sm){
   if(linhas.length) blocos.push(`<div class="muted">Também neste prédio</div>${linhas.join("")}`);
   const adm = [];
   if(IS_ADMIN && !o.tecnico){ const r = respZona(cid); if(r) adm.push(`<div class="srow"><span>Técnico da zona ${esc(localidade(S.condos[cid]))}: <b>${esc(nm(r))}</b></span><button type="button" class="btn sm pri" onclick="assignOt('${id}','${r}')">Atribuir</button></div>`); }
-  if(IS_ADMIN && o.prioridade !== "alta" && o.prioridade !== "urgente"){
+  if(IS_ADMIN && !isUrg(o)){
     const desde = addDays(today(), -90); const rep = cid && Object.values(S.ots).filter(x => x.id !== id && condoOf(x) === cid && dataOt(x) >= desde && grupoOc(x) === grupoOc(o) && grupoOc(o) !== "Outros").length;
     const urg = /urgent|n[aã]o abre|n[aã]o fecha|cai [aá]gua|inunda|sem luz|perigo|fuga/i.test(t);
     const inf = grupoOc(o) === "Infiltrações e águas";
-    if(urg || (inf && rep)) adm.push(`<div class="srow"><span>Prioridade sugerida: <b>Alta</b> <span class="muted">(${urg ? "pela descrição" : "infiltração repetida"})</span></span><button type="button" class="btn sm" onclick="updOt('${id}',{prioridade:'alta'});toast('Prioridade alta.')">Aplicar</button></div>`);
+    if(urg || (inf && rep)) adm.push(`<div class="srow"><span>Urgência sugerida: <b>Urgente</b> <span class="muted">(${urg ? "pela descrição" : "infiltração repetida"})</span></span><button type="button" class="btn sm" onclick="updOt('${id}',{prioridade:'alta'});toast('Marcada como urgente.')">Aplicar</button></div>`);
   }
   if(adm.length) blocos.push(`<div class="muted">Para o escritório</div>${adm.join("")}`);
   if(!blocos.length) return "";
@@ -2531,7 +2538,7 @@ function openOt(id){
         ${c.morada?`<dt>Morada</dt><dd>${esc(c.morada)}${maps}</dd>`:""}
         ${o.equipId && S.equip[o.equipId]?`<dt>Equipamento</dt><dd><a href="#" onclick="event.preventDefault();openEquip('${o.equipId}')" style="color:inherit">${esc(eqName(o.equipId))}</a></dd>`:""}
         ${o.zona?`<dt>Zona</dt><dd>${esc(o.zona)}</dd>`:""}
-        <dt>Tipo</dt><dd>${esc(TIPOS_OT[o.tipo]||o.tipo)}</dd><dt>Prioridade</dt><dd><span class="badge ${p[1]}">${p[0]}</span></dd>
+        <dt>Tipo</dt><dd>${esc(tipoNome(o.tipo))}</dd><dt>Urgência</dt><dd><span class="badge ${p[1]}">${p[0]}</span></dd>
         ${o.solicitante?`<dt>Pedido por</dt><dd>${esc(o.solicitante)}</dd>`:""}
         ${!IS_ADMIN && o.criadoPor && o.criadoPor !== ME?`<dt>Criada por</dt><dd>${esc(nm(o.criadoPor))}</dd>`:""}
         <dt>Prevista</dt><dd>${fmtDate(o.data)}</dd>${o.concluida?`<dt>Concluída</dt><dd>${fmtDate(o.concluida)}${o.concluidoPor && IS_ADMIN?" por "+esc(nm(o.concluidoPor)):""}</dd>`:""}
@@ -2597,7 +2604,7 @@ function reportText(id){
   L.push("Condomínio: " + (c.nome ? cLabel(c) : "—"));
   if(c.morada) L.push("Morada: " + c.morada);
   if(c.nif) L.push("NIF: " + c.nif);
-  L.push("", "Ordem " + numLabel(o) + ": " + o.titulo, "Estado: " + ESTADOS[o.estado], "Tipo: " + (TIPOS_OT[o.tipo]||o.tipo) + "   Prioridade: " + (PRIOR[o.prioridade]||PRIOR.media)[0]);
+  L.push("", "Ordem " + numLabel(o) + ": " + o.titulo, "Estado: " + ESTADOS[o.estado], "Tipo: " + (tipoNome(o.tipo)) + "   Urgência: " + (PRIOR[o.prioridade]||PRIOR.media)[0]);
   if(o.solicitante) L.push("Pedido por: " + o.solicitante);
   if(o.tecnico) L.push((isExt(o) ? "Responsável: " : "Técnico: ") + nm(o.tecnico));
   L.push("Data prevista: " + fmtDate(o.data) + (o.concluida ? "   Concluída: " + fmtDate(o.concluida) : ""));
@@ -2637,7 +2644,7 @@ function extReportHtml(o, withPhotos){
     <h2>Condomínio</h2>
     <table class="prkv">${row("Condomínio", c.nome ? cLabel(c) : "—")}${row("Morada", c.morada)}${row("NIF", c.nif)}</table>
     <h2>Avaria</h2>
-    <table class="prkv">${row("Prioridade", (PRIOR[o.prioridade]||PRIOR.media)[0])}${row("Pedido por", o.solicitante)}
+    <table class="prkv">${row("Urgência", (PRIOR[o.prioridade]||PRIOR.media)[0])}${row("Pedido por", o.solicitante)}
       ${row("Equipamento", e ? e.nome + (e.local ? " (" + e.local + ")" : "") : "")}${row("Zona / fração", o.zona)}${row("Reportada em", fmtDate(o.criada || o.data))}${row("Responsável", o.tecnico ? nm(o.tecnico) : "")}</table>
     ${o.descricao?`<h2>Descrição da avaria</h2><div class="txt">${esc(o.descricao)}</div>`:""}
     <h2>Acompanhamento</h2>
@@ -2660,7 +2667,7 @@ function reportHtml(o, withPhotos = true){
     <h2>Condomínio</h2>
     <table class="prkv">${row("Condomínio", c.nome ? cLabel(c) : "—")}${row("Morada", c.morada)}${row("NIF", c.nif)}${row("Administração", c.admin)}</table>
     <h2>Intervenção</h2>
-    <table class="prkv">${row("Tipo", TIPOS_OT[o.tipo]||o.tipo)}${row("Prioridade", (PRIOR[o.prioridade]||PRIOR.media)[0])}${row("Pedido por", o.solicitante)}
+    <table class="prkv">${row("Tipo", tipoNome(o.tipo))}${row("Urgência", (PRIOR[o.prioridade]||PRIOR.media)[0])}${row("Pedido por", o.solicitante)}
       ${row("Equipamento", e ? e.nome + (e.local ? " (" + e.local + ")" : "") + ([e.marca,e.modelo].filter(Boolean).length ? " — " + [e.marca,e.modelo].filter(Boolean).join(" ") : "") : "")}${row("Zona / fração", o.zona)}
       ${row("Técnico", o.tecnico ? nm(o.tecnico) : "")}${row("Data prevista", o.data ? fmtDate(o.data) : "")}${row("Data de conclusão", o.concluida ? fmtDate(o.concluida) : "")}${row("Tempo gasto", tempo)}${row("Serviço", o.estado === "concluida" ? "Terminado" : "Por terminar" + (o.falta ? " — falta: " + o.falta : ""))}${o.soMaterial===true?row("Observação", "Só aplicação de material"):""}${o.extra && o.soMaterial!==true?row("Manutenção extra", EXTRAS[o.extra]):""}</table>
     ${o.descricao?`<h2>Descrição da avaria / pedido</h2><div class="txt">${esc(o.descricao)}</div>`:""}
@@ -2898,10 +2905,10 @@ async function doPendPrint(){
   const list = pendList(); if(!list.length) return;
   const groups = {}; for(const o of list) (groups[pendKey(o)] ||= []).push(o);
   const pages = Object.entries(groups).map(([t, os]) => {
-    const urg = os.filter(o => o.prioridade === "alta").length, curso = os.filter(o => o.estado === "curso").length;
+    const urg = os.filter(o => isUrg(o)).length, curso = os.filter(o => o.estado === "curso").length;
     const semApp = os.filter(o => !o.tecnico).length;
     const rows = os.map(o => { const d = o.data || o.criada; const z = whereTxt(o); const g = gecNum(o);
-      return `<tr><td>${esc(numOt(o))}</td><td>${fmtDate(d)}</td><td style="text-align:center">${diasDesde(d)}</td><td>${esc(cName(condoOf(o)))}</td><td>${o.prioridade==="alta"?"<b>⚠ </b>":""}${esc(o.titulo)}${z && z !== "—" ? `<br><span style="color:#555">${esc(z)}</span>` : ""}${isExt(o) ? `<br><span style="color:#555">Empresa: ${esc(o.empresa || (S.equip[o.equipId]||{}).empresa || "por contactar")}${o.contactada ? " · contactada " + fmtDate(o.contactada) : ""}</span>` : ""}</td><td>${o.estado==="curso"?"Em curso":"Aberta"}</td><td>${esc(g || "—")}</td><td style="width:60px"></td></tr>`; }).join("");
+      return `<tr><td>${esc(numOt(o))}</td><td>${fmtDate(d)}</td><td style="text-align:center">${diasDesde(d)}</td><td>${esc(cName(condoOf(o)))}</td><td>${isUrg(o)?"<b>⚠ </b>":""}${esc(o.titulo)}${z && z !== "—" ? `<br><span style="color:#555">${esc(z)}</span>` : ""}${isExt(o) ? `<br><span style="color:#555">Empresa: ${esc(o.empresa || (S.equip[o.equipId]||{}).empresa || "por contactar")}${o.contactada ? " · contactada " + fmtDate(o.contactada) : ""}</span>` : ""}</td><td>${o.estado==="curso"?"Em curso":"Aberta"}</td><td>${esc(g || "—")}</td><td style="width:60px"></td></tr>`; }).join("");
     return `<div class="pr"><div class="hd"><div class="lg">${prLogo()}<div><h1>Ordens por fechar</h1><div><b>${esc(t)}</b></div></div></div>
       <div class="meta">${os.length} ${os.length===1?"ordem":"ordens"}${curso?` · ${curso} em curso`:""}${urg?`<br><b>${urg} urgente${urg===1?"":"s"}</b>`:""}<br>Situação a ${fmtDate(today())}</div></div>
       ${semApp ? `<div style="font-size:9pt;color:#555;margin:0 0 6px">${semApp===os.length?"Ainda não atribuídas na app — responsável segundo o Gecond.":`${semApp} ainda não atribuída${semApp===1?"":"s"} na app (responsável segundo o Gecond).`}</div>` : ""}
@@ -3296,7 +3303,7 @@ const agIdade = o => { const c = o.criada || (o.criadaEm || "").slice(0, 10); if
 const agZona = o => { const c = S.condos[condoOf(o)]; return c ? localidade(c) : "Outras"; };
 const agCod = o => { const c = S.condos[condoOf(o)]; return c ? (c.codigo || "") : ""; };
 const agPool = tec => Object.values(S.ots).filter(o => o.tecnico === tec && ativa(o) && !o.jaTratada && !isExt(o) && !isEntrega(o));
-const agUrg = o => o.prioridade === "alta";
+const agUrg = o => isUrg(o);
 const agCmp = (a, b) => (agUrg(b) - agUrg(a)) || (agIdade(b) - agIdade(a));
 function agOrdenarDia(lst){
   const porCondo = {}; for(const o of lst){ const k = condoOf(o); (porCondo[k] = porCondo[k] || []).push(o); }
