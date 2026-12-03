@@ -2221,7 +2221,8 @@ const textoOt = o => (o.titulo || "") + " " + (o.descricao || "");
 const grupoOc = o => { const t = textoOt(o); const x = GRUPOS_OC.find(g => g.re.test(t)); return x ? x.g : "Outros"; };
 const dataOt = o => o.criada || o.data || "";
 function sugestoesPanel(o, id, mine, locked, sm){
-  if(!IS_ADMIN || isExt(o) || locked || isEntrega(o)) return "";  // os técnicos não veem sugestões
+  return "";  // sugestões desligadas para todos (pedido do Daniel, 03/12/2026)
+  if(isExt(o) || locked || isEntrega(o)) return "";
   const t = textoOt(o); const grs = GRUPOS_OC.filter(g => g.re.test(t) && g.svc >= 0);
   const cid = condoOf(o); const blocos = [];
   if(mine && !sm && grs.length){
