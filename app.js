@@ -696,7 +696,7 @@ function viewInicio(){
   const due = plans.filter(p => planStatus(p)[3] <= 7 && !openOtForPlan(p.id)).sort((a,b) => planNext(a).localeCompare(planNext(b)));
   const tecs = tecnicos().filter(x => x.papel === "tec");
   return `<h2>Painel <span style="display:flex;gap:8px;align-items:center"><button class="btn sm" onclick="openResumos()"><i class=ico-clip></i>Resumos</button><button class="btn sm" onclick="openSaidaDireta()"><i class=ico-box></i>Entrega de material</button><span class="mono" style="font-size:14px;color:var(--muted)">${fmtDate(t)}</span></span></h2>${installBanner()}${pushBanner()}${copiaBanner()}${meteoAviso()}
-  <div class="actions" style="margin:4px 0 14px"><button class="btn dark" onclick="editOt()">+ Nova ordem de trabalho</button><button class="btn" onclick="openBatchPrint()"><i class=ico-print></i>Imprimir relatórios da semana</button></div>
+  <div class="actions" style="margin:4px 0 14px"><button class="btn dark" onclick="editOt()">+ Nova ocorrência</button><button class="btn" onclick="openBatchPrint()"><i class=ico-print></i>Imprimir relatórios da semana</button></div>
   <div class="stats">
     ${statCard(porAtribuir.length, "Por atribuir", "techF='-';otFilter='ativas';go('ordens')", true)}
     ${statCard(ots.filter(o=>o.estado==="aberta").length, "Ordens abertas", "techF='';otFilter='aberta';go('ordens')")}
@@ -2022,7 +2022,7 @@ function editOt(id, condoId, equipId){
   if(id && !canEditOt(o)) return;
   if(id && isEntrega(o)) return openSaidaDireta(id);
   const cid = condoOf(o);
-  openSheet(id ? "Editar ordem" : (IS_ADMIN ? "Nova ordem de trabalho" : "Novo trabalho"), `
+  openSheet(id ? "Editar ordem" : (IS_ADMIN ? "Nova ocorrência" : "Novo trabalho"), `
     ${IS_ADMIN?"":'<p style="font-size:13px;color:var(--muted);margin-top:0">Para um trabalho feito sem ordem do escritório (manutenção, reparação, avaria encontrada no local). Depois de guardar, acrescente o material, as horas e as fotos e carregue em <b>Concluir</b>. O escritório é avisado.</p>'}
     <label class="f"><span>Título *</span><input id="f_tit" value="${esc(o.titulo)}" placeholder="Ex.: Manutenção geral, troca de lâmpadas no 3º"></label>
     ${condoPicker(cid, true)}
