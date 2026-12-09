@@ -748,6 +748,9 @@ function viewInicio(){
       const hoje = os.filter(o => o.concluida === t).length;
       return grpBlock("fe:" + k, esc(k), [`${os.length} fechada${os.length === 1 ? "" : "s"}`, hoje ? `${hoje} hoje` : ""].filter(Boolean).join(" · "), os);
     }).join(""); })()}
+  ${VE_STOCK() ? (() => { const desde = addDays(t, -30); const jt = Object.values(S.ots).filter(o => o.estado === "concluida" && o.jaTratada && (S.equipa[o.concluidoPor] || {}).papel === "tec" && (o.concluida || "") >= desde).sort((a,b) => (b.concluida||"").localeCompare(a.concluida||""));
+    if(!jt.length) return ""; const g = {}; for(const o of jt) (g[nm(o.concluidoPor)] ||= []).push(o);
+    return `<h3><i class=ico-check></i>Fechadas pelos técnicos como já feitas <span style="font-weight:400;text-transform:none;letter-spacing:0">— últimos 30 dias (só você vê)</span></h3>` + Object.entries(g).sort((a,b) => b[1].length - a[1].length).map(([k, os]) => grpBlock("jt:" + k, esc(k), `${os.length} fechada${os.length === 1 ? "" : "s"} como já feita${os.length === 1 ? "" : "s"}`, os)).join(""); })() : ""}
   ${porAtribuir.length ? (() => { const g = {}; for(const o of porAtribuir){ const k = isExt(o) ? "Elevadores / empresa externa" : (gecResp(o) || "Sem indicação"); (g[k] ||= []).push(o); }
     window.__grp = {};
     return `<h3>Por atribuir <span style="font-weight:400;text-transform:none;letter-spacing:0">— por responsável indicado no Gecond</span></h3>` + (Object.keys(S.zonas || {}).length ? `<div class="actions" style="margin:-4px 0 8px"><span class="sp"></span><button class="btn sm" onclick="atribuirPorZona()"><i class=ico-worker></i>Atribuir ao responsável de cada zona</button></div>` : "") + Object.entries(g).sort((a,b) => b[1].length - a[1].length).map(([k, os]) => { const key = "pa:" + k; window.__grp[key] = os.map(o => o.id);
