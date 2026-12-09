@@ -2143,7 +2143,7 @@ function svcPanel(o, id, locked){
     <button type="button" class="linkbtn jt-l" onclick="jtAbrir()">Já estava feito antes — só fechar</button>
     <div id="jt_box" class="jt-box" style="display:none"><div style="font-size:13px;margin-bottom:6px">Para ordens que já tinham sido resolvidas há algum tempo e ninguém fechou. <b>Não entram</b> nos relatórios nem no resumo desta semana.</div>
       <label class="f" style="margin:0"><span>Quando foi feito? (opcional)</span><input type="date" id="jt_dia" max="${today()}"></label>
-      <div style="font-size:12px;color:var(--muted);margin:2px 0 8px">Se puser a data, fica concluída nesse dia (conta só para essa semana). Sem data, não conta para semana nenhuma.</div>
+      <div style="font-size:12px;color:var(--muted);margin:2px 0 8px">Se puser a data, fica registada nesse dia. Em qualquer caso, não entra nas folhas da semana nem nos relatórios.</div>
       <div class="actions" style="margin:0"><span class="sp"></span><button class="btn" onclick="jtAbrir()">Cancelar</button><button class="btn pri" onclick="fecharTratada('${id}')">Fechar</button></div></div>
     ${o.orcDe ? "" : `<button type="button" class="linkbtn jt-l" style="display:block" onclick="avalAbrir()">Fiz a avaliação — precisa de orçamento</button>
     <div id="av_box" class="jt-box" style="display:none"><div style="font-size:13px;margin-bottom:6px">A visita fica <b>concluída hoje e é cobrada</b> (tempo e deslocação como num serviço normal). O escritório recebe um pedido de orçamento com o que escrever aqui.</div>
@@ -2161,7 +2161,7 @@ function openFecharTratadas(){
   openSheet("Fechar ordens já tratadas", `<div class="note" style="margin-top:0">Marque as ordens que já estavam resolvidas e ninguém fechou. Ficam concluídas mas <b>não entram</b> nos relatórios nem nos resumos das semanas. As mais antigas aparecem primeiro.</div>
     <input id="ft_q" placeholder="Procurar por nº, prédio, técnico ou descrição…" oninput="ftProcurar(this.value)" autocomplete="off" style="margin:8px 0">
     <div id="ft_lista" class="bsel" style="max-height:52vh"></div>
-    <label class="f" style="margin-top:10px"><span>Quando foram feitas? (opcional — se souber, ficam nessa data)</span><input type="date" id="ft_dia" max="${today()}"></label>
+    <label class="f" style="margin-top:10px"><span>Quando foram feitas? (opcional — fica só registado; não entram nas semanas)</span><input type="date" id="ft_dia" max="${today()}"></label>
     <div class="actions"><span class="sp"></span><button class="btn" onclick="closeSheet()">Cancelar</button><button class="btn pri" id="ft_btn" onclick="ftFechar()" disabled>Fechar</button></div>`);
   ftDesenhar();
 }
@@ -2179,7 +2179,7 @@ function ftFechar(){
   const dia = val("ft_dia"); if(dia && dia > today()){ toast("A data não pode ser depois de hoje."); return; }
   const ids = [...FT_SEL].filter(id => S.ots[id]); if(!ids.length) return;
   const b = $("#ft_btn"); if(b){ b.disabled = true; b.textContent = "A fechar…"; }
-  for(const id of ids) updOt(id, { estado: "concluida", concluida: dia || today(), concluidaEm: nowIso(), concluidoPor: ME, jaTratada: !dia }, true);
+  for(const id of ids) updOt(id, { estado: "concluida", concluida: dia || today(), concluidaEm: nowIso(), concluidoPor: ME, jaTratada: true }, true);
   render(); closeSheet(); toast(`${ids.length} ${ids.length === 1 ? "ordem fechada" : "ordens fechadas"} — não entram nas semanas.`);
 }
 function avalAbrir(){ const b = $("#av_box"); if(b){ b.style.display = b.style.display === "none" ? "" : "none"; if(b.style.display === "") $("#av_nota").focus(); } }
@@ -2220,8 +2220,8 @@ function jtAbrir(){ const b = $("#jt_box"); if(b) b.style.display = b.style.disp
 function fecharTratada(id){
   const o = S.ots[id]; if(!o) return; const dia = val("jt_dia");
   if(dia && dia > today()){ toast("A data não pode ser depois de hoje."); return; }
-  updOt(id, { estado: "concluida", concluida: dia || today(), concluidaEm: nowIso(), concluidoPor: ME, jaTratada: !dia }); readNotifsForOrder(id);
-  toast(dia ? "Fechada com a data de " + fmtDate(dia) + "." : "Fechada — não entra nas semanas.");
+  updOt(id, { estado: "concluida", concluida: dia || today(), concluidaEm: nowIso(), concluidoPor: ME, jaTratada: true }); readNotifsForOrder(id);
+  toast("Fechada" + (dia ? " com a data de " + fmtDate(dia) : "") + " — não entra nas semanas.");
 }
 function naoTerminado(id){
   const o = S.ots[id]; if(!o) return;
