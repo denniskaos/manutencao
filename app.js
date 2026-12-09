@@ -871,6 +871,14 @@ function cdmPanel(){
   <div style="height:6px;background:#eee;border-radius:3px;margin:8px 0 4px;overflow:hidden"><div style="height:100%;width:${pct}%;background:#2e9d55"></div></div>
   <details ${window.cdmAberto ? "open" : ""} ontoggle="window.cdmAberto=this.open"><summary style="cursor:pointer;color:var(--blue)">Ver os que faltam</summary><div class="mono" style="font-size:12.5px;line-height:1.7;margin-top:6px">${falta.map(c => `<span title="${esc(c.nome)}" style="display:inline-block;margin-right:10px">${esc(c.codigo || c.nome)}</span>`).join("") || "Nenhum — estão todos."}</div></details></div>`;
 }
+function locPanel(){
+  if(!VE_STOCK()) return "";
+  const cs = condosSorted(); const feitos = cs.filter(c => temGeo(c)); const falta = cs.filter(c => !temGeo(c));
+  const pct = cs.length ? Math.round(feitos.length * 100 / cs.length) : 0;
+  return `<div class="panel" style="font-size:14px;margin-bottom:10px"><div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap"><b><i class=ico-lock></i> Localização dos prédios (só eu vejo)</b><span class="badge" style="background:#e3f4e8;color:#1e7b3c">${feitos.length} já estão</span><span class="badge b-amber">${falta.length} faltam</span><span class="mono" style="color:var(--muted);margin-left:auto">${pct}%</span></div>
+  <div style="height:6px;background:#eee;border-radius:3px;margin:8px 0 4px;overflow:hidden"><div style="height:100%;width:${pct}%;background:#2e9d55"></div></div>
+  <details ${window.locAberto ? "open" : ""} ontoggle="window.locAberto=this.open"><summary style="cursor:pointer;color:var(--blue)">Ver os que faltam</summary><div class="mono" style="font-size:12.5px;line-height:1.7;margin-top:6px">${falta.map(c => `<span title="${esc(c.nome)}" style="display:inline-block;margin-right:10px">${esc(c.codigo || c.nome)}</span>`).join("") || "Nenhum — estão todos."}</div></details></div>`;
+}
 function zonasPanel(){
   if(!IS_ADMIN) return "";
   const zs = zonasLista(); const def = zs.filter(([z]) => respZona(Object.values(S.condos).find(c => localidade(c) === z)?.id)).length;
@@ -937,7 +945,7 @@ function viewCondos(){
   }
   return `<h2>Condomínios <span class="mono" style="font-size:14px;color:var(--muted);margin-right:auto;margin-left:8px">${Object.keys(S.condos).length}</span>${IS_ADMIN?'<button class="btn pri sm" onclick="editCondo()">+ Novo</button>':""}</h2>
   <div class="chips"><button class="chip ${!condoPend?"on":""}" onclick="condoPend=false;render()">Todos</button><button class="chip ${condoPend?"on":""}" onclick="condoPend=true;render()">Com ordens pendentes <span class="mono" style="opacity:.7">${nPend}</span></button></div>
-  ${cdmPanel()}
+  ${cdmPanel()}${locPanel()}
   ${zonasPanel()}
   <input class="search" placeholder="Procurar por código, nome, morada ou NIF…" value="${esc(q)}" oninput="q=this.value;renderListOnly()">
   <div id="lst" class="${!q && list.length > 15 ? "czgrid" : ""}">${body}</div>`;
