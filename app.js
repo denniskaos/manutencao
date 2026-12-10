@@ -709,6 +709,7 @@ function viewInicio(){
     const mes = mine.filter(o => o.estado === "concluida" && (o.concluida||"").slice(0,7) === t.slice(0,7)).length;
     const first = ((S.equipa[ME]||{}).nome||"").split(" ")[0];
     return `<h2>Olá${first?", "+esc(first):""} <span class="mono" style="font-size:14px;color:var(--muted)">${fmtDate(t)}</span></h2>${meteoAviso()}${installBanner()}${pushBanner()}${(S.equipa[ME]||{}).assinatura ? "" : `<div class="note" style="display:flex;gap:10px;align-items:center;justify-content:space-between"><span>Guarde a sua assinatura para ela sair nos relatórios.</span><button class="btn sm pri" onclick="openPerfil()">Assinar</button></div>`}
+    ${visitaBloco()}
     ${meuDiaBloco()}
     ${folhaBloco()}
     <div class="stats">
@@ -1514,7 +1515,7 @@ async function fecharHora(h, sai){
   if(!error){ S.horas[h.id] = { ...h, ...r }; }
 }
 async function geoPosicao(co){
-  if(!temFolha(ME) || !co || co.accuracy > 150) return;
+  if(!co || co.accuracy > 150 || !(temFolha(ME) || !IS_ADMIN)) return;
   const agora = Date.now();
   if(agora - geoProc < 45000){   // não processa mais de uma vez a cada 45 s, mas guarda a última posição para depois
     geoUltCo = { latitude: co.latitude, longitude: co.longitude, accuracy: co.accuracy };
@@ -1523,6 +1524,8 @@ async function geoPosicao(co){
   }
   geoProc = agora;
   const t = today();
+  try{ geoVisita(co); }catch(_){}
+  if(!temFolha(ME)){ if(tab === "inicio" && !$("#scrim").classList.contains("open")) render(); return; }
   if(geoHorasOk !== t){ await carregarHoras(ME, segDe(t), addDays(segDe(t), 6)); geoHorasOk = t; }
   const perto = predioPerto(co.latitude, co.longitude), aberta = abertaHoje(), hh = horaAgora();
   if(perto) geoDentro[perto.c.id] = hh;
@@ -1544,9 +1547,51 @@ async function geoPosicao(co){
   if(tab === "inicio" && !$("#scrim").classList.contains("open")) render();
 }
 function geoIniciar(){
-  if(geoWatch !== null || !temFolha(ME) || !navigator.geolocation || document.visibilityState !== "visible") return;
+  if(geoWatch !== null || !(temFolha(ME) || !IS_ADMIN) || !navigator.geolocation || document.visibilityState !== "visible") return;
   try{ geoWatch = navigator.geolocation.watchPosition(p => geoPosicao(p.coords).catch(() => {}), () => {}, { enableHighAccuracy: true, maximumAge: 60000, timeout: 60000 }); }catch(_){}
 }
+/* ---------- visita ao prédio (todos os técnicos): ocorrências à mão, "Em curso" sozinho e tempo pré-preenchido ----------
+   Guarda neste aparelho a chegada e a saída de cada prédio do dia (não vai para a base de dados). */
+const visKey = () => "visitas:" + ME;
+function visitasHoje(){ const v = lsGet(visKey()); return v && v.dia === today() ? v : { dia: today(), l: [] }; }
+const visitaAtual = (v = visitasHoje()) => { const u = v.l[v.l.length - 1]; return u && !u.sai ? u : null; };
+function geoVisita(co){
+  const v = visitasHoje(), hh = horaAgora(), perto = predioPerto(co.latitude, co.longitude), cur = visitaAtual(v);
+  if(cur){
+    if(perto && perto.c.id === cur.cid){ cur.ult = hh; lsSet(visKey(), v); return; }
+    const ca = S.condos[cur.cid]; const longe = !ca || !temGeo(ca) || distM(co.latitude, co.longitude, +ca.lat, +ca.lon) > SAIDA_M;
+    if(!perto && !longe) return;
+    cur.sai = cur.ult || hh;
+    if(minEntre(cur.ent, cur.sai) < 5) v.l.pop();          // só passou perto
+  }
+  if(perto){
+    v.l.push({ cid: perto.c.id, ent: hh, ult: hh, sai: "" });
+    const mine = Object.values(S.ots).filter(o => o.tecnico === ME && ativa(o) && condoOf(o) === perto.c.id);
+    for(const o of mine) if(o.estado === "aberta" && (!o.data || o.data <= today())) updOt(o.id, { estado: "curso" }, true);
+    if(!temFolha(ME)) toast("Chegou ao " + curto(perto.c.nome) + (mine.length ? " — " + mine.length + (mine.length === 1 ? " ocorrência" : " ocorrências") + " aqui." : " — sem ocorrências aqui."));
+  }
+  lsSet(visKey(), v);
+}
+// bloco no Início do técnico enquanto está num prédio
+function visitaBloco(){
+  if(IS_ADMIN) return "";
+  const cur = visitaAtual(); if(!cur) return ""; const c = S.condos[cur.cid]; if(!c) return "";
+  const mine = sortOts(Object.values(S.ots).filter(o => o.tecnico === ME && ativa(o) && condoOf(o) === cur.cid));
+  return `<div class="panel" style="margin-bottom:12px;border-left:4px solid var(--green,#2e9d55)"><div style="font-size:14px"><i class=ico-pin></i> <b>Está no ${esc(curto(c.nome))}</b> <span class="muted">desde ${esc(cur.ent)}</span></div>
+    ${mine.length ? `<div class="list" style="margin-top:8px">${mine.map(o => `<div class="item" onclick="openOt('${o.id}')"><div class="main"><div class="t">${esc(o.titulo || "Ocorrência")}</div><div class="s">${o.estado === "curso" ? "Em curso" : "Aberta"}${o.data ? " · " + fmtDate(o.data) : ""}</div></div></div>`).join("")}</div>` : `<div class="muted" style="font-size:13px;margin-top:4px">Não tem ocorrências neste prédio.</div>`}
+    <div class="actions" style="margin-top:8px"><button class="btn sm" onclick="editOt(null,'${c.id}')">+ Abrir ocorrência aqui</button></div></div>`;
+}
+// ao abrir uma ocorrência sem tempo, põe "das … às …" com a hora a que chegou e saiu do prédio hoje (o técnico pode corrigir)
+function preTempoVisita(id){
+  const o = S.ots[id]; if(!o || IS_ADMIN || o.tecnico !== ME || !ativa(o) || Number(o.tempo) > 0) return;
+  const ls = visitasHoje().l.filter(x => x.cid === condoOf(o)); if(!ls.length) return;
+  const ent = ls[0].ent, sai = ls[ls.length - 1].sai || horaAgora(); if(minEntre(ent, sai) < 1) return;
+  const r = document.querySelector("#t_dias .drow"); if(!r) return;
+  const di = r.querySelector(".di"), df = r.querySelector(".df"); if(!di || !df || di.value || df.value) return;
+  di.value = ent; df.value = sai; horaDia(df);
+  toast("Tempo preenchido com a sua visita: das " + ent + " às " + sai + ". Corrija se for preciso.");
+}
+window.__geoPos = c => geoPosicao(c);
 window.__geoReset = () => { geoProc = 0; if(geoTimer){ clearTimeout(geoTimer); geoTimer = null; } if(geoUltCo){ const c = geoUltCo; geoUltCo = null; geoPosicao(c).catch(() => {}); } };
 function geoParar(){ if(geoWatch !== null){ try{ navigator.geolocation.clearWatch(geoWatch); }catch(_){} geoWatch = null; } }
 document.addEventListener("visibilitychange", () => { if(mode !== "ok") return; if(document.visibilityState === "visible"){ geoProc = 0; geoIniciar(); } else geoParar(); });
@@ -2683,6 +2728,7 @@ function openOt(id){
     if(keep){ const el = document.getElementById(keep.id); if(el && "value" in el){ el.value = keep.v; el.focus(); try{ el.setSelectionRange(keep.s, keep.s); }catch(e){} } }
     $("#sheet").scrollTop = st;
   });
+  setTimeout(() => preTempoVisita(id), 50);
   // vai buscar a versão atual da ordem (o aparelho pode ter ficado desatualizado em segundo plano)
   sb.from("ordens").select("*").eq("id", id).maybeSingle().then(({ data }) => { if(!data || !S.ots[id]) return; const f = fromRow(data); if(JSON.stringify(f) !== JSON.stringify({ ...S.ots[id], ...f })) { S.ots[id] = { ...S.ots[id], ...f }; render(); } }).catch(() => {});
 }
