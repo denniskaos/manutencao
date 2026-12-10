@@ -209,7 +209,7 @@ async function loadAll(uid){
   mode = "ok";
   subscribeRealtime();
   render(); guardarSnap();
-  registarAcesso();
+  registarAcesso(); geoIniciar();
   autoReadNotifs();
   const q = new URLSearchParams(location.search).get("ordem");
   if(q && S.ots[q]){ history.replaceState(null, "", location.pathname); openOt(q); }
@@ -1488,16 +1488,68 @@ function folhaBloco(){
   if(!(S.equipa[ME] || {}).folhaVer){
     // só regista: vê o que meteu esta semana (para corrigir), sem totais nem impressões
     return `<div class="actions" style="margin:4px 0 12px"><button class="btn pri" style="flex:1;justify-content:center" onclick="openHora()"><i class=ico-clip></i>Registar horas</button></div>
-      ${l.length ? `<h3>Registado esta semana</h3>` + l.slice().reverse().map(h => `<div class="fh-r" onclick="openHora('${h.id}')"><span class="p">${esc(localH(h))}</span><span class="h" style="text-align:right">${diaCurto(h.dia)}</span><span class="h">${esc(h.entrada)} – ${esc(h.saida)}</span><span></span></div>`).join("") : ""}`;
+      ${l.length ? `<h3>Registado esta semana</h3>` + l.slice().reverse().map(h => `<div class="fh-r" onclick="openHora('${h.id}')"><span class="p">${esc(localH(h))}</span><span class="h" style="text-align:right">${diaCurto(h.dia)}</span><span class="h">${esc(h.entrada)} – ${h.saida ? esc(h.saida) : "<b style=\"color:var(--green,#2a7)\">no local</b>"}</span><span></span></div>`).join("") : ""}`;
   }
   return `<div class="actions" style="margin:4px 0 12px"><button class="btn pri" style="flex:1;justify-content:center" onclick="openHora()"><i class=ico-clip></i>Registar horas</button></div>
     <h3>Folha de horas</h3>
     <div class="fh-sem"><button class="btn sm" onclick="fhMover(-7)">‹</button><b>Semana ${fmtDate(fhIni).slice(0, 5)} a ${fmtDate(fim).slice(0, 5)}</b><button class="btn sm" onclick="fhMover(7)">›</button></div>
     <div class="fh-tot"><div><b>${hm(tot)}</b><span>Horas na semana</span></div><div><b>${new Set(l.map(localH)).size}</b><span>Prédios / tarefas</span></div></div>
-    ${l.length ? Object.keys(dias).sort().reverse().map(d => `<div class="fh-dia"><span>${diaCurto(d)}</span><span>${hm(dias[d].reduce((a, h) => a + h.minutos, 0))}</span></div>` + dias[d].map(h => `<div class="fh-r" onclick="openHora('${h.id}')"><span class="p">${esc(localH(h))}</span><span class="t">${hm(h.minutos)}</span><span class="h">${esc(h.entrada)} – ${esc(h.saida)}</span><span></span>${h.descricao ? `<span class="d">${esc(h.descricao)}</span>` : ""}</div>`).join("")).join("")
+    ${l.length ? Object.keys(dias).sort().reverse().map(d => `<div class="fh-dia"><span>${diaCurto(d)}</span><span>${hm(dias[d].reduce((a, h) => a + h.minutos, 0))}</span></div>` + dias[d].map(h => `<div class="fh-r" onclick="openHora('${h.id}')"><span class="p">${esc(localH(h))}</span><span class="t">${hm(h.minutos)}</span><span class="h">${esc(h.entrada)} – ${h.saida ? esc(h.saida) : "<b style=\"color:var(--green,#2a7)\">no local</b>"}</span><span></span>${h.descricao ? `<span class="d">${esc(h.descricao)}</span>` : ""}</div>`).join("")).join("")
       : `<div class="list">${emptyBox("Sem horas registadas nesta semana.")}</div>`}
     <div class="actions" style="margin:8px 0 18px"><button class="btn" onclick="printSemana('${ME}')"><i class=ico-print></i>Imprimir folha da semana</button></div>`;
 }
+/* ---------- chegada ao prédio (técnicos com folha de horas) ----------
+   Com a app aberta, o GPS vê quando o técnico está a menos de ~120 m de um prédio com coordenadas:
+   põe esse prédio na folha com a hora de entrada; ao sair (ou ao chegar a outro prédio) põe a hora de saída.
+   Com a app fechada o telemóvel não deixa ler a localização — nesse caso regista-se à mão, como antes. */
+const CHEGADA_M = 120, SAIDA_M = 300;
+let geoWatch = null, geoProc = 0, geoTimer = null, geoUltCo = null, geoHorasOk = "", geoDentro = {};
+const horaAgora = () => { const d = new Date(); return String(d.getHours()).padStart(2, "0") + ":" + String(d.getMinutes()).padStart(2, "0"); };
+function predioPerto(lat, lon){ let best = null; for(const c of Object.values(S.condos)){ if(!temGeo(c)) continue; const d = distM(lat, lon, +c.lat, +c.lon); if(d <= CHEGADA_M && (!best || d < best.d)) best = { c, d }; } return best; }
+const abertaHoje = () => Object.values(S.horas).find(h => h.tecnico === ME && h.dia === today() && h.condoId && !h.saida);
+async function fecharHora(h, sai){
+  const m = minEntre(h.entrada, sai);
+  if(m < 5){ const { error } = await sb.from("horas").delete().eq("id", h.id); if(!error) delete S.horas[h.id]; return false; }   // só passou perto: não fica na folha
+  const r = { saida: sai, minutos: m }; const { error } = await sb.from("horas").update(r).eq("id", h.id);
+  if(!error){ S.horas[h.id] = { ...h, ...r }; }
+}
+async function geoPosicao(co){
+  if(!temFolha(ME) || !co || co.accuracy > 150) return;
+  const agora = Date.now();
+  if(agora - geoProc < 45000){   // não processa mais de uma vez a cada 45 s, mas guarda a última posição para depois
+    geoUltCo = { latitude: co.latitude, longitude: co.longitude, accuracy: co.accuracy };
+    if(!geoTimer) geoTimer = setTimeout(() => { geoTimer = null; const c = geoUltCo; geoUltCo = null; if(c) geoPosicao(c).catch(() => {}); }, 45000 - (agora - geoProc) + 200);
+    return;
+  }
+  geoProc = agora;
+  const t = today();
+  if(geoHorasOk !== t){ await carregarHoras(ME, segDe(t), addDays(segDe(t), 6)); geoHorasOk = t; }
+  const perto = predioPerto(co.latitude, co.longitude), aberta = abertaHoje(), hh = horaAgora();
+  if(perto) geoDentro[perto.c.id] = hh;
+  if(aberta){
+    const ca = S.condos[aberta.condoId];
+    if(perto && perto.c.id === aberta.condoId) return;                         // continua no mesmo prédio
+    const longe = !ca || !temGeo(ca) || distM(co.latitude, co.longitude, +ca.lat, +ca.lon) > SAIDA_M;
+    if(perto || longe){                                                        // saiu: fecha com a última hora em que lá estava
+      const sai = geoDentro[aberta.condoId] && geoDentro[aberta.condoId] > aberta.entrada ? geoDentro[aberta.condoId] : hh;
+      if(await fecharHora(aberta, sai) !== false) toast("Saída do " + curto(ca ? ca.nome : "prédio") + " às " + sai + ".");
+    }
+  }
+  if(perto && !abertaHoje()){
+    const r = { id: newId(), tecnico: ME, dia: t, condo_id: perto.c.id, local: "", entrada: hh, saida: "", minutos: 0, descricao: "" };
+    const { error } = await sb.from("horas").insert(r); if(error) return;
+    S.horas[r.id] = fromRow(r);
+    toast("Chegada ao " + curto(perto.c.nome) + " às " + hh + " — já está na folha.");
+  }
+  if(tab === "inicio" && !$("#scrim").classList.contains("open")) render();
+}
+function geoIniciar(){
+  if(geoWatch !== null || !temFolha(ME) || !navigator.geolocation || document.visibilityState !== "visible") return;
+  try{ geoWatch = navigator.geolocation.watchPosition(p => geoPosicao(p.coords).catch(() => {}), () => {}, { enableHighAccuracy: true, maximumAge: 60000, timeout: 60000 }); }catch(_){}
+}
+window.__geoReset = () => { geoProc = 0; if(geoTimer){ clearTimeout(geoTimer); geoTimer = null; } if(geoUltCo){ const c = geoUltCo; geoUltCo = null; geoPosicao(c).catch(() => {}); } };
+function geoParar(){ if(geoWatch !== null){ try{ navigator.geolocation.clearWatch(geoWatch); }catch(_){} geoWatch = null; } }
+document.addEventListener("visibilitychange", () => { if(mode !== "ok") return; if(document.visibilityState === "visible"){ geoProc = 0; geoIniciar(); } else geoParar(); });
 async function fhMover(d){ fhIni = addDays(fhIni || segDe(today()), d); await carregarHoras(fhTec || ME, fhIni, addDays(fhIni, 6)); if(fhTec && $("#fhAdm")) openFolha(fhTec); else render(); }
 function openHora(id, tec){
   const h = id ? S.horas[id] : null; tec = tec || (h && h.tecnico) || ME;
