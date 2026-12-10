@@ -751,6 +751,7 @@ function viewInicio(){
       const hoje = os.filter(o => o.concluida === t).length;
       return grpBlock("fe:" + k, esc(k), [`${os.length} fechada${os.length === 1 ? "" : "s"}`, hoje ? `${hoje} hoje` : ""].filter(Boolean).join(" · "), os);
     }).join(""); })()}
+  ${visitasAdmBloco()}
   ${VE_STOCK() ? (() => { const desde = addDays(t, -30); const jt = Object.values(S.ots).filter(o => o.estado === "concluida" && o.jaTratada && (S.equipa[o.concluidoPor] || {}).papel === "tec" && (o.concluida || "") >= desde).sort((a,b) => (b.concluida||"").localeCompare(a.concluida||""));
     if(!jt.length) return ""; const g = {}; for(const o of jt) (g[nm(o.concluidoPor)] ||= []).push(o);
     return `<h3><i class=ico-check></i>Fechadas pelos técnicos como já feitas <span style="font-weight:400;text-transform:none;letter-spacing:0">— últimos 30 dias (só você vê)</span></h3>` + Object.entries(g).sort((a,b) => b[1].length - a[1].length).map(([k, os]) => grpBlock("jt:" + k, esc(k), `${os.length} fechada${os.length === 1 ? "" : "s"} como já feita${os.length === 1 ? "" : "s"}`, os)).join(""); })() : ""}
@@ -1525,6 +1526,7 @@ async function geoPosicao(co){
   geoProc = agora;
   const t = today();
   try{ geoVisita(co); }catch(_){}
+  setTimeout(perguntaVisita, 400);
   if(!temFolha(ME)){ if(tab === "inicio" && !$("#scrim").classList.contains("open")) render(); return; }
   if(geoHorasOk !== t){ await carregarHoras(ME, segDe(t), addDays(segDe(t), 6)); geoHorasOk = t; }
   const perto = predioPerto(co.latitude, co.longitude), aberta = abertaHoje(), hh = horaAgora();
@@ -1563,11 +1565,13 @@ function geoVisita(co){
     if(!perto && !longe) return;
     cur.sai = cur.ult || hh;
     if(minEntre(cur.ent, cur.sai) < 5) v.l.pop();          // só passou perto
+    else visitaSaiu(cur);
   }
   if(perto){
-    v.l.push({ cid: perto.c.id, ent: hh, ult: hh, sai: "" });
     const mine = Object.values(S.ots).filter(o => o.tecnico === ME && ativa(o) && condoOf(o) === perto.c.id);
-    for(const o of mine) if(o.estado === "aberta" && (!o.data || o.data <= today())) updOt(o.id, { estado: "curso" }, true);
+    const auto = mine.filter(o => o.estado === "aberta" && (!o.data || o.data <= today())).map(o => o.id);
+    for(const id of auto) updOt(id, { estado: "curso" }, true);
+    v.l.push({ id: newId(), cid: perto.c.id, ent: hh, ult: hh, sai: "", auto });
     if(!temFolha(ME)) toast("Chegou ao " + curto(perto.c.nome) + (mine.length ? " — " + mine.length + (mine.length === 1 ? " ocorrência" : " ocorrências") + " aqui." : " — sem ocorrências aqui."));
   }
   lsSet(visKey(), v);
@@ -1591,10 +1595,56 @@ function preTempoVisita(id){
   di.value = ent; df.value = sai; horaDia(df);
   toast("Tempo preenchido com a sua visita: das " + ent + " às " + sai + ". Corrija se for preciso.");
 }
+// saiu do prédio sem fechar nenhuma ocorrência: fica registado (o Daniel vê) e pergunta-se ao técnico o que aconteceu
+function visitaSaiu(x){
+  const fechou = Object.values(S.ots).some(o => condoOf(o) === x.cid && o.estado === "concluida" && o.concluida === today() && o.concluidoPor === ME);
+  if(fechou) return;
+  x.perg = true; x.id = x.id || newId();
+  sb.from("visitas").upsert({ id: x.id, tecnico: ME, condo_id: x.cid, dia: today(), entrada: x.ent, saida: x.sai, resposta: "", nota: "" }).then(() => {}, () => {});
+  setTimeout(perguntaVisita, 300);
+}
+function perguntaVisita(){
+  if(IS_ADMIN || $("#scrim").classList.contains("open")) return;
+  const v = visitasHoje(); const i = v.l.findIndex(x => x.perg && !x.resp && (!x.pergEm || Date.now() - x.pergEm > 10 * 60 * 1000)); if(i < 0) return;
+  const x = v.l[i]; x.pergEm = Date.now(); lsSet(visKey(), v);
+  const c = S.condos[x.cid] || {}; const mine = sortOts(Object.values(S.ots).filter(o => o.tecnico === ME && ativa(o) && condoOf(o) === x.cid));
+  openSheet("O que aconteceu?", `<p style="margin-top:0">Esteve no <b>${esc(curto(c.nome || "prédio"))}</b> das <b>${esc(x.ent)}</b> às <b>${esc(x.sai)}</b> e não fechou nenhuma ocorrência.</p>
+    ${mine.length ? `<h3>Fechar uma ocorrência agora</h3><div class="list">${mine.map(o => `<div class="item" onclick="respVisita(${i},'fechar','','${o.id}')"><div class="main"><div class="t">${esc(o.titulo || "Ocorrência")}</div><div class="s">Abre com o tempo da visita</div></div></div>`).join("")}</div>` : ""}
+    ${mine.length ? `<h3>Ficou por terminar</h3><label class="f"><span>O que falta fazer</span><input id="vis_falta" placeholder="Ex.: falta a peça, volto amanhã"></label><div class="actions"><span class="sp"></span><button class="btn" onclick="respVisita(${i},'porTerminar')">Guardar</button></div>` : ""}
+    <div class="actions" style="flex-wrap:wrap;margin-top:12px"><button class="btn" onclick="respVisita(${i},'nada')">Não fiz nada aqui</button><button class="btn pri" onclick="respVisita(${i},'outro')">Fiz outro trabalho — abrir ocorrência</button></div>`);
+}
+async function respVisita(i, r, _n, oid){
+  const v = visitasHoje(); const x = v.l[i]; if(!x) return;
+  let nota = "";
+  const mine = Object.values(S.ots).filter(o => o.tecnico === ME && ativa(o) && condoOf(o) === x.cid);
+  if(r === "porTerminar"){
+    nota = val("vis_falta"); if(!nota){ toast("Escreva o que falta fazer."); return; }
+    const m = minEntre(x.ent, x.sai), o = mine[0];
+    for(const k of mine) updOt(k.id, { estado: "curso", falta: nota }, true);
+    if(o && m){ const dias = diasDe(o).filter(d => Number(d.m) > 0).concat([{ d: today(), m, i: x.ent, f: x.sai }]); updOt(o.id, { tempo: (Number(o.tempo) || 0) + m, dias }, true); }
+  }
+  if(r === "nada") for(const id of (x.auto || [])) if(S.ots[id] && S.ots[id].estado === "curso") updOt(id, { estado: "aberta" }, true);
+  x.resp = r; lsSet(visKey(), v);
+  if(x.id) sb.from("visitas").update({ resposta: r, nota }).eq("id", x.id).then(() => {}, () => {});
+  closeSheet();
+  if(r === "fechar" && oid) setTimeout(() => openOt(oid), 250);
+  else if(r === "outro") setTimeout(() => editOt(null, x.cid), 250);
+  else { toast(r === "nada" ? "Ficou registado. As ocorrências voltaram a Aberta." : "Guardado — continua em curso."); render(); }
+}
+// bloco do Daniel: visitas em que o técnico saiu sem fechar nada
+let visAdm = null, visAdmEm = 0;
+function visitasAdmBloco(){
+  if(!VE_STOCK()) return "";
+  if(Date.now() - visAdmEm > 5 * 60 * 1000){ visAdmEm = Date.now(); sb.from("visitas").select("*").gte("dia", addDays(today(), -30)).order("dia", { ascending: false }).then(({ data }) => { if(data){ const novo = JSON.stringify(data); if(novo !== JSON.stringify(visAdm)){ visAdm = data; if(tab === "inicio" && !$("#scrim").classList.contains("open")) render(); } } }, () => {}); }
+  if(!visAdm || !visAdm.length) return "";
+  const RESP = { fechar: "foi fechar uma ocorrência", porTerminar: "ficou por terminar", nada: "não fez nada", outro: "abriu ocorrência nova", "": "sem resposta" };
+  const g = {}; for(const x of visAdm) (g[nm(x.tecnico) || "?"] ||= []).push(x);
+  return `<h3><i class=ico-pin></i>Visitas sem ocorrência fechada <span style="font-weight:400;text-transform:none;letter-spacing:0">— últimos 30 dias (só você vê)</span></h3>` + Object.entries(g).map(([k, l]) => `<details class="panel" style="margin-bottom:8px;padding:10px 12px"><summary style="cursor:pointer"><b>${esc(k)}</b> <span class="badge">${l.length}</span></summary>${l.map(x => { const c = S.condos[x.condo_id] || {}; return `<div style="font-size:13.5px;padding:6px 0;border-top:1px solid var(--line)"><b>${fmtDate(x.dia).slice(0, 5)}</b> · ${esc(curto(c.nome || "?"))} · ${esc(x.entrada)}–${esc(x.saida)} · <span class="${x.resposta ? "" : "warnTxt"}">${RESP[x.resposta] || x.resposta}</span>${x.nota ? ` — <i>${esc(x.nota)}</i>` : ""}</div>`; }).join("")}</details>`).join("");
+}
 window.__geoPos = c => geoPosicao(c);
 window.__geoReset = () => { geoProc = 0; if(geoTimer){ clearTimeout(geoTimer); geoTimer = null; } if(geoUltCo){ const c = geoUltCo; geoUltCo = null; geoPosicao(c).catch(() => {}); } };
 function geoParar(){ if(geoWatch !== null){ try{ navigator.geolocation.clearWatch(geoWatch); }catch(_){} geoWatch = null; } }
-document.addEventListener("visibilitychange", () => { if(mode !== "ok") return; if(document.visibilityState === "visible"){ geoProc = 0; geoIniciar(); } else geoParar(); });
+document.addEventListener("visibilitychange", () => { if(mode !== "ok") return; if(document.visibilityState === "visible"){ geoProc = 0; geoIniciar(); setTimeout(perguntaVisita, 1500); } else geoParar(); });
 async function fhMover(d){ fhIni = addDays(fhIni || segDe(today()), d); await carregarHoras(fhTec || ME, fhIni, addDays(fhIni, 6)); if(fhTec && $("#fhAdm")) openFolha(fhTec); else render(); }
 function openHora(id, tec){
   const h = id ? S.horas[id] : null; tec = tec || (h && h.tecnico) || ME;
@@ -3677,7 +3727,7 @@ Object.assign(window, { cdmPor, agTec, agSugerir, agLimpar, agSemana, agSel, agP
   doLogin, logout, enablePush, openPerfil, savePerfil, changePw, newUser, createUser, openPessoa, savePessoa, resetPw, setAtivo, copyText,
   exportJSON, exportCSV, openNotifs, editCondo, saveCondo, delCondo, openCondo, editEquip, saveEquip, delEquip, openEquip,
   editPlan, savePlan, openPlan, genFromPlan, editOt, saveOt, assignOt, setEstado, toggleCk, addPart, rmPart, onNotes, onTempo,
-  addFotos, rmFoto, viewFoto, openOt, showReport, shareReport, printOt, del, toast, onPartSel, addMat, rmMat, setPreco, setPartPrice, setTarifa, setDesloc, setSoMaterial, editCdm, saveCdm, openBatchPrint, doBatchPrint, gecondExcel, setWeek, batchCount, openPendPrint, doPendPrint, pendCount, setExt, saveClose, instalarApp, openTrabalho, addTwLine, drawTwLines, saveTrabalho, openSaidaDireta, saveSaidaDireta, openMeteo, loadMeteo, backupCompleto, prevToggle, genPlans, grpToggle, assignMany, setExtra, setTarTec, openMov, addMovLine, saveMov, drawMovLines, delMov, setCarTec, openStockArt, saveStockArt, stockExport, sigClear, sigSave, sigRemove });
+  addFotos, rmFoto, viewFoto, openOt, showReport, shareReport, printOt, del, toast, onPartSel, addMat, rmMat, setPreco, setPartPrice, setTarifa, setDesloc, setSoMaterial, editCdm, saveCdm, openBatchPrint, doBatchPrint, gecondExcel, respVisita, perguntaVisita, setWeek, batchCount, openPendPrint, doPendPrint, pendCount, setExt, saveClose, instalarApp, openTrabalho, addTwLine, drawTwLines, saveTrabalho, openSaidaDireta, saveSaidaDireta, openMeteo, loadMeteo, backupCompleto, prevToggle, genPlans, grpToggle, assignMany, setExtra, setTarTec, openMov, addMovLine, saveMov, drawMovLines, delMov, setCarTec, openStockArt, saveStockArt, stockExport, sigClear, sigSave, sigRemove });
 Object.defineProperty(window, "otFilter", { get: () => otFilter, set: v => { otFilter = v; } });
 Object.defineProperty(window, "condoF", { get: () => condoF, set: v => { condoF = v; } });
 Object.defineProperty(window, "techF", { get: () => techF, set: v => { techF = v; } });
