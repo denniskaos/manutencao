@@ -1376,15 +1376,18 @@ function openPessoa(id){
     <label class="f"><span>Perfil</span><select id="e_papel" ${self?"disabled":""}><option value="tec" ${x.papel==="tec"?"selected":""}>Técnico</option><option value="admin" ${x.papel==="admin"?"selected":""}>Administrativo</option></select></label></div>
     ${self?'<p style="font-size:13px;color:var(--muted);margin-top:-4px">Não pode mudar o seu próprio perfil.</p>':""}
     <div class="actions"><span class="sp"></span><button class="btn pri" onclick="savePessoa('${id}')">Guardar</button></div>
-    ${x.papel === "tec" && VE_STOCK() ? (() => { const tt = S.tarTec[id]; return `<h3>Tarifa de mão de obra</h3>
+    ${x.papel === "tec" && VE_STOCK() && !S.tarTec[id] && !x.folhaHoras ? `<div class="panel" id="tt_curto" style="font-size:13.5px;display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:10px"><span style="color:var(--muted)">Mão de obra: tarifa normal (${eur(S.tarifas.hora)}/h)</span><span class="sp"></span><button class="btn sm" onclick="document.getElementById('tt_curto').style.display='none';document.getElementById('tt_full').style.display=''">Tarifa diferente…</button><button class="btn sm" onclick="setFolhaHoras('${id}', true)">Ativar folha de horas</button></div>` : ""}
+    <div id="tt_full" style="${x.papel === "tec" && VE_STOCK() && !S.tarTec[id] && !x.folhaHoras ? "display:none" : ""}">
+    ${x.papel === "tec" && VE_STOCK() ? (() => { const tt = S.tarTec[id]; return `<div id="tt_box" style="${S.tarTec[id] || !x.folhaHoras ? "" : "display:none"}"><h3>Tarifa de mão de obra</h3>
     <div class="panel"><div style="font-size:13px;color:var(--muted);margin-bottom:8px">Deixe em branco para usar a tarifa normal (${eur(S.tarifas.hora)}/h).</div>
       <div class="grid2"><label class="f" style="margin:0"><span>1.ª hora (€)</span><input id="tt_h1" inputmode="decimal" value="${tt ? String(tt.hora1).replace(".", ",") : ""}" placeholder="Ex.: 40"></label>
       <label class="f" style="margin:0"><span>Horas seguintes (€/h)</span><input id="tt_h" inputmode="decimal" value="${tt ? String(tt.hora).replace(".", ",") : ""}" placeholder="Ex.: 20"></label></div>
-      <div class="actions" style="margin-top:8px"><span class="sp"></span><button class="btn" onclick="setTarTec('${id}')">Guardar tarifa</button></div></div>`; })() : ""}
+      <div class="actions" style="margin-top:8px"><span class="sp"></span><button class="btn" onclick="setTarTec('${id}')">Guardar tarifa</button></div></div></div>${!S.tarTec[id] && x.folhaHoras ? `<div style="font-size:13px;color:var(--muted);margin-top:10px">Mão de obra: tarifa normal (${eur(S.tarifas.hora)}/h) · <a href="#" onclick="document.getElementById('tt_box').style.display='';this.parentNode.remove();return false">tarifa diferente…</a></div>` : ""}`; })() : ""}
     ${x.papel === "tec" && VE_STOCK() ? `<h3>Folha de horas <span style="font-weight:400;text-transform:none;letter-spacing:0">(só para si)</span></h3><div class="panel"><div class="actions" style="margin:0;flex-wrap:wrap">
       <button class="btn" onclick="setFolhaHoras('${id}', ${!x.folhaHoras})">${x.folhaHoras ? "Desligar folha de horas" : "Ativar folha de horas"}</button>
       ${x.folhaHoras ? `<button class="btn" onclick="setFolhaVer('${id}', ${!x.folhaVer})">${x.folhaVer ? "O técnico vê a folha · tirar" : "Deixar o técnico ver a folha"}</button><span class="sp"></span><button class="btn pri" onclick="abrirFolha('${id}')"><i class=ico-clip></i>Ver folha de horas e declaração</button>` : ""}</div>
       ${x.folhaHoras ? `<div style="font-size:12.5px;color:var(--muted);margin-top:8px">${x.folhaVer ? "O técnico regista as horas e vê a folha da semana (sem valores)." : "O técnico só regista as horas; a folha, os totais e as impressões ficam só para si."}</div>` : ""}</div>` : ""}
+    </div>
     <h3>Acesso</h3>
     <div class="panel" style="font-size:14px">E-mail de entrada: <b>${esc(x.email||"")}</b>
       <div class="actions" style="margin-top:10px"><button class="btn" onclick="resetPw('${id}')">Repor palavra-passe</button>
