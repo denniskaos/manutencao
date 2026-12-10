@@ -449,6 +449,7 @@ const deslTxtFora = v => v.tt ? "incluída" : v.nd + (v.nd === 1 ? " deslocaçã
 const moTxt = (o, v) => v.tt ? `${tempoTxt(o)} · ${eur(v.tt.hora1)} 1.ª hora + ${eur(v.tt.hora)}/h seguintes` : `${tempoTxt(o)} × ${eur(S.tarifas.hora)}/h`;
 function valores(o){
   if(isExt(o)) return { mat: 0, mo: 0, nd: 0, desl: 0, so: false, ext: true, ex: 0, exTipo: "", total: 0 };
+  if(o.jaTratada) return { mat: 0, mo: 0, nd: 0, desl: 0, so: false, ext: false, jt: true, ex: 0, exTipo: "", total: 0 };   // feita antes da app: não tem valores
   const mat = r2(partsTotal(o.pecas || []));
   const horas = (Number(o.tempo) || 0) / 60;
   const so = o.soMaterial === true || smOt(o);   // técnicos que só registam material: mão de obra vem noutra folha
@@ -2600,7 +2601,7 @@ function openOt(id){
       <div class="panel"><b>Tempo gasto</b>${nDias(o) > 1 ? ` <span style="color:var(--muted);font-size:13px">· total ${tempoTxt(o)}</span>` : ""}
         <div id="t_dias" style="margin-top:6px">${diasRows(S.diasCol ? diasParaMostrar(o, id) : [{ d: "", m: Number(o.tempo) || 0 }], `onTempo('${id}')`, !S.diasCol)}</div>
         ${S.diasCol ? `<button class="btn sm" style="margin-top:6px" onclick="maisDia('t_dias', true)">+ Mais horas no mesmo dia</button> <button class="btn sm" style="margin-top:6px" onclick="maisDia('t_dias')">+ Mais um dia</button>` : ""}</div>
-      ${IS_ADMIN ? (() => { const v = valores(o); return `<div class="panel" style="background:#fbf8f2"><b>Valores</b> <span style="font-size:12px;color:var(--muted)">(só administrativos)</span>
+      ${IS_ADMIN && !o.jaTratada ? (() => { const v = valores(o); return `<div class="panel" style="background:#fbf8f2"><b>Valores</b> <span style="font-size:12px;color:var(--muted)">(só administrativos)</span>
         <div class="parts" style="margin-top:6px">
           <div class="part"><span class="n">Materiais</span><span class="mono">${eur(v.mat)}</span></div>
           ${v.so ? `<div class="part"><span class="n" style="color:var(--muted)">Só aplicação de material</span></div>` : `<div class="part"><span class="n">Mão de obra <span style="color:var(--muted);font-size:13px">${moTxt(o, v)}</span></span><span class="mono">${eur(v.mo)}</span></div>
