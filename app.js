@@ -2867,7 +2867,7 @@ function openBatchPrint(){
     <label style="display:flex;gap:8px;align-items:center;margin:6px 0 12px"><input type="checkbox" id="b_fot" checked> Incluir fotografias nos relatórios</label>
     <div class="note" style="background:var(--blue-bg);color:var(--blue)" id="b_count"></div>
     <div id="b_lista" class="bsel"></div>
-    <div class="actions"><span class="sp"></span><button class="btn" onclick="closeSheet()">Cancelar</button><button class="btn pri" id="b_btn" onclick="doBatchPrint()"><i class=ico-print></i>Imprimir</button></div>`);
+    <div class="actions"><span class="sp"></span><button class="btn" onclick="closeSheet()">Cancelar</button>${VE_STOCK() ? `<button class="btn" onclick="gecondExcel()">Excel para o Gecond</button>` : ""}<button class="btn pri" id="b_btn" onclick="doBatchPrint()"><i class=ico-print></i>Imprimir</button></div>`);
   batchCount();
 }
 async function doBatchPrint(){
@@ -2910,6 +2910,87 @@ async function doBatchPrint(){
   if(withRep) for(const o of list) parts.push(reportHtml(o, withPh));
   btn.disabled = false; btn.innerHTML = "<i class=ico-print></i>Imprimir";
   await printHtml(parts.map((h, i) => i ? `<div class="pb">${h}</div>` : h).join(""));
+}
+
+/* ---------- Excel para o Gecond (lançamento das ocorrências) ---------- */
+const _crcT = (() => { const t = new Uint32Array(256); for(let n = 0; n < 256; n++){ let c = n; for(let k = 0; k < 8; k++) c = c & 1 ? 0xEDB88320 ^ (c >>> 1) : c >>> 1; t[n] = c >>> 0; } return t; })();
+const _crc = b => { let c = 0xFFFFFFFF; for(let i = 0; i < b.length; i++) c = _crcT[(c ^ b[i]) & 255] ^ (c >>> 8); return (c ^ 0xFFFFFFFF) >>> 0; };
+function zipStore(files){ // files: [[nome, texto]] — zip sem compressão
+  const enc = new TextEncoder(), parts = [], cen = []; let off = 0;
+  for(const [name, txt] of files){
+    const nb = enc.encode(name), db = enc.encode(txt), crc = _crc(db);
+    const h = new DataView(new ArrayBuffer(30)); h.setUint32(0, 0x04034b50, true); h.setUint16(4, 20, true); h.setUint16(6, 0x800, true); h.setUint32(14, crc, true); h.setUint32(18, db.length, true); h.setUint32(22, db.length, true); h.setUint16(26, nb.length, true);
+    parts.push(new Uint8Array(h.buffer), nb, db);
+    const c = new DataView(new ArrayBuffer(46)); c.setUint32(0, 0x02014b50, true); c.setUint16(4, 20, true); c.setUint16(6, 20, true); c.setUint16(8, 0x800, true); c.setUint32(16, crc, true); c.setUint32(20, db.length, true); c.setUint32(24, db.length, true); c.setUint16(28, nb.length, true); c.setUint32(42, off, true);
+    cen.push(new Uint8Array(c.buffer), nb); off += 30 + nb.length + db.length;
+  }
+  const cs = cen.reduce((a, b) => a + b.length, 0), e = new DataView(new ArrayBuffer(22));
+  e.setUint32(0, 0x06054b50, true); e.setUint16(8, files.length, true); e.setUint16(10, files.length, true); e.setUint32(12, cs, true); e.setUint32(16, off, true);
+  return new Blob([...parts, ...cen, new Uint8Array(e.buffer)], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" });
+}
+// sheets: [{nome, linhas: [[valor|{v, s}]], larg: [n]}] — s: 1 negrito, 2 amarelo, 3 € , 4 € amarelo, 5 negrito €
+function xlsxBlob(sheets){
+  const x = s => String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+  const col = i => { let s = ""; i++; while(i){ const m = (i - 1) % 26; s = String.fromCharCode(65 + m) + s; i = Math.floor((i - 1) / 26); } return s; };
+  const sh = ({ linhas, larg }) => `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetViews><sheetView workbookViewId="0"><pane ySplit="1" topLeftCell="A2" activePane="bottomLeft" state="frozen"/></sheetView></sheetViews><cols>${(larg || []).map((w, i) => `<col min="${i+1}" max="${i+1}" width="${w}" customWidth="1"/>`).join("")}</cols><sheetData>${linhas.map((l, r) => `<row r="${r+1}">${l.map((c, i) => { const o = c && typeof c === "object" ? c : { v: c }; if(o.v === null || o.v === undefined || o.v === "") return o.s ? `<c r="${col(i)}${r+1}" s="${o.s}"/>` : ""; const ref = `${col(i)}${r+1}"${o.s ? ` s="${o.s}"` : ""}`; return typeof o.v === "number" ? `<c r="${ref}><v>${o.v}</v></c>` : `<c r="${ref} t="inlineStr"><is><t xml:space="preserve">${x(o.v)}</t></is></c>`; }).join("")}</row>`).join("")}</sheetData></worksheet>`;
+  const styles = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><numFmts count="1"><numFmt numFmtId="164" formatCode="#,##0.00 &quot;€&quot;"/></numFmts><fonts count="2"><font><sz val="10"/><name val="Arial"/></font><font><b/><sz val="10"/><name val="Arial"/></font></fonts><fills count="3"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill><fill><patternFill patternType="solid"><fgColor rgb="FFFFFF00"/></patternFill></fill></fills><borders count="1"><border/></borders><cellStyleXfs count="1"><xf/></cellStyleXfs><cellXfs count="6"><xf/><xf fontId="1" applyFont="1"/><xf fillId="2" applyFill="1"/><xf numFmtId="164" applyNumberFormat="1"/><xf numFmtId="164" fillId="2" applyNumberFormat="1" applyFill="1"/><xf numFmtId="164" fontId="1" applyNumberFormat="1" applyFont="1"/></cellXfs></styleSheet>`;
+  const files = [
+    ["[Content_Types].xml", `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/>${sheets.map((_, i) => `<Override PartName="/xl/worksheets/sheet${i+1}.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>`).join("")}</Types>`],
+    ["_rels/.rels", `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>`],
+    ["xl/workbook.xml", `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets>${sheets.map((s, i) => `<sheet name="${x(s.nome)}" sheetId="${i+1}" r:id="rId${i+1}"/>`).join("")}</sheets></workbook>`],
+    ["xl/_rels/workbook.xml.rels", `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">${sheets.map((_, i) => `<Relationship Id="rId${i+1}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet${i+1}.xml"/>`).join("")}<Relationship Id="rId${sheets.length+1}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/></Relationships>`],
+    ["xl/styles.xml", styles],
+    ...sheets.map((s, i) => [`xl/worksheets/sheet${i+1}.xml`, sh(s)])
+  ];
+  return zipStore(files);
+}
+const descServico = t => { let d = String(t || "").replace(/\b(com\s+)?desloca[çc](ão|ões|ao|oes)\b/ig, " ").replace(/\s+/g, " ").trim().replace(/^(e\s+|[,\-—+]\s*)/i, "").replace(/(\s+e|\s*[,\-—+])$/i, "").trim(); if(!d) d = "Serviço de manutenção"; return d.charAt(0).toUpperCase() + d.slice(1); };
+const MESES_PT = ["Janeiro","Fevereiro","Março","Abril","Maio","Junho","Julho","Agosto","Setembro","Outubro","Novembro","Dezembro"];
+const RUB_MANUT = "Manutenção Geral;Manutenção;Manutenção Habitacional;Manutenção Interior";
+const fornServico = tec => { const n = nm(tec) || ""; return /duarte/i.test(n) ? "Acolhedor & Pratico (Vídeos-porteiros)" : /meireles/i.test(n) ? "Jorge Meireles" : "Acolhedor & Pratico - Unipessoal Lda"; };
+function matDestino(x){ // para onde vai cada material no Gecond
+  const m = S.mat[x.c] || { codigo: x.c || "", nome: x.n || "" }; const g = grupoMat(m); const t = ((x.c || "") + " " + (x.n || "")).toUpperCase();
+  if(g === "Limpeza") return { forn: "Ibéria Higiene", rub: "Produtos de limpeza;Produtos Limpeza;Limpeza;" + RUB_MANUT, desc: "Produtos de limpeza" };
+  if(/FOCO|FOCUS/.test(t)) return { forn: "Bifase", rub: RUB_MANUT, desc: "Fornecimento de Focus Led" };
+  if(g === "Iluminação") return { forn: "Castro Electrónica", rub: RUB_MANUT, desc: "Fornecimento de lâmpada" };
+  return { forn: m.fornecedor || "", rub: RUB_MANUT, desc: "Fornecimento de " + (x.n || "material"), duvida: !m.fornecedor };
+}
+function gecondExcel(){
+  const list = batchSel(); if(!list.length){ toast("Não há nenhuma ordem selecionada."); return; }
+  const de = val("b_de"), ate = val("b_ate");
+  const L = [["Condominio","Rubrica","Descricao","Fornecedor","Numero","Valor","Pagamento","Data","Zonas","Resultado","Lancamento","Nota"]];
+  const res = {}; let nl = 0;
+  const linha = (o, rub, desc, forn, valor, nota, duvida) => {
+    const c = S.condos[condoOf(o)] || {}; const cod = (c.codigo || "").toUpperCase();
+    const y = duvida || !cod || !forn || valor === null; const st = y ? 2 : 0;
+    const mes = MESES_PT[Number((o.concluida || today()).slice(5, 7)) - 1];
+    L.push([{ v: cod, s: st }, { v: rub, s: st }, { v: desc, s: st }, { v: forn, s: st }, { v: mes, s: st }, { v: valor === null ? "" : r2(valor), s: y ? 4 : 3 }, { v: "Numerário", s: st }, { v: "", s: st }, { v: "", s: st }, { v: "", s: st }, { v: "", s: st },
+      { v: [nota, !cod ? "FALTA o código do prédio" : "", !forn ? "FALTA o fornecedor" : "", valor === null ? "FALTA o preço de algum material" : ""].filter(Boolean).join(" — "), s: st }]); nl++;
+  };
+  for(const o of list){
+    if(isExt(o)) continue;
+    const v = valores(o), tec = o.tecnico || "", nome = nm(tec) || "Sem técnico", duarte = /duarte/i.test(nome);
+    const ref = `Ocorrência ${numOt(o)} · ${nome} · ${fmtDate(o.concluida)}`;
+    const r = (res[nome] ||= { n: 0, min: 0, nd: 0, mo: 0, desl: 0, ex: 0, mat: 0, tot: 0 });
+    r.n++; r.min += v.so ? 0 : (Number(o.tempo) || 0); r.nd += v.nd; r.mo += v.mo; r.desl += v.desl; r.ex += v.ex; r.mat += v.mat; r.tot += v.total;
+    const serv = r2(v.mo + v.desl + v.ex);
+    if(serv > 0) linha(o, RUB_MANUT, descServico(o.titulo), fornServico(tec), serv, ref + (v.tt ? " (tarifa própria)" : ""));
+    if(!duarte && (o.pecas || []).length){
+      const grp = {};
+      for(const x of o.pecas){ const d = matDestino(x); const k = d.forn + "|" + d.desc; const g = (grp[k] ||= { ...d, v: 0, falta: false, itens: [] }); const t = lineTotal(x); if(t === null) g.falta = true; else g.v += t; g.itens.push(`${String(x.q).replace(".", ",")}× ${x.n}`); if(d.duvida) g.duvida = true; }
+      for(const g of Object.values(grp)) linha(o, g.rub, g.desc, g.forn, g.falta ? null : g.v, ref + " — " + g.itens.join(", "), g.duvida);
+    }
+  }
+  if(nl === 0){ toast("As ordens escolhidas não têm valores para lançar."); return; }
+  const hm = m => `${Math.floor(m/60)}h${pad(m%60)}`;
+  const R = [["Técnico","Ocorrências","Horas","Deslocações","Mão de obra","Deslocações (€)","Extras","Material","Total"]];
+  const tot = { n: 0, min: 0, nd: 0, mo: 0, desl: 0, ex: 0, mat: 0, tot: 0 };
+  for(const [n, r] of Object.entries(res).sort((a, b) => a[0].localeCompare(b[0], "pt"))){ R.push([n, r.n, hm(r.min), r.nd, { v: r2(r.mo), s: 3 }, { v: r2(r.desl), s: 3 }, { v: r2(r.ex), s: 3 }, { v: r2(r.mat), s: 3 }, { v: r2(r.tot), s: 3 }]); for(const k in tot) tot[k] += r[k]; }
+  R.push([{ v: "TOTAL", s: 1 }, tot.n, hm(tot.min), tot.nd, { v: r2(tot.mo), s: 5 }, { v: r2(tot.desl), s: 5 }, { v: r2(tot.ex), s: 5 }, { v: r2(tot.mat), s: 5 }, { v: r2(tot.tot), s: 5 }]);
+  R.push([]); R.push([`Período: ${fmtDate(de)} a ${fmtDate(ate)}. O material do Duarte não vai para a 1.ª folha (vem faturado à parte).`]);
+  const blob = xlsxBlob([{ nome: "Lançamentos", linhas: L.map((l, i) => i ? l : l.map(v => ({ v, s: 1 }))), larg: [10, 28, 34, 34, 11, 11, 13, 11, 8, 14, 12, 60] }, { nome: "Resumo por técnico", linhas: R.map((l, i) => i ? l : l.map(v => ({ v, s: 1 }))), larg: [26, 12, 10, 12, 13, 15, 11, 12, 13] }]);
+  const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = `lancamentos_ocorrencias_${de}_a_${ate}.xlsx`; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+  toast(`Excel criado: ${nl} ${nl === 1 ? "linha" : "linhas"} para lançar.`);
 }
 
 /* ---------- impressão das ordens por fechar, uma folha por técnico ---------- */
@@ -3494,7 +3575,7 @@ Object.assign(window, { cdmPor, agTec, agSugerir, agLimpar, agSemana, agSel, agP
   doLogin, logout, enablePush, openPerfil, savePerfil, changePw, newUser, createUser, openPessoa, savePessoa, resetPw, setAtivo, copyText,
   exportJSON, exportCSV, openNotifs, editCondo, saveCondo, delCondo, openCondo, editEquip, saveEquip, delEquip, openEquip,
   editPlan, savePlan, openPlan, genFromPlan, editOt, saveOt, assignOt, setEstado, toggleCk, addPart, rmPart, onNotes, onTempo,
-  addFotos, rmFoto, viewFoto, openOt, showReport, shareReport, printOt, del, toast, onPartSel, addMat, rmMat, setPreco, setPartPrice, setTarifa, setDesloc, setSoMaterial, editCdm, saveCdm, openBatchPrint, doBatchPrint, setWeek, batchCount, openPendPrint, doPendPrint, pendCount, setExt, saveClose, instalarApp, openTrabalho, addTwLine, drawTwLines, saveTrabalho, openSaidaDireta, saveSaidaDireta, openMeteo, loadMeteo, backupCompleto, prevToggle, genPlans, grpToggle, assignMany, setExtra, setTarTec, openMov, addMovLine, saveMov, drawMovLines, delMov, setCarTec, openStockArt, saveStockArt, stockExport, sigClear, sigSave, sigRemove });
+  addFotos, rmFoto, viewFoto, openOt, showReport, shareReport, printOt, del, toast, onPartSel, addMat, rmMat, setPreco, setPartPrice, setTarifa, setDesloc, setSoMaterial, editCdm, saveCdm, openBatchPrint, doBatchPrint, gecondExcel, setWeek, batchCount, openPendPrint, doPendPrint, pendCount, setExt, saveClose, instalarApp, openTrabalho, addTwLine, drawTwLines, saveTrabalho, openSaidaDireta, saveSaidaDireta, openMeteo, loadMeteo, backupCompleto, prevToggle, genPlans, grpToggle, assignMany, setExtra, setTarTec, openMov, addMovLine, saveMov, drawMovLines, delMov, setCarTec, openStockArt, saveStockArt, stockExport, sigClear, sigSave, sigRemove });
 Object.defineProperty(window, "otFilter", { get: () => otFilter, set: v => { otFilter = v; } });
 Object.defineProperty(window, "condoF", { get: () => condoF, set: v => { condoF = v; } });
 Object.defineProperty(window, "techF", { get: () => techF, set: v => { techF = v; } });
