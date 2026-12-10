@@ -954,11 +954,12 @@ function viewCondos(){
 function viewEquipa(){
   const all = pessoas(); const ots = Object.values(S.ots); const t = today();
   return `<h2>Equipa <button class="btn pri sm" onclick="newUser()">+ Novo utilizador</button></h2>
-  <div class="list">${all.map(x => {
+  <div class="eqgrid">${all.slice().sort((a,b)=>(b.ativo?1:0)-(a.ativo?1:0)).map(x => {
     const mine = ots.filter(o => o.tecnico === x.id);
     const pend = mine.filter(o => ativa(o)).length;
     const mes = mine.filter(o => o.estado === "concluida" && (o.concluida||"").slice(0,7) === t.slice(0,7)).length;
-    return `<div class="item" onclick="openPessoa('${x.id}')" style="${x.ativo?"":"opacity:.55"}"><div class="bar ${x.papel==="admin"?"amber":"blue"}"></div><div class="main"><div class="t">${esc(x.nome)}${x.id===ME?" (eu)":""}${x.ativo?"":' <span class="badge">Desativado</span>'}${x.oculto?' <span class="badge" style="background:#e8eef7;color:var(--blue)"><i class=ico-lock></i>Só eu vejo</span>':""}${x.soRegistaMaterial?' <span class="badge">Só material</span>':""}</div><div class="s">${x.papel==="admin"?"Administrativo":"Técnico"} · ${esc(x.email||"")}</div><div class="s"><i class=ico-mobile></i>${x.telefone?esc(x.telefone):'<span class="warnTxt">sem número</span>'} · <i class=ico-sign></i>${x.assinatura?"assinatura guardada":'<span class="warnTxt">sem assinatura</span>'}</div>${x.papel==="tec"?`<div class="s">${pend} pendente${pend===1?"":"s"} · ${mes} concluída${mes===1?"":"s"} este mês</div>`:""}</div></div>`;
+    const avisos = [x.telefone ? "" : "sem número", x.assinatura ? "" : "sem assinatura"].filter(Boolean).join(" · ");
+    return `<div class="item eq" onclick="openPessoa('${x.id}')" style="${x.ativo?"":"opacity:.55"}" title="${esc(x.email||"")}"><div class="bar ${x.papel==="admin"?"amber":"blue"}"></div><div class="main"><div class="t">${esc(x.nome)}${x.id===ME?" (eu)":""}${x.ativo?"":' <span class="badge">Desativado</span>'}${x.oculto?' <span class="badge" style="background:#e8eef7;color:var(--blue)"><i class=ico-lock></i></span>':""}${x.soRegistaMaterial?' <span class="badge">Só material</span>':""}</div><div class="s">${x.papel==="admin"?"Administrativo":`Técnico · ${pend} pend. · ${mes} concl.`}${x.telefone?` · ${esc(x.telefone)}`:""}</div>${avisos?`<div class="s warnTxt">${avisos}</div>`:""}</div></div>`;
   }).join("")}</div>
   ${VE_STOCK() ? `<div class="actions" style="margin:8px 0 4px"><button class="btn" onclick="verAcessos()"><i class=ico-lock></i>Acessos à app (só eu vejo)</button></div>` : ""}
   ${VE_STOCK() ? precosPanel() : ""}
