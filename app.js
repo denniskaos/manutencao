@@ -3166,7 +3166,7 @@ function gecondExcel(){
     const r = (res[nome] ||= { n: 0, min: 0, nd: 0, mo: 0, desl: 0, ex: 0, mat: 0, tot: 0 });
     r.n++; r.min += v.so ? 0 : (Number(o.tempo) || 0); r.nd += v.nd; r.mo += v.mo; r.desl += v.desl; r.ex += v.ex; r.mat += v.mat; r.tot += v.total;
     const serv = r2(v.mo + v.desl + v.ex);
-    if(serv > 0) linha(o, RUB_MANUT, descServico((o.notas || "").trim() || o.titulo), fornServico(tec), serv, ref + (v.tt ? " (tarifa própria)" : ""));
+    if(serv > 0) linha(o, RUB_MANUT, descServico((o.notas || "").replace(/^Responsável no Gecond:.*$/gm, "").replace(/^Orçamento não avançou.*$/gm, "").trim() || o.titulo), fornServico(tec), serv, ref + (v.tt ? " (tarifa própria)" : ""));
     if(!duarte && (o.pecas || []).length){
       const grp = {};
       for(const x of o.pecas){ const d = matDestino(x); const k = d.forn + "|" + d.desc; const g = (grp[k] ||= { ...d, v: 0, falta: false, itens: [] }); const t = lineTotal(x); if(t === null) g.falta = true; else g.v += t; g.itens.push(`${String(x.q).replace(".", ",")}× ${x.n}`); if(d.duvida) g.duvida = true; }
