@@ -732,7 +732,7 @@ function viewInicio(){
   const due = !PREV_ON ? [] : plans.filter(p => planStatus(p)[3] <= 7 && !openOtForPlan(p.id)).sort((a,b) => planNext(a).localeCompare(planNext(b)));
   const tecs = tecnicos().filter(x => x.papel === "tec");
   return `<h2>Painel <span style="display:flex;gap:8px;align-items:center"><button class="btn sm" onclick="openResumos()"><i class=ico-clip></i>Resumos</button><button class="btn sm" onclick="openSaidaDireta()"><i class=ico-box></i>Entrega de material</button><span class="mono" style="font-size:14px;color:var(--muted)">${fmtDate(t)}</span></span></h2>${installBanner()}${pushBanner()}${copiaBanner()}${meteoAviso()}
-  <div class="actions" style="margin:4px 0 14px"><button class="btn dark" onclick="editOt()">+ Nova ocorrência</button><button class="btn" onclick="openBatchPrint()"><i class=ico-print></i>Imprimir relatórios da semana</button></div>
+  <div class="actions" style="margin:4px 0 14px"><button class="btn dark" onclick="editOt()">+ Nova ocorrência</button><button class="btn" onclick="openBatchPrint()"><i class=ico-print></i>Imprimir relatórios da semana</button><button class="btn" onclick="openPendPrint()"><i class=ico-print></i>Imprimir em aberto por técnico</button></div>
   <div class="stats">
     ${statCard(porAtribuir.length, "Por atribuir", "techF='-';otFilter='ativas';go('ordens')", true)}
     ${statCard(ots.filter(o=>o.estado==="aberta").length, "Ordens abertas", "techF='';otFilter='aberta';go('ordens')")}
@@ -766,7 +766,7 @@ function viewInicio(){
       const mine = ots.filter(o => o.tecnico === x.id);
       const pend = mine.filter(o => ativa(o)); const lt = pend.filter(o => o.data && o.data < t).length;
       const curso = mine.filter(o => o.estado === "curso").length;
-      return `<div class="item" onclick="techF='${x.id}';otFilter='ativas';go('ordens')"><div class="bar ${lt?"red":pend.length?"amber":"green"}"></div><div class="main"><div class="t">${esc(x.nome)}</div><div class="s">${pend.length} pendente${pend.length===1?"":"s"} · ${curso} em curso</div></div><div class="r">${lt?`<span class="badge b-red">${lt} em atraso</span>`:""}</div></div>`;
+      return `<div class="item" onclick="techF='${x.id}';otFilter='ativas';go('ordens')"><div class="bar ${lt?"red":pend.length?"amber":"green"}"></div><div class="main"><div class="t">${esc(x.nome)}</div><div class="s">${pend.length} pendente${pend.length===1?"":"s"} · ${curso} em curso</div></div><div class="r">${lt?`<span class="badge b-red">${lt} em atraso</span>`:""}${pend.length ? `<button class="btn sm" title="Imprimir as ocorrências em aberto" onclick="event.stopPropagation();openPendPrint('${esc(x.nome).replace(/'/g, "\\'")}')"><i class=ico-print></i></button>` : ""}</div></div>`;
     }).join("")}</div>` : emptyBox("Ainda não há técnicos. Crie as contas no separador <b>Equipa</b>.", `<button class="btn pri" onclick="go('equipa')">Ir para Equipa</button>`)}
   ${late.length ? `<h3>Em atraso</h3>` + (() => { const g = {}; for(const o of late) (g[nm(o.tecnico)] ||= []).push(o); return Object.entries(g).sort((a,b) => b[1].length - a[1].length).map(([k, os]) => grpBlock("at:" + k, esc(k), "", os)).join(""); })() : ""}
   ${due.length?`<h3>Preventivas a lançar</h3>` + (() => { const g = {}; for(const p of due){ const k = p.tecnico ? nm(p.tecnico) : "Sem técnico"; (g[k] ||= []).push(p); }
@@ -3198,13 +3198,13 @@ function pendList(){
     .sort((a,b) => pendKey(a).localeCompare(pendKey(b), "pt") || (a.data||a.criada||"").localeCompare(b.data||b.criada||"") || (a.numero||0) - (b.numero||0));
 }
 function pendCount(){ const n = pendList().length; const el = $("#p_count"); if(el) el.textContent = n ? `${n} ${n===1?"ordem por fechar":"ordens por fechar"}` : "Não há ordens por fechar com estes filtros"; const b = $("#p_btn"); if(b) b.disabled = !n; }
-function openPendPrint(){
+function openPendPrint(tec){
   if(!IS_ADMIN) return;
   const abertas = Object.values(S.ots).filter(o => !isExt(o) && ativa(o));
   const cnt = {}; for(const o of abertas){ const k = pendKey(o); cnt[k] = (cnt[k] || 0) + 1; }
   const nomes = Object.keys(cnt).sort((a,b) => a.localeCompare(b, "pt"));
-  openSheet("Imprimir ordens por fechar", `
-    <label class="f"><span>Técnico</span><select id="p_tec" onchange="pendCount()"><option value="">Todos (uma folha por técnico)</option>${nomes.map(n => `<option value="${esc(n)}">${esc(n)} (${cnt[n]})</option>`).join("")}</select></label>
+  openSheet("Imprimir ocorrências em aberto por técnico", `
+    <label class="f"><span>Técnico</span><select id="p_tec" onchange="pendCount()"><option value="">Todos (uma folha por técnico)</option>${nomes.map(n => `<option value="${esc(n)}"${tec && n === tec ? " selected" : ""}>${esc(n)} (${cnt[n]})</option>`).join("")}</select></label>
     <label class="f"><span>Estado</span><select id="p_est" onchange="pendCount()"><option value="">Abertas e em curso</option><option value="aberta">Só abertas</option><option value="curso">Só em curso</option></select></label>
     <div class="note">Quando a ordem ainda não está atribuída na app, conta para o responsável indicado no Gecond. As avarias com empresa externa (elevadores) não entram.</div>
     <div class="note" style="background:var(--blue-bg);color:var(--blue)" id="p_count"></div>
