@@ -2109,6 +2109,13 @@ function delCondo(id){
   if(busy){ toast("Este condomínio tem equipamentos, planos ou ordens. Elimine-os primeiro."); return; }
   del("condos", id); closeSheet(); toast("Condomínio eliminado.");
 }
+function cdmItem(x, lab){
+  return `<div class="item" onclick="editCdm('${x.id}')" style="cursor:pointer"><div class="bar"></div><div class="main">
+        <div class="t">${lab?`<span class="mono" style="color:var(--accent);margin-right:6px">${esc(lab)}</span>`:""}${esc(x.nome)}</div>
+        ${x.telefone && !splitTels(x.telefone).length ? `<div class="s mono">${esc(x.telefone)}</div>` : ""}${x.email?`<div class="s">${esc(x.email)}</div>`:""}${x.notas?`<div class="s" style="white-space:pre-wrap">${esc(x.notas)}</div>`:""}
+        <div class="actions" style="margin-top:6px" onclick="event.stopPropagation()">${x.telefone ? telBtns(x.telefone) : ""}${x.email?`<a class="btn sm" href="mailto:${esc(x.email)}"><i class=ico-mail></i>E-mail</a>`:""}</div>
+      </div></div>`;
+}
 function openCondo(id, startSub){
   if(!S.condos[id]) return;
   let sub = startSub || "ordens"; let cq = "";
@@ -2125,11 +2132,9 @@ function openCondo(id, startSub){
     if(sub === "cdm"){
       const list = cdms.filter(x => !cq || hit([x.fracao, x.nome, x.telefone, x.email, x.notas].join(" "), cq));
       content = `${cdms.length > 8 ? `<input class="search" placeholder="Procurar condómino, fração ou telefone…" value="${esc(cq)}" oninput="condoCq(this.value)">` : ""}
-      <div class="list" id="cdmList">${list.length ? list.map(x => `<div class="item" onclick="editCdm('${x.id}')" style="cursor:pointer"><div class="bar"></div><div class="main">
-        <div class="t">${x.fracao?`<span class="mono" style="color:var(--accent);margin-right:6px">${esc(x.fracao)}</span>`:""}${esc(x.nome)}</div>
-        ${x.telefone && !splitTels(x.telefone).length ? `<div class="s mono">${esc(x.telefone)}</div>` : ""}${x.email?`<div class="s">${esc(x.email)}</div>`:""}${x.notas?`<div class="s" style="white-space:pre-wrap">${esc(x.notas)}</div>`:""}
-        <div class="actions" style="margin-top:6px" onclick="event.stopPropagation()">${x.telefone ? telBtns(x.telefone) : ""}${x.email?`<a class="btn sm" href="mailto:${esc(x.email)}"><i class=ico-mail></i>E-mail</a>`:""}</div>
-      </div></div>`).join("") : emptyBox(cdms.length ? "Nenhum condómino encontrado." : "Ainda sem condóminos registados. Carregue em + Condómino para acrescentar.")}</div>
+      <div id="cdmWrap">${(() => { const GR = /^(Ent\.\s*[^·]+?|Cave|Garagem|Garagens|Lojas?)\s*·\s*/i; const gk = x => { const m = (x.fracao || "").match(GR); return m ? m[1].replace(/^Ent\.\s*/i, "Entrada ") : ""; };
+        const grupos = [...new Set(list.map(gk))].sort((p, q) => (/^Entrada/.test(p) ? 0 : 1) - (/^Entrada/.test(q) ? 0 : 1) || p.localeCompare(q, "pt", { numeric: true })); if(grupos.length < 2 || !grupos.every(Boolean)) return "";
+        return grupos.map(g => { const l = list.filter(x => gk(x) === g); return `<details class="panel" style="padding:8px 12px;margin-bottom:8px"${cq ? " open" : ""}><summary style="cursor:pointer;font-weight:600">${esc(g)} ${(nf => `<span class="badge">${nf} ${nf === 1 ? "fração" : "frações"}</span>`)(new Set(l.map(x => (x.fracao || "").replace(GR, "").split(" - ")[0])).size)}</summary><div class="list" style="margin-top:8px">${l.map(x => cdmItem(x, (x.fracao || "").replace(GR, ""))).join("")}</div></details>`; }).join(""); })() || `<div class="list" id="cdmList">${list.length ? list.map(x => cdmItem(x, x.fracao)).join("") : emptyBox(cdms.length ? "Nenhum condómino encontrado." : "Ainda sem condóminos registados. Carregue em + Condómino para acrescentar.")}</div>`}</div>
       <div class="actions" style="margin-top:10px"><button class="btn" onclick="editCdm(null,'${id}')">+ Condómino</button></div>`;
     }
     if(sub === "equip") content = `<div class="list">${eqs.length ? eqs.map(e => `<div class="item" onclick="openEquip('${e.id}')"><div class="bar"></div><div class="main"><div class="t">${esc(e.nome)}</div><div class="s">${esc([e.tipo, e.local].filter(Boolean).join(" · "))}</div></div></div>`).join("") : emptyBox("Sem equipamentos registados.")}</div>${IS_ADMIN?`<div class="actions" style="margin-top:10px"><button class="btn" onclick="editEquip(null,'${id}')">+ Equipamento</button></div>`:""}`;
@@ -2153,7 +2158,7 @@ function openCondo(id, startSub){
       ${content}`;
   };
   window.condoSub = s => { sub = s; cq = ""; const b = $("#sheet .body"); if(b) b.innerHTML = draw(); };
-  window.condoCq = v => { cq = v; const tmp = document.createElement("div"); tmp.innerHTML = draw(); const n = tmp.querySelector("#cdmList"); if(n && $("#cdmList")) $("#cdmList").innerHTML = n.innerHTML; };
+  window.condoCq = v => { cq = v; const tmp = document.createElement("div"); tmp.innerHTML = draw(); const n = tmp.querySelector("#cdmWrap"); if(n && $("#cdmWrap")) $("#cdmWrap").innerHTML = n.innerHTML; };
   openSheet(esc(cLabel(S.condos[id])), draw(), () => { const b = $("#sheet .body"); if(b && S.condos[id]) b.innerHTML = draw(); else if(!S.condos[id]) closeSheet(); });
 }
 
