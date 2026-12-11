@@ -2023,6 +2023,7 @@ function editCondo(id){
       <button type="button" class="btn sm" onclick="geoAqui()"><i class=ico-pin></i>Usar a minha localização</button></div>
       <div class="muted" id="c_geoinfo" style="font-size:12.5px;margin-top:4px">${temGeo(c) ? (c.geoFonte === "local" ? "Confirmada no local." : "Aproximada (pela morada).") : "Serve para os técnicos escolherem o prédio pela localização (botão «Estou neste prédio»)."}</div></div>
     <label class="f"><span>Acessos e notas (visível para os técnicos)</span><textarea id="c_notas" placeholder="Onde estão as chaves, horários, contacto do porteiro, localização dos contadores…">${esc(c.notas)}</textarea></label>
+    ${id && VE_STOCK() ? `<div class="panel" style="margin:14px 0 4px;border-color:#f1c0bb;background:#fdf3f2"><div style="font-size:13.5px"><b>Perdemos este prédio?</b> Apaga da app tudo o que é deste prédio: ocorrências, fotografias, condóminos, equipamentos e planos.</div><div class="actions" style="margin-top:8px"><span class="sp"></span><button class="btn danger sm" onclick="perdaPredio('${id}')">Apagar toda a informação do prédio…</button></div></div>` : ""}
     <div class="actions">${id?`<button class="btn danger" onclick="armDelete(this,()=>{delCondo('${id}')})">Eliminar</button>`:""}<span class="sp"></span><button class="btn" onclick="${id?`openCondo('${id}')`:"closeSheet()"}">Cancelar</button><button class="btn pri" onclick="saveCondo('${id||""}')">Guardar</button></div>`);
 }
 function saveCondo(id){
@@ -2067,6 +2068,41 @@ function guardarAqui(cid){
     if(error){ toast("Não foi possível guardar."); return; }
     S.condos[cid] = { ...S.condos[cid], lat: +p.coords.latitude.toFixed(5), lon: +p.coords.longitude.toFixed(5), geoFonte: "local" }; toast("Localização do prédio guardada."); if(sheetRefresh) sheetRefresh();
   }, () => toast("Não foi possível saber a localização."), { enableHighAccuracy: true, timeout: 15000, maximumAge: 0 });
+}
+/* ---------- perdemos o prédio: apagar toda a informação (só o Daniel) ---------- */
+function perdaPredio(id){
+  const c = S.condos[id]; if(!c || !VE_STOCK()) return;
+  const ots = Object.values(S.ots).filter(o => condoOf(o) === id);
+  const nf = ots.reduce((n, o) => n + ((o.fotos || []).length), 0);
+  const ncdm = Object.values(S.cdm).filter(k => k.condoId === id).length;
+  const neq = Object.values(S.equip).filter(e => e.condoId === id).length, npl = Object.values(S.plans).filter(p => condoOf(p) === id).length;
+  const cod = (c.codigo || "").toUpperCase() || "APAGAR";
+  openSheet("Apagar " + esc(curto(c.nome)), `<p style="margin-top:0">Vai apagar <b>de vez</b> toda a informação do <b>${esc(c.nome)}</b>${c.codigo ? ` (${esc(c.codigo)})` : ""}:</p>
+    <ul style="margin:0 0 10px 18px;font-size:14px;line-height:1.6"><li>${ots.length} ocorrência${ots.length === 1 ? "" : "s"} (abertas e fechadas) e ${nf} fotografia${nf === 1 ? "" : "s"}</li><li>${ncdm} condómino${ncdm === 1 ? "" : "s"} (nomes, telefones, emails, moradas)</li><li>${neq} equipamento${neq === 1 ? "" : "s"} e ${npl} plano${npl === 1 ? "" : "s"}</li><li>visitas e notificações deste prédio</li></ul>
+    <p class="muted" style="font-size:13px">Ficam, mas sem ligação ao prédio: as horas da folha de horas dos técnicos e os movimentos de stock (para as contas do armazém não mudarem). No Gecond não se mexe em nada.</p>
+    <div class="actions" style="margin:6px 0 12px"><button class="btn sm" onclick="perdaCopia('${id}')">Descarregar uma cópia antes (opcional)</button></div>
+    <label class="f"><span>Para confirmar, escreva <b>${esc(cod)}</b></span><input id="pp_cod" autocomplete="off" oninput="document.getElementById('pp_btn').disabled = this.value.trim().toUpperCase() !== '${esc(cod)}'"></label>
+    <div class="actions"><button class="btn" onclick="openCondo('${id}')">Cancelar</button><span class="sp"></span><button class="btn danger" id="pp_btn" disabled onclick="perdaApagar('${id}')">Apagar tudo</button></div>`);
+}
+function perdaCopia(id){
+  const c = S.condos[id]; if(!c) return;
+  const dados = { predio: c, ocorrencias: Object.values(S.ots).filter(o => condoOf(o) === id), condominos: Object.values(S.cdm).filter(k => k.condoId === id), equipamentos: Object.values(S.equip).filter(e => e.condoId === id), planos: Object.values(S.plans).filter(p => condoOf(p) === id), copiaEm: new Date().toISOString() };
+  const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([JSON.stringify(dados, null, 1)], { type: "application/json" }));
+  a.download = `copia_${(c.codigo || id).toUpperCase()}_${today()}.json`; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+}
+async function perdaApagar(id){
+  const b = $("#pp_btn"); if(b){ b.disabled = true; b.textContent = "A apagar…"; }
+  const { data, error } = await sb.rpc("apagar_predio", { cid: id });
+  if(error){ toast("Não foi possível apagar: " + (error.message || "erro")); if(b){ b.disabled = false; b.textContent = "Apagar tudo"; } return; }
+  const fotos = (data && data.fotos) || [];
+  for(let i = 0; i < fotos.length; i += 100){ try{ await sb.storage.from("fotos").remove(fotos.slice(i, i + 100)); }catch(_){} }
+  for(const [k, o] of Object.entries(S.ots)) if(condoOf(o) === id) delete S.ots[k];
+  for(const [k, x] of Object.entries(S.cdm)) if(x.condoId === id) delete S.cdm[k];
+  for(const [k, x] of Object.entries(S.equip)) if(x.condoId === id) delete S.equip[k];
+  for(const [k, x] of Object.entries(S.plans)) if(condoOf(x) === id) delete S.plans[k];
+  delete S.condos[id];
+  closeSheet(); go("condos");
+  toast(`${(data && data.nome) || "Prédio"} apagado: ${data.ordens} ocorrências, ${fotos.length} fotografias, ${data.condominos} condóminos.`);
 }
 function delCondo(id){
   const busy = Object.values(S.ots).some(o => condoOf(o) === id) || Object.values(S.plans).some(p => condoOf(p) === id) || Object.values(S.equip).some(e => e.condoId === id);
@@ -3727,7 +3763,7 @@ Object.assign(window, { cdmPor, agTec, agSugerir, agLimpar, agSemana, agSel, agP
   doLogin, logout, enablePush, openPerfil, savePerfil, changePw, newUser, createUser, openPessoa, savePessoa, resetPw, setAtivo, copyText,
   exportJSON, exportCSV, openNotifs, editCondo, saveCondo, delCondo, openCondo, editEquip, saveEquip, delEquip, openEquip,
   editPlan, savePlan, openPlan, genFromPlan, editOt, saveOt, assignOt, setEstado, toggleCk, addPart, rmPart, onNotes, onTempo,
-  addFotos, rmFoto, viewFoto, openOt, showReport, shareReport, printOt, del, toast, onPartSel, addMat, rmMat, setPreco, setPartPrice, setTarifa, setDesloc, setSoMaterial, editCdm, saveCdm, openBatchPrint, doBatchPrint, gecondExcel, respVisita, perguntaVisita, setWeek, batchCount, openPendPrint, doPendPrint, pendCount, setExt, saveClose, instalarApp, openTrabalho, addTwLine, drawTwLines, saveTrabalho, openSaidaDireta, saveSaidaDireta, openMeteo, loadMeteo, backupCompleto, prevToggle, genPlans, grpToggle, assignMany, setExtra, setTarTec, openMov, addMovLine, saveMov, drawMovLines, delMov, setCarTec, openStockArt, saveStockArt, stockExport, sigClear, sigSave, sigRemove });
+  addFotos, rmFoto, viewFoto, openOt, showReport, shareReport, printOt, del, toast, onPartSel, addMat, rmMat, setPreco, setPartPrice, setTarifa, setDesloc, setSoMaterial, editCdm, saveCdm, openBatchPrint, doBatchPrint, gecondExcel, perdaPredio, perdaCopia, perdaApagar, respVisita, perguntaVisita, setWeek, batchCount, openPendPrint, doPendPrint, pendCount, setExt, saveClose, instalarApp, openTrabalho, addTwLine, drawTwLines, saveTrabalho, openSaidaDireta, saveSaidaDireta, openMeteo, loadMeteo, backupCompleto, prevToggle, genPlans, grpToggle, assignMany, setExtra, setTarTec, openMov, addMovLine, saveMov, drawMovLines, delMov, setCarTec, openStockArt, saveStockArt, stockExport, sigClear, sigSave, sigRemove });
 Object.defineProperty(window, "otFilter", { get: () => otFilter, set: v => { otFilter = v; } });
 Object.defineProperty(window, "condoF", { get: () => condoF, set: v => { condoF = v; } });
 Object.defineProperty(window, "techF", { get: () => techF, set: v => { techF = v; } });
