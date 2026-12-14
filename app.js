@@ -3346,6 +3346,7 @@ function viewStock(){
     <button class="btn" onclick="openMov('ajuste')">± Ajuste</button>
     <button class="btn" onclick="openSaidaDireta()"><i class=ico-box></i>Entrega de material</button>
     <button class="btn" onclick="openRequisicao()"><i class=ico-clip></i>Requisição semanal</button>
+    <button class="btn" onclick="openContagem()"><i class=ico-clip></i>Folha de contagem</button>
   </div>
   ${baixos.length ? `<div class="note" style="background:var(--red-bg,#fdecea);color:var(--red,#b42318)"><i class=ico-alert></i><b>Repor no armazém:</b> ${baixos.map(a => `${esc(a.nome)} (${numTxt((Q.principal || {})[a.codigo] || 0)} / mín. ${numTxt(Number(a.minimo)||0)})`).join(" · ")}</div>` : ""}
   ${negs.length ? `<div class="note">Stock negativo — falta registar uma carga ou corrigir com um ajuste: ${esc(negs.join(" · "))}</div>` : ""}
@@ -3557,6 +3558,37 @@ async function printRequisicao(){
   const ent = {}; if(feito.length) for(const m of feito) ent[m.codigo] = (ent[m.codigo] || 0) + Number(m.qtd);
   const linhas = rqLinhas(rqCar, rqIni).filter(x => x.pedir > 0 || x.gasto > 0 || ent[x.c]);
   await printHtml(reqDocHtml({ num: rqNum(rqIni, rqCar), ini: rqIni, estado: feito.length ? "Entregue a " + fmtDate(feito[0].data) : "Por entregar", destino: loc.nome || "", quem: loc.tecnico ? nm(loc.tecnico) : "", linhas, ent, obs: val("rq_obs") }));
+}
+/* ---------- Folha de contagem: imprime o stock da app de um ou mais locais, com coluna em branco para o que se contar ---------- */
+let ctLocs = ["principal", "c5arm"];
+function openContagem(){
+  if(!VE_STOCK()) return;
+  const locs = locaisList(); ctLocs = ctLocs.filter(id => S.stk.locais[id]);
+  openSheet("Folha de contagem", `
+    <div style="font-size:13px;color:var(--muted);margin-bottom:10px">Escolha os locais a contar. A folha sai com o que a app diz agora e uma coluna em branco para a quantidade contada.</div>
+    <div class="chips" style="flex-wrap:wrap">${locs.map(l => `<button class="chip ${ctLocs.includes(l.id) ? "on" : ""}" onclick="ctTog('${l.id}')">${esc(l.nome)}</button>`).join("")}</div>
+    <div class="chips" style="margin-top:6px"><button class="chip" onclick="ctSet('arm')">Só armazéns</button><button class="chip" onclick="ctSet('car')">Todas as carrinhas</button></div>
+    <div class="actions"><button class="btn pri" onclick="printContagem()" ${ctLocs.length ? "" : "disabled"}><i class=ico-print></i>Imprimir</button></div>`);
+}
+function ctTog(id){ ctLocs = ctLocs.includes(id) ? ctLocs.filter(x => x !== id) : [...ctLocs, id]; openContagem(); }
+function ctSet(k){ ctLocs = locaisList().filter(l => k === "car" ? l.tipo === "carrinha" : l.tipo !== "carrinha").map(l => l.id); openContagem(); }
+function contagemDocHtml(locs){
+  const Q = stockQty(); const arts = stkArtigos(); const agora = new Date();
+  const hora = String(agora.getHours()).padStart(2, "0") + "h" + String(agora.getMinutes()).padStart(2, "0");
+  return `<div class="pr ct"><div class="rq-tit">CONTAGEM DE STOCK</div><div class="rq-sub">${esc(locs.map(l => l.nome).join(" · "))} — valores da app a ${fmtDate(today())}, ${hora}</div>
+    <div class="ct-cab"><span>Data da contagem: ____/____/______</span><span>Contado por: ______________________________</span></div>
+    <table class="rq-t ct-t"><thead><tr><th class="l">Código</th><th class="l">Material</th>${locs.map(l => `<th class="lc" colspan="2">${esc(locCurto(l))}</th>`).join("")}</tr>
+      <tr class="sub"><th></th><th></th>${locs.map(() => "<th>App</th><th>Contado</th>").join("")}</tr></thead>
+      <tbody>${arts.map(a => `<tr><td class="l cod">${esc(a.codigo)}</td><td class="l">${esc(a.nome)}</td>${locs.map(l => { const v = (Q[l.id] || {})[a.codigo] || 0; return `<td class="${v < 0 ? "neg" : ""}">${numTxt(v)}</td><td class="cnt"></td>`; }).join("")}</tr>`).join("")}</tbody></table>
+    <div class="rq-obs"><b>Observações:</b><div></div><div></div></div>
+    ${locs.some(l => arts.some(a => ((Q[l.id] || {})[a.codigo] || 0) < 0)) ? `<div class="ct-nota">Os valores a vermelho estão negativos na app: falta registar uma carga ou corrigir com um ajuste.</div>` : ""}
+    <div class="rq-ass"><div>Quem contou</div><div>Validado por</div></div></div>`;
+}
+async function printContagem(){
+  const locs = locaisList().filter(l => ctLocs.includes(l.id)); if(!locs.length) return;
+  // no máximo 4 locais por folha, para as colunas caberem
+  const pags = []; for(let i = 0; i < locs.length; i += 4) pags.push(contagemDocHtml(locs.slice(i, i + 4)));
+  await printHtml(pags.join('<div class="pb"></div>'));
 }
 /* ---------- novo trabalho feito no local (formulário único) ---------- */
 let twLines = [], twFotos = [];
@@ -3922,7 +3954,7 @@ function agNaoGuardar(id){
   closeSheet(); toast("Passou para " + fmtDate(dia) + ".");
 }
 
-Object.assign(window, { rqVoltar, openLotacao, guardarLotacao, mrSemana, openMinhaReq, printMinhaReq, openRequisicao, entregarRequisicao, printRequisicao, rqMudar, rqSemana, rqSet, cdmPor, agTec, agSugerir, agLimpar, agSemana, agSel, agPor, agCelula, agTirar, agDrop, agNaoAbrir, agNaoGuardar, condoSync, condoAbrir, avalAbrir, pedirOrc, setOrc, orcAprovar, orcRecusarAbrir, orcRecusar, fhModo, fhTog, fhDia, fhApagarSel, ftProcurar, jtAbrir, fecharTratada, openFecharTratadas, ftDesenhar, ftUma, ftTodas, ftFechar, markNotifsRead, batchUma, batchGrupo, batchTodas, go, tarefaRapida, setFolhaVer, printSemana, printPeriodo, fecharFolha, abrirFolha, openHora, hTot, guardarHora, apagarHora, openFolha, printFolha, openDeclaracao, printDeclaracao, setFolhaHoras, fhMover, mpkAbrir, mpkLista, mpkEscolher, geoInfo, geoAqui, guardarAqui, detetarPredio, mudarLocalMeteo, procLocalMeteo, escolherLocalMeteo, usarLocalizacaoMeteo, togAlmoco, mudarForn, procCondoF, sugMat, verPredio, openResumos, svcTab, setSoRegMat, poeServico, cdmVoltar, naoTerminado, setFalta, horaDia, limparHoras, tirarDia, maisDia, twDiasMud, onTempo, ajudaNotificacoes, origemEntrega, verAcessos, abrirAcessos, escolherCondo, setOculto, openDesativar, desativarPassar, setZonaResp, passarZona, atribuirPorZona, armMat, togMat, onGrpSel, mudarGrupo, empresaTexto, empresaGuardar, empresaLogo, openEntrega, apagarEntrega, confirmarApagarEntrega, guiaPronta, render, renderListOnly, openSheet, closeSheet, armDelete, filterCondoSel, onCondoChange,
+Object.assign(window, { openContagem, ctTog, ctSet, printContagem, rqVoltar, openLotacao, guardarLotacao, mrSemana, openMinhaReq, printMinhaReq, openRequisicao, entregarRequisicao, printRequisicao, rqMudar, rqSemana, rqSet, cdmPor, agTec, agSugerir, agLimpar, agSemana, agSel, agPor, agCelula, agTirar, agDrop, agNaoAbrir, agNaoGuardar, condoSync, condoAbrir, avalAbrir, pedirOrc, setOrc, orcAprovar, orcRecusarAbrir, orcRecusar, fhModo, fhTog, fhDia, fhApagarSel, ftProcurar, jtAbrir, fecharTratada, openFecharTratadas, ftDesenhar, ftUma, ftTodas, ftFechar, markNotifsRead, batchUma, batchGrupo, batchTodas, go, tarefaRapida, setFolhaVer, printSemana, printPeriodo, fecharFolha, abrirFolha, openHora, hTot, guardarHora, apagarHora, openFolha, printFolha, openDeclaracao, printDeclaracao, setFolhaHoras, fhMover, mpkAbrir, mpkLista, mpkEscolher, geoInfo, geoAqui, guardarAqui, detetarPredio, mudarLocalMeteo, procLocalMeteo, escolherLocalMeteo, usarLocalizacaoMeteo, togAlmoco, mudarForn, procCondoF, sugMat, verPredio, openResumos, svcTab, setSoRegMat, poeServico, cdmVoltar, naoTerminado, setFalta, horaDia, limparHoras, tirarDia, maisDia, twDiasMud, onTempo, ajudaNotificacoes, origemEntrega, verAcessos, abrirAcessos, escolherCondo, setOculto, openDesativar, desativarPassar, setZonaResp, passarZona, atribuirPorZona, armMat, togMat, onGrpSel, mudarGrupo, empresaTexto, empresaGuardar, empresaLogo, openEntrega, apagarEntrega, confirmarApagarEntrega, guiaPronta, render, renderListOnly, openSheet, closeSheet, armDelete, filterCondoSel, onCondoChange,
   doLogin, logout, enablePush, openPerfil, savePerfil, changePw, newUser, createUser, openPessoa, savePessoa, resetPw, setAtivo, copyText,
   exportJSON, exportCSV, openNotifs, editCondo, saveCondo, delCondo, openCondo, editEquip, saveEquip, delEquip, openEquip,
   editPlan, savePlan, openPlan, genFromPlan, editOt, saveOt, assignOt, setEstado, toggleCk, addPart, rmPart, onNotes, onTempo,
