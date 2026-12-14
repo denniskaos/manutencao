@@ -830,6 +830,7 @@ function viewOrdens(){
   const list = otsSorted().filter(otOrig === "entr" ? () => true : f).filter(tf).filter(fo).filter(o => !condoF || condoOf(o) === condoF).filter(o => !q || hit([numOt(o), o.numero, o.titulo, cName(condoOf(o)), whereTxt(o), o.solicitante, o.descricao, o.notas, IS_ADMIN ? nm(o.tecnico) : ""].join(" "), q));
   const chips = [["ativas","Pendentes"],["aberta","Abertas"],["curso","Em curso"],["orcamento","Aguardam orçamento"],["concluida","Concluídas"],["todas","Todas"]];
   const any = myOts().length;
+  if(IS_ADMIN && ME === DANIEL_ID) return viewOrdensNovo({ f, tf, fo, base, nTrab, nEntrB, nEntr, list, chips, any });
   return `<h2>${IS_ADMIN?"Ordens de trabalho":"As minhas ordens"} <span style="display:flex;gap:6px">${IS_ADMIN?'<button class="btn sm" onclick="openSaidaDireta()"><i class=ico-box></i>Entrega de material</button>':""}${IS_ADMIN?'<button class="btn sm" onclick="openFecharTratadas()"><i class=ico-check></i>Fechar já tratadas</button><button class="btn sm" onclick="openPendPrint()"><i class=ico-print></i>Por fechar</button><button class="btn sm" onclick="openBatchPrint()"><i class=ico-print></i>Imprimir semana</button>':""}<button class="btn pri sm" onclick="${IS_ADMIN ? "editOt()" : "openTrabalho()"}">+ ${IS_ADMIN?"Nova":"Novo trabalho"}</button></span></h2>
   ${IS_ADMIN ? `<div class="seg" style="margin-bottom:10px">${[["","Tudo", base.length],["ocorr","<i class=ico-clip></i>Ocorrências", base.length - nTrab - nEntrB],["trab","<i class=ico-wrench></i>Trabalhos dos técnicos", nTrab],["entr","<i class=ico-box></i>Entregas", nEntr]].map(([k, l, n]) => `<button class="${otOrig===k?"on":""}" onclick="otOrig='${k}';listMax=50;render()">${l} <span class="mono" style="opacity:.7">${n}</span></button>`).join("")}</div>` : ""}
   ${otOrig === "entr" ? "" : `<div class="chips">${chips.map(([k,l])=>`<button class="chip ${otFilter===k?"on":""}" onclick="otFilter='${k}';render()">${l}</button>`).join("")}</div>`}
@@ -838,6 +839,29 @@ function viewOrdens(){
   <div class="${IS_ADMIN && techF && techF !== "-" && otOrig !== "entr" && list.length ? "" : IS_ADMIN ? "pgrp plain" : "list"}" id="lst">${list.length ? (IS_ADMIN && techF && techF !== "-" && otOrig !== "entr" ? porTipoAdm(list) : IS_ADMIN ? `<div class="plist">${list.slice(0, listMax).map(o => otRow(o, !!condoF)).join("")}</div>${list.length > listMax ? `<div class="actions" style="justify-content:center;margin:8px 0"><button class="btn" onclick="listMax+=100;renderListOnly()">Mostrar mais (${list.length - listMax} restantes)</button></div>` : ""}` : list.map(o=>otItem(o, !!condoF)).join("")) : emptyBox(any?"Nenhuma ordem corresponde ao filtro.":(IS_ADMIN?"Ainda não há ordens de trabalho.":"Ainda não tem ordens atribuídas."))}</div>`;
 }
 
+// Ordens em versão compacta (botões com contagens + tabela) — por agora só para o Daniel
+const FEST = {ativas:o=>ativa(o), aberta:o=>o.estado==="aberta", curso:o=>o.estado==="curso", orcamento:o=>o.estado==="orcamento", concluida:o=>o.estado==="concluida", todas:()=>true};
+function viewOrdensNovo(c){
+  const t = today(); const cf = o => !condoF || condoOf(o) === condoF;
+  const tipoTiles = [["","Tudo", c.base.length],["ocorr","Ocorrências", c.base.length - c.nTrab - c.nEntrB],["trab","Trabalhos téc.", c.nTrab],["entr","Entregas", c.nEntr]];
+  const estTiles = c.chips.map(([k, l]) => { const os = otsSorted().filter(FEST[k]).filter(c.tf).filter(c.fo).filter(cf); const atr = k === "ativas" ? os.filter(o => o.data && o.data < t).length : 0; return [k, l === "Aguardam orçamento" ? "Orçamento" : l, os.length, atr]; });
+  const tile = (on, click, l, n, extra) => `<button class="mvb tile ${on ? "on" : ""}" onclick="${click}"><span><b>${l}</b><small>${n}${extra || ""}</small></span></button>`;
+  const semTec = !!(techF && techF !== "-");
+  return `<div class="pnov ordn"><h2>Ordens de trabalho <span style="display:flex;gap:6px;flex-wrap:wrap"><button class="btn sm" onclick="openSaidaDireta()"><i class=ico-box></i>Entrega de material</button><button class="btn sm" onclick="openFecharTratadas()"><i class=ico-check></i>Fechar já tratadas</button><button class="btn sm" onclick="openPendPrint()"><i class=ico-print></i>Por fechar</button><button class="btn sm" onclick="openBatchPrint()"><i class=ico-print></i>Imprimir semana</button><button class="btn pri sm" onclick="editOt()">+ Nova</button></span></h2>
+  <div class="pgrid"><section class="psec"><h3>Tipo</h3><div class="mvg">${tipoTiles.map(([k, l, n]) => tile(otOrig === k, `otOrig='${k}';listMax=50;render()`, l, n)).join("")}</div></section>
+  ${otOrig === "entr" ? "" : `<section class="psec"><h3>Estado</h3><div class="mvg">${estTiles.map(([k, l, n, atr]) => tile(otFilter === k, `otFilter='${k}';listMax=50;render()`, l, n, atr ? ` · <span style="color:#b42318">${atr} em atraso</span>` : "")).join("")}</div></section>`}</div>
+  <div class="frow" style="margin-top:8px">${techFilterSel()}${condoFilterSel()}</div>
+  <input class="search" placeholder="Procurar por nº, título, condomínio, zona…" value="${esc(q)}" oninput="q=this.value;renderListOnly()">
+  <div id="lst">${c.list.length ? `<div class="panel" style="padding:0;overflow-x:auto"><table class="otab"><thead><tr><th>Nº</th><th>Ocorrência</th>${condoF ? "" : "<th>Prédio</th>"}${semTec ? "" : "<th>Técnico</th>"}<th>Estado</th><th>Data</th></tr></thead><tbody>${c.list.slice(0, listMax).map(o => otLinha(o, !!condoF, semTec)).join("")}</tbody></table></div>${c.list.length > listMax ? `<div class="actions" style="justify-content:center;margin:8px 0"><button class="btn" onclick="listMax+=100;renderListOnly()">Mostrar mais (${c.list.length - listMax} restantes)</button></div>` : ""}` : emptyBox(c.any ? "Nenhuma ordem corresponde ao filtro." : "Ainda não há ordens de trabalho.")}</div></div>`;
+}
+function otLinha(o, semCondo, semTec){
+  const late = ativa(o) && o.data && o.data < today();
+  const est = o.estado === "concluida" ? '<span class="badge b-green">Concluída</span>' : o.estado === "curso" ? '<span class="badge b-blue">Em curso</span>' : o.estado === "orcamento" ? '<span class="badge b-amber">Orçamento</span>' : '<span class="otab-ab">Aberta</span>';
+  const cd = S.condos[condoOf(o)] || {}; const pred = [cd.codigo, (cd.nome || "").replace(/^(Edif[ií]cio|Ed\.|Condom[ií]nio)\s+/i, "")].filter(Boolean).join(" ");
+  const tec = o.tecnico ? nm(o.tecnico) : (gecResp(o) ? "Gecond: " + gecResp(o) : "Por atribuir");
+  const pr = isUrg(o) ? `<b style="color:var(--${o.prioridade === "muito" ? "red" : "amber"})"><i class=ico-alert></i></b> ` : "";
+  return `<tr onclick="openOt('${o.id}')"><td class="mono n">${esc(numOt(o) || "")}</td><td class="tt" title="${esc(o.titulo)}">${pr}${isTrab(o) ? "<i class=ico-wrench></i> " : ""}${esc(o.titulo)}${isExt(o) ? " <i class=ico-lift></i>" : ""}</td>${semCondo ? "" : `<td class="pr" title="${esc(cName(condoOf(o)))}">${esc(pred)}</td>`}${semTec ? "" : `<td class="${o.tecnico ? "mu" : "warnTxt"}">${esc(tec)}</td>`}<td>${est}</td><td class="mono ${late ? "lt" : "mu"}">${o.estado==="concluida" ? fmtDate(o.concluida) : fmtDate(o.data)}</td></tr>`;
+}
 let prevF = "", prevTec = "", prevQ = "", prevOpen = null;
 const semanaDe = d => { const x = new Date(d + "T12:00:00"); const dow = (x.getDay() + 6) % 7; x.setDate(x.getDate() - dow); return iso(x); };
 function viewPrev(){
