@@ -734,7 +734,10 @@ function viewInicio(){
     // Resumos e Entrega de material passam para a fila de ações
     h = h.replace(/<button class="btn sm" onclick="openResumos\(\)">[\s\S]*?<\/button><button class="btn sm" onclick="openSaidaDireta\(\)">[\s\S]*?<\/button>/, "")
          .replace('<button class="btn" onclick="openBatchPrint()">', '<button class="btn" onclick="openResumos()"><i class=ico-clip></i>Resumos</button><button class="btn" onclick="openSaidaDireta()"><i class=ico-box></i>Entrega de material</button><button class="btn" onclick="openBatchPrint()">');
-    return h;
+    // secções lado a lado, para caber tudo num ecrã
+    const i = h.indexOf("<h3");
+    if(i >= 0){ const partes = h.slice(i).split(/(?=<h3)/); h = h.slice(0, i) + `<div class="pgrid">${partes.map(x => `<section class="psec">${x}</section>`).join("")}</div>`; }
+    return `<div class="pnov">${h}</div>`;
   }
   const t = today();
   if(!IS_ADMIN){
