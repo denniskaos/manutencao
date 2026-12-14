@@ -3146,7 +3146,28 @@ function xlsxBlob(sheets){
   ];
   return zipStore(files);
 }
-const descServico = t => { let d = String(t || "").replace(/\b(com\s+)?desloca[çc](ão|ões|ao|oes)\b/ig, " ").replace(/\s+/g, " ").trim().replace(/^(e\s+|[,\-—+]\s*)/i, "").replace(/(\s+e|\s*[,\-—+])$/i, "").trim(); if(!d) d = "Serviço de manutenção"; return d.charAt(0).toUpperCase() + d.slice(1); };
+const descServico = t => { let d = String(t || "").replace(/\*[^*]*\*/g, " ").replace(/([!?.])\1+/g, "$1").replace(/([^.!?;:\s])\s*\n+\s*/g, "$1. ").replace(/\b(com\s+)?desloca[çc](ão|ões|ao|oes)\b/ig, " ").replace(/\s+/g, " ").trim().replace(/^(e\s+|[,\-—+]\s*)/i, "").replace(/(\s+e|\s*[,\-—+])$/i, "").trim(); if(!d) d = "Serviço de manutenção"; return abreviarDesc(d.charAt(0).toUpperCase() + d.slice(1)); };
+/* Descrições muito grandes: limpa e abrevia para caber numa linha do Gecond */
+const DESC_MAX = 100;
+const ABREV = [[/\bcaixas? de escadas?\b/gi, "cx. escadas"], [/\bsubstitui[çc][ãa]o\b/gi, "subst."], [/\brepara[çc][ãa]o\b/gi, "rep."], [/\bverifica[çc][ãa]o\b/gi, "verif."],
+  [/\bmanuten[çc][ãa]o\b/gi, "manut."], [/\binstala[çc][ãa]o\b/gi, "instal."], [/\bilumina[çc][ãa]o\b/gi, "ilum."], [/\bentrada\b/gi, "ent."], [/\bdireito\b/gi, "dto."],
+  [/\besquerdo\b/gi, "esq."], [/\bfrente\b/gi, "frt."], [/\bapartamento\b/gi, "apt."], [/\bcondómin[oa]s?\b/gi, "cond."], [/\bfornecimento\b/gi, "forn."],
+  [/\bcomunica[çc][ãa]o\b/gi, "comunic."], [/\binfiltra[çc][ãa]o\b/gi, "infiltr."], [/\bel[eé]tric[oa]\b/gi, "elét."], [/\bautom[aá]tico\b/gi, "autom."], [/\bvideo ?porteiro\b/gi, "videoporteiro"]];
+function abreviarDesc(d){
+  d = String(d || "").replace(/\*[^*]*\*/g, " ")                 // notas internas entre asteriscos
+    .replace(/\b(?:\+?351\s*)?9\d(?:\s?\d){7}\b/g, " ")           // telefones
+    .replace(/([!?.])\1+/g, "$1").replace(/\s*\n+\s*/g, ". ").replace(/\s+/g, " ").replace(/\s+([,.;!?])/g, "$1").replace(/[.,;\s]+$/, "").trim();
+  if(d.length <= DESC_MAX) return d;
+  d = d.replace(/[.,;]?\s*\b(ficou tudo resolvido|ficou resolvido|ficou a funcionar)\b[.!]?/gi, "").replace(/\b(aparentemente|provavelmente)\s+/gi, "");
+  for(const [re, r] of ABREV){ if(d.length <= DESC_MAX) break; d = d.replace(re, r); }
+  d = d.replace(/\s+/g, " ").trim(); d = d.charAt(0).toUpperCase() + d.slice(1);
+  if(d.length <= DESC_MAX) return d;
+  const frases = d.split(/(?<=[!?;]|\.(?=\s+[A-ZÁÉÍÓÚ]))\s+/); let out = "";
+  for(const f of frases){ if((out + " " + f).trim().length > DESC_MAX) break; out = (out + " " + f).trim(); }
+  if(out.length >= 30) return out.replace(/[.,;\s]+$/, "");
+  const corte = d.slice(0, DESC_MAX - 1); const v = corte.lastIndexOf(","); 
+  return (v >= 40 ? corte.slice(0, v) : corte.slice(0, Math.max(corte.lastIndexOf(" "), 40))).replace(/\s+(e|de|do|da|dos|das|no|na|com|para|a|o)$/i, "").replace(/[.,;\s]+$/, "") + "…";
+}
 const MESES_PT = ["Janeiro","Fevereiro","Março","Abril","Maio","Junho","Julho","Agosto","Setembro","Outubro","Novembro","Dezembro"];
 const RUB_MANUT = "Manutenção Geral;Manutenção;Manutenção Habitacional;Manutenção Interior";
 const fornServico = tec => { const n = nm(tec) || ""; return /duarte/i.test(n) ? "Acolhedor & Pratico (Vídeos-porteiros)" : /meireles/i.test(n) ? "Jorge Meireles" : "Acolhedor & Pratico - Unipessoal Lda"; };
