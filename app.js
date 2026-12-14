@@ -840,6 +840,7 @@ function viewOrdens(){
 }
 
 // Ordens em versão compacta (botões com contagens + tabela) — por agora só para o Daniel
+let otGrp = "";
 const FEST = {ativas:o=>ativa(o), aberta:o=>o.estado==="aberta", curso:o=>o.estado==="curso", orcamento:o=>o.estado==="orcamento", concluida:o=>o.estado==="concluida", todas:()=>true};
 function viewOrdensNovo(c){
   const t = today(); const cf = o => !condoF || condoOf(o) === condoF;
@@ -852,7 +853,16 @@ function viewOrdensNovo(c){
   ${otOrig === "entr" ? "" : `<section class="psec"><h3>Estado</h3><div class="mvg">${estTiles.map(([k, l, n, atr]) => tile(otFilter === k, `otFilter='${k}';listMax=50;render()`, l, n, atr ? ` · <span style="color:#b42318">${atr} em atraso</span>` : "")).join("")}</div></section>`}</div>
   <div class="frow" style="margin-top:8px">${techFilterSel()}${condoFilterSel()}</div>
   <input class="search" placeholder="Procurar por nº, título, condomínio, zona…" value="${esc(q)}" oninput="q=this.value;renderListOnly()">
-  <div id="lst">${c.list.length ? `<div class="panel" style="padding:0;overflow-x:auto"><table class="otab"><thead><tr><th>Nº</th><th>Ocorrência</th>${condoF ? "" : "<th>Prédio</th>"}${semTec ? "" : "<th>Técnico</th>"}<th>Estado</th><th>Data</th></tr></thead><tbody>${c.list.slice(0, listMax).map(o => otLinha(o, !!condoF, semTec)).join("")}</tbody></table></div>${c.list.length > listMax ? `<div class="actions" style="justify-content:center;margin:8px 0"><button class="btn" onclick="listMax+=100;renderListOnly()">Mostrar mais (${c.list.length - listMax} restantes)</button></div>` : ""}` : emptyBox(c.any ? "Nenhuma ordem corresponde ao filtro." : "Ainda não há ordens de trabalho.")}</div></div>`;
+  <div id="lst">${(() => {
+    const gs = {}; for(const o of c.list){ const k = grupoOc(o); (gs[k] ||= []).push(o); }
+    const ks = Object.keys(gs).sort((a, b) => (a === "Outros") - (b === "Outros") || gs[b].length - gs[a].length);
+    if(otGrp && !gs[otGrp]) otGrp = "";
+    const lista = otGrp ? gs[otGrp] : ks.flatMap(k => gs[k]);
+    const vis = lista.slice(0, listMax); const cols = 4 + (condoF ? 0 : 1) + (semTec ? 0 : 1);
+    const tiles = ks.length > 1 ? `<div class="mvg gtip">${[["", "Todos os tipos", c.list.length, "clip"], ...ks.map(k => [k, k, gs[k].length, ICO_TIPO[k] || "wrench"])].map(([k, l, n, ic]) => `<button class="mvb tile ${otGrp === k ? "on" : ""}" onclick="otGrp='${esc(k).replace(/'/g, "\\'")}';listMax=50;renderListOnly()"><i class="ico-${ic}"></i><span><b>${esc(l)}</b><small>${n}</small></span></button>`).join("")}</div>` : "";
+    let ult = null; const linhas = vis.map(o => { const k = grupoOc(o); const cab = !otGrp && ks.length > 1 && k !== ult ? `<tr class="gcab"><td colspan="${cols}"><i class="ico-${ICO_TIPO[k] || "wrench"}"></i>${esc(k)} <span>${gs[k].length}</span></td></tr>` : ""; ult = k; return cab + otLinha(o, !!condoF, semTec); }).join("");
+    return c.list.length ? `${tiles}<div class="panel" style="padding:0;overflow-x:auto"><table class="otab"><thead><tr><th>Nº</th><th>Ocorrência</th>${condoF ? "" : "<th>Prédio</th>"}${semTec ? "" : "<th>Técnico</th>"}<th>Estado</th><th>Data</th></tr></thead><tbody>${linhas}</tbody></table></div>${lista.length > listMax ? `<div class="actions" style="justify-content:center;margin:8px 0"><button class="btn" onclick="listMax+=100;renderListOnly()">Mostrar mais (${lista.length - listMax} restantes)</button></div>` : ""}` : emptyBox(c.any ? "Nenhuma ordem corresponde ao filtro." : "Ainda não há ordens de trabalho.");
+  })()}</div></div>`;
 }
 function otLinha(o, semCondo, semTec){
   const late = ativa(o) && o.data && o.data < today();
@@ -3956,7 +3966,7 @@ function stockExport(){
 
 /* ---------- expor funções usadas no HTML ---------- */
 Object.defineProperty(window, 'stkLoc', { get: () => stkLoc, set: v => { stkLoc = v; } }); for(const [k, g, st] of [['matQ', () => matQ, v => { matQ = v; }], ['matSel', () => matSel, v => { matSel = v; }], ['otOrig', () => otOrig, v => { otOrig = v; }], ['condoPend', () => condoPend, v => { condoPend = v; }], ['listMax', () => listMax, v => { listMax = v; }], ['prevF', () => prevF, v => { prevF = v; }], ['prevTec', () => prevTec, v => { prevTec = v; }], ['prevQ', () => prevQ, v => { prevQ = v; }], ['prevOpen', () => prevOpen, v => { prevOpen = v; }]]) Object.defineProperty(window, k, { get: g, set: st });
-Object.defineProperty(window, 'rcData', { get: () => rcData, set: v => { rcData = v; } }); Object.defineProperty(window, 'stkMovN', { get: () => stkMovN, set: v => { stkMovN = v; } }); Object.defineProperty(window, 'stkTipo', { get: () => stkTipo, set: v => { stkTipo = v; } }); Object.defineProperty(window, 'stkPer', { get: () => stkPer, set: v => { stkPer = v; } }); Object.defineProperty(window, 'stkMovF', { get: () => stkMovF, set: v => { stkMovF = v; } }); Object.defineProperty(window, 'movLines', { get: () => movLines }); Object.defineProperty(window, 'twLines', { get: () => twLines }); Object.defineProperty(window, 'twFotos', { get: () => twFotos });
+Object.defineProperty(window, 'otGrp', { get: () => otGrp, set: v => { otGrp = v; } }); Object.defineProperty(window, 'rcData', { get: () => rcData, set: v => { rcData = v; } }); Object.defineProperty(window, 'stkMovN', { get: () => stkMovN, set: v => { stkMovN = v; } }); Object.defineProperty(window, 'stkTipo', { get: () => stkTipo, set: v => { stkTipo = v; } }); Object.defineProperty(window, 'stkPer', { get: () => stkPer, set: v => { stkPer = v; } }); Object.defineProperty(window, 'stkMovF', { get: () => stkMovF, set: v => { stkMovF = v; } }); Object.defineProperty(window, 'movLines', { get: () => movLines }); Object.defineProperty(window, 'twLines', { get: () => twLines }); Object.defineProperty(window, 'twFotos', { get: () => twFotos });
 /* ---------- planeamento semanal (agenda) — em teste: só contas com "ve_plano" ---------- */
 const VE_PLANO = () => !!(S.equipa[ME] || {}).vePlano;
 const AG_MAX = 3, AG_CAP = 360, AG_MIN = 60, AG_MESMO = 30;
