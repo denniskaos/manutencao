@@ -1003,6 +1003,7 @@ function atribuirPorZona(){
   render(); toast(ots.length === 1 ? "1 ordem atribuída ao responsável da zona." : ots.length + " ordens atribuídas ao responsável da zona.");
 }
 function viewCondos(){
+  if(IS_ADMIN && ME === DANIEL_ID) return viewCondosNovo();
   const mine = myOts();
   const pendOf = {}; for(const o of mine) if(ativa(o)){ const c = condoOf(o); pendOf[c] = (pendOf[c] || 0) + 1; }
   const lateOf = {}; if(IS_ADMIN) for(const p of Object.values(S.plans)) if(planStatus(p)[3] < 0){ const c = condoOf(p); lateOf[c] = (lateOf[c] || 0) + 1; }
@@ -1030,6 +1031,41 @@ function viewCondos(){
   <div id="lst" class="${!q && list.length > 15 ? "czgrid" : ""}">${body}</div>`;
 }
 
+// Condomínios em versão compacta (botões + tabela) — por agora só para o Daniel
+let czSel = "";
+function openPainelCondo(k){
+  if(k === "zr") grpOpen.add("zr");
+  const titulo = { cdm: "Listas de condóminos", loc: "Localização dos prédios", zr: "Responsáveis por zona" }[k];
+  openSheet(titulo, k === "cdm" ? cdmPanel() : k === "loc" ? locPanel() : zonasPanel(), () => openPainelCondo(k));
+}
+function viewCondosNovo(){
+  const pendOf = {}; for(const o of myOts()) if(ativa(o)){ const c = condoOf(o); pendOf[c] = (pendOf[c] || 0) + 1; }
+  const cdmN = {}; for(const k of Object.values(S.cdm)) cdmN[k.condoId] = (cdmN[k.condoId] || 0) + 1;
+  const imp = new Set(Object.values(S.cdm).filter(k => /^(Propriet|Inquilin|Usufrut|Comproprie)/i.test(k.notas || "")).map(k => k.condoId));
+  const todos = condosSorted(); const tot = todos.length;
+  const nPend = todos.filter(c => pendOf[c.id]).length;
+  const nLis = todos.filter(c => imp.has(c.id)).length, nLoc = todos.filter(c => temGeo(c)).length;
+  const zs = zonasLista(); const nZr = zs.filter(([z]) => respZona(Object.values(S.condos).find(c => localidade(c) === z)?.id)).length;
+  const porZona = {}; for(const c of todos) (porZona[localidade(c)] ||= []).push(c);
+  const zonas = Object.entries(porZona).sort((a, b) => a[0] === "Outras" ? 1 : b[0] === "Outras" ? -1 : b[1].length - a[1].length);
+  if(czSel && !porZona[czSel]) czSel = "";
+  const list = procCondos(q, c => [c.admin]).filter(c => !condoPend || pendOf[c.id]).filter(c => !czSel || localidade(c) === czSel);
+  const tile = (on, click, l, sub, extra) => `<button class="mvb tile ${on ? "on" : ""}" onclick="${click}"><span style="width:100%"><b>${l}</b><small>${sub}</small>${extra || ""}</span></button>`;
+  const barra = n => `<div class="czbar"><i style="width:${tot ? Math.round(n * 100 / tot) : 0}%"></i></div>`;
+  const nomeOrd = c => semAcento(c.nome).replace(/^(condominio\s+)?(edificio|edficio|edíficio|ed\.|urb\.?|urbanizacao)\s*/i, "").replace(/^[\s\-–—.]+/, "");
+  const g = {}; for(const c of list) (g[localidade(c)] ||= []).push(c);
+  for(const k in g) g[k].sort((a, b) => nomeOrd(a).localeCompare(nomeOrd(b), "pt", { numeric: true }));
+  const grupos = Object.entries(g).sort((a, b) => a[0] === "Outras" ? 1 : b[0] === "Outras" ? -1 : b[1].length - a[1].length);
+  const linha = c => `<tr onclick="openCondo('${c.id}')"><td class="mono n" style="color:var(--accent);font-weight:600">${esc(c.codigo || "")}</td><td class="tt" title="${esc(c.nome)}">${esc(c.nome.replace(/^(Edif[ií]cio|Ed\.|Condom[ií]nio)\s+/i, ""))}</td><td class="pr" title="${esc(c.morada || "")}">${esc(c.morada || "")}</td><td class="mono" style="${pendOf[c.id] ? "color:#b45309;font-weight:700" : "color:#bbb"}">${pendOf[c.id] || "—"}</td><td class="mono" style="${imp.has(c.id) ? "color:#2e7d32" : "color:var(--muted)"}">${imp.has(c.id) ? cdmN[c.id] : "falta"}</td>${temGeo(c) ? "<td style='color:#2e7d32'>✓</td>" : "<td style='color:#bbb'>—</td>"}</tr>`;
+  return `<div class="pnov ordn"><h2>Condomínios <span class="mono" style="font-size:14px;color:var(--muted);margin-right:auto;margin-left:8px">${tot}</span><button class="btn pri sm" onclick="editCondo()">+ Novo</button></h2>
+  <div class="pgrid">
+    <section class="psec"><h3>Mostrar</h3><div class="mvg">${tile(!condoPend, "condoPend=false;render()", "Todos", tot)}${tile(condoPend, "condoPend=true;render()", "Com pendentes", `<span style="color:#b45309">${nPend}</span>`)}</div></section>
+    <section class="psec"><h3><i class=ico-lock></i> Por completar (só eu vejo)</h3><div class="mvg">${tile(false, "openPainelCondo('cdm')", "Listas de condóminos", `${nLis} de ${tot} · ${tot ? Math.round(nLis * 100 / tot) : 0}%`, barra(nLis))}${tile(false, "openPainelCondo('loc')", "Localização", `${nLoc} de ${tot} · ${tot ? Math.round(nLoc * 100 / tot) : 0}%`, barra(nLoc))}${tile(false, "openPainelCondo('zr')", "Responsáveis por zona", nZr ? `${nZr} de ${zs.length}` : `<span style="color:#b45309">${nZr} de ${zs.length}</span>`)}</div></section>
+  </div>
+  <section class="psec" style="margin-top:4px"><h3>Zona</h3><div class="mvg gtip">${[["", "Todas", tot, 0], ...zonas.map(([z, cs]) => [z, z, cs.length, cs.filter(c => pendOf[c.id]).length])].map(([z, l, n, p]) => `<button class="mvb tile ${czSel === z ? "on" : ""}" onclick="czSel='${esc(z).replace(/'/g, "\\'")}';render()"><span><b>${esc(l)}</b><small>${n}${p ? ` · <span style="color:#b45309">${p}</span>` : ""}</small></span></button>`).join("")}</div></section>
+  <input class="search" placeholder="Procurar por código, nome, morada ou NIF…" value="${esc(q)}" oninput="q=this.value;renderListOnly()">
+  <div id="lst">${list.length ? `<div class="panel" style="padding:0;overflow-x:auto"><table class="otab"><thead><tr><th>Código</th><th>Prédio</th><th>Morada</th><th>Pendentes</th><th>Condóminos</th><th>Local.</th></tr></thead><tbody>${grupos.map(([z, cs]) => (grupos.length > 1 ? `<tr class="gcab"><td colspan="6">${esc(z)} <span>${cs.length}</span>${(S.zonas || {})[z] ? ` <span style="color:var(--blue)"><i class=ico-worker></i>${esc(nm(S.zonas[z]))}</span>` : ""}</td></tr>` : "") + cs.map(linha).join("")).join("")}</tbody></table></div>` : emptyBox("Nenhum condomínio encontrado.")}</div></div>`;
+}
 function viewEquipa(){
   const all = pessoas(); const ots = Object.values(S.ots); const t = today();
   return `<h2>Equipa <button class="btn pri sm" onclick="newUser()">+ Novo utilizador</button></h2>
@@ -3966,7 +4002,7 @@ function stockExport(){
 
 /* ---------- expor funções usadas no HTML ---------- */
 Object.defineProperty(window, 'stkLoc', { get: () => stkLoc, set: v => { stkLoc = v; } }); for(const [k, g, st] of [['matQ', () => matQ, v => { matQ = v; }], ['matSel', () => matSel, v => { matSel = v; }], ['otOrig', () => otOrig, v => { otOrig = v; }], ['condoPend', () => condoPend, v => { condoPend = v; }], ['listMax', () => listMax, v => { listMax = v; }], ['prevF', () => prevF, v => { prevF = v; }], ['prevTec', () => prevTec, v => { prevTec = v; }], ['prevQ', () => prevQ, v => { prevQ = v; }], ['prevOpen', () => prevOpen, v => { prevOpen = v; }]]) Object.defineProperty(window, k, { get: g, set: st });
-Object.defineProperty(window, 'otGrp', { get: () => otGrp, set: v => { otGrp = v; } }); Object.defineProperty(window, 'rcData', { get: () => rcData, set: v => { rcData = v; } }); Object.defineProperty(window, 'stkMovN', { get: () => stkMovN, set: v => { stkMovN = v; } }); Object.defineProperty(window, 'stkTipo', { get: () => stkTipo, set: v => { stkTipo = v; } }); Object.defineProperty(window, 'stkPer', { get: () => stkPer, set: v => { stkPer = v; } }); Object.defineProperty(window, 'stkMovF', { get: () => stkMovF, set: v => { stkMovF = v; } }); Object.defineProperty(window, 'movLines', { get: () => movLines }); Object.defineProperty(window, 'twLines', { get: () => twLines }); Object.defineProperty(window, 'twFotos', { get: () => twFotos });
+Object.defineProperty(window, 'czSel', { get: () => czSel, set: v => { czSel = v; } }); Object.defineProperty(window, 'otGrp', { get: () => otGrp, set: v => { otGrp = v; } }); Object.defineProperty(window, 'rcData', { get: () => rcData, set: v => { rcData = v; } }); Object.defineProperty(window, 'stkMovN', { get: () => stkMovN, set: v => { stkMovN = v; } }); Object.defineProperty(window, 'stkTipo', { get: () => stkTipo, set: v => { stkTipo = v; } }); Object.defineProperty(window, 'stkPer', { get: () => stkPer, set: v => { stkPer = v; } }); Object.defineProperty(window, 'stkMovF', { get: () => stkMovF, set: v => { stkMovF = v; } }); Object.defineProperty(window, 'movLines', { get: () => movLines }); Object.defineProperty(window, 'twLines', { get: () => twLines }); Object.defineProperty(window, 'twFotos', { get: () => twFotos });
 /* ---------- planeamento semanal (agenda) — em teste: só contas com "ve_plano" ---------- */
 const VE_PLANO = () => !!(S.equipa[ME] || {}).vePlano;
 const AG_MAX = 3, AG_CAP = 360, AG_MIN = 60, AG_MESMO = 30;
@@ -4136,7 +4172,7 @@ function agNaoGuardar(id){
   closeSheet(); toast("Passou para " + fmtDate(dia) + ".");
 }
 
-Object.assign(window, { openTile, updOt, ctPrintLoc, openLocStock, openStockTudo, openMovs, mvSet, mvMais, openRegContagem, rcSet, rcRever, rcGuardar, openContagem, ctTog, ctSet, printContagem, rqVoltar, openLotacao, guardarLotacao, mrSemana, openMinhaReq, printMinhaReq, openRequisicao, entregarRequisicao, printRequisicao, rqMudar, rqSemana, rqSet, cdmPor, agTec, agSugerir, agLimpar, agSemana, agSel, agPor, agCelula, agTirar, agDrop, agNaoAbrir, agNaoGuardar, condoSync, condoAbrir, avalAbrir, pedirOrc, setOrc, orcAprovar, orcRecusarAbrir, orcRecusar, fhModo, fhTog, fhDia, fhApagarSel, ftProcurar, jtAbrir, fecharTratada, openFecharTratadas, ftDesenhar, ftUma, ftTodas, ftFechar, markNotifsRead, batchUma, batchGrupo, batchTodas, go, tarefaRapida, setFolhaVer, printSemana, printPeriodo, fecharFolha, abrirFolha, openHora, hTot, guardarHora, apagarHora, openFolha, printFolha, openDeclaracao, printDeclaracao, setFolhaHoras, fhMover, mpkAbrir, mpkLista, mpkEscolher, geoInfo, geoAqui, guardarAqui, detetarPredio, mudarLocalMeteo, procLocalMeteo, escolherLocalMeteo, usarLocalizacaoMeteo, togAlmoco, mudarForn, procCondoF, sugMat, verPredio, openResumos, svcTab, setSoRegMat, poeServico, cdmVoltar, naoTerminado, setFalta, horaDia, limparHoras, tirarDia, maisDia, twDiasMud, onTempo, ajudaNotificacoes, origemEntrega, verAcessos, abrirAcessos, escolherCondo, setOculto, openDesativar, desativarPassar, setZonaResp, passarZona, atribuirPorZona, armMat, togMat, onGrpSel, mudarGrupo, empresaTexto, empresaGuardar, empresaLogo, openEntrega, apagarEntrega, confirmarApagarEntrega, guiaPronta, render, renderListOnly, openSheet, closeSheet, armDelete, filterCondoSel, onCondoChange,
+Object.assign(window, { openPainelCondo, openTile, updOt, ctPrintLoc, openLocStock, openStockTudo, openMovs, mvSet, mvMais, openRegContagem, rcSet, rcRever, rcGuardar, openContagem, ctTog, ctSet, printContagem, rqVoltar, openLotacao, guardarLotacao, mrSemana, openMinhaReq, printMinhaReq, openRequisicao, entregarRequisicao, printRequisicao, rqMudar, rqSemana, rqSet, cdmPor, agTec, agSugerir, agLimpar, agSemana, agSel, agPor, agCelula, agTirar, agDrop, agNaoAbrir, agNaoGuardar, condoSync, condoAbrir, avalAbrir, pedirOrc, setOrc, orcAprovar, orcRecusarAbrir, orcRecusar, fhModo, fhTog, fhDia, fhApagarSel, ftProcurar, jtAbrir, fecharTratada, openFecharTratadas, ftDesenhar, ftUma, ftTodas, ftFechar, markNotifsRead, batchUma, batchGrupo, batchTodas, go, tarefaRapida, setFolhaVer, printSemana, printPeriodo, fecharFolha, abrirFolha, openHora, hTot, guardarHora, apagarHora, openFolha, printFolha, openDeclaracao, printDeclaracao, setFolhaHoras, fhMover, mpkAbrir, mpkLista, mpkEscolher, geoInfo, geoAqui, guardarAqui, detetarPredio, mudarLocalMeteo, procLocalMeteo, escolherLocalMeteo, usarLocalizacaoMeteo, togAlmoco, mudarForn, procCondoF, sugMat, verPredio, openResumos, svcTab, setSoRegMat, poeServico, cdmVoltar, naoTerminado, setFalta, horaDia, limparHoras, tirarDia, maisDia, twDiasMud, onTempo, ajudaNotificacoes, origemEntrega, verAcessos, abrirAcessos, escolherCondo, setOculto, openDesativar, desativarPassar, setZonaResp, passarZona, atribuirPorZona, armMat, togMat, onGrpSel, mudarGrupo, empresaTexto, empresaGuardar, empresaLogo, openEntrega, apagarEntrega, confirmarApagarEntrega, guiaPronta, render, renderListOnly, openSheet, closeSheet, armDelete, filterCondoSel, onCondoChange,
   doLogin, logout, enablePush, openPerfil, savePerfil, changePw, newUser, createUser, openPessoa, savePessoa, resetPw, setAtivo, copyText,
   exportJSON, exportCSV, openNotifs, editCondo, saveCondo, delCondo, openCondo, editEquip, saveEquip, delEquip, openEquip,
   editPlan, savePlan, openPlan, genFromPlan, editOt, saveOt, assignOt, setEstado, toggleCk, addPart, rmPart, onNotes, onTempo,
