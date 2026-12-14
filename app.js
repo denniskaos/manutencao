@@ -3351,11 +3351,11 @@ function viewStock(){
   </div>
   ${baixos.length ? `<div class="note" style="background:var(--red-bg,#fdecea);color:var(--red,#b42318)"><i class=ico-alert></i><b>Repor no armazém:</b> ${baixos.map(a => `${esc(a.nome)} (${numTxt((Q.principal || {})[a.codigo] || 0)} / mín. ${numTxt(Number(a.minimo)||0)})`).join(" · ")}</div>` : ""}
   ${negs.length ? `<div class="note">Stock negativo — falta registar uma carga ou corrigir com um ajuste: ${esc(negs.join(" · "))}</div>` : ""}
-  <div class="chips"><button class="chip ${!stkLoc?"on":""}" onclick="stkLoc='';render()">Todos os locais</button>${locs.map(l => `<button class="chip ${stkLoc===l.id?"on":""}" onclick="stkLoc='${l.id}';render()">${esc(locCurto(l))}</button>`).join("")}</div>
-  <div class="panel" style="padding:0;overflow-x:auto"><table class="stk"><thead><tr><th style="text-align:left">Artigo</th>${shown.map(l => `<th title="${esc(l.nome)}">${esc(locCurto(l))}</th>`).join("")}${stkLoc ? "" : "<th>Total</th>"}<th>Mín.</th></tr></thead><tbody>
-    ${arts.map(a => { const arm = (Q.principal || {})[a.codigo] || 0; const low = arm < (Number(a.minimo) || 0);
-      return `<tr onclick="openStockArt('${esc(a.codigo)}')" style="cursor:pointer"><td style="text-align:left">${esc(a.nome)}<div class="mono" style="font-size:11px;color:var(--muted)">${esc(a.codigo)}</div></td>${shown.map(l => { const v = (Q[l.id] || {})[a.codigo] || 0; return `<td class="mono" style="${v < 0 ? "color:#b42318;font-weight:700" : l.id === "principal" && low ? "color:#b42318;font-weight:700" : v ? "" : "color:#bbb"}">${numTxt(v)}</td>`; }).join("")}${stkLoc ? "" : `<td class="mono" style="font-weight:700">${numTxt(tot(a.codigo))}</td>`}<td class="mono" style="color:var(--muted)">${numTxt(Number(a.minimo) || 0)}</td></tr>`; }).join("")}
-  </tbody></table></div>
+  <h3>Stock por local</h3>
+  <div class="mvg">${locs.map(l => { const q = Q[l.id] || {}; const neg = arts.filter(a => (q[a.codigo] || 0) < 0).length; const bx = l.id === "principal" ? baixos.length : 0;
+      const lot = l.lotacao || {}; const falta = l.tipo === "carrinha" ? Object.entries(lot).filter(([c, n]) => (q[c] || 0) < Number(n)).length : 0;
+      return `<button class="mvb" onclick="openLocStock('${l.id}')"><i class="${l.tipo === "carrinha" ? "ico-van" : "ico-box"}"></i><span><b>${esc(l.tipo === "carrinha" ? locCurto(l) + " · " + (l.nome.split(/—\s*/)[1] || "") : l.nome)}</b><small>${numTxt(uni(l.id))} un.</small>${neg ? `<small class="mvneg">${neg} negativo(s)</small>` : ""}${bx ? `<small class="mvneg">${bx} abaixo do mínimo</small>` : ""}${falta ? `<small class="mvfal">${falta} abaixo da lotação</small>` : ""}</span></button>`; }).join("")}
+    <button class="mvb" onclick="openStockTudo()"><i class="ico-clip"></i><span><b>Tudo junto</b><small>tabela completa</small></span></button></div>
   <h3>Carrinhas e técnicos</h3>
   <div class="panel"><div style="font-size:13px;color:var(--muted);margin-bottom:8px">O material das ordens concluídas sai da carrinha do técnico atribuído. Técnicos sem carrinha descontam do armazém principal.</div>
     ${locs.filter(l => l.tipo === "carrinha").map(l => `<div class="part" style="gap:8px"><span class="n">${esc(l.nome)} <span class="mono" style="color:var(--muted);font-size:12px">${esc(l.matricula||"")}</span></span><select onchange="setCarTec('${l.id}', this.value)" style="max-width:48%;border:1px solid var(--line);border-radius:8px;padding:6px;background:#fff"><option value="">— Sem técnico —</option>${pessoasAgrupadas(l.tecnico)}</select></div>`).join("")}</div>
@@ -3606,6 +3606,28 @@ async function printRequisicao(){
   const linhas = rqLinhas(rqCar, rqIni).filter(x => x.pedir > 0 || x.gasto > 0 || ent[x.c]);
   await printHtml(reqDocHtml({ num: rqNum(rqIni, rqCar), ini: rqIni, estado: feito.length ? "Entregue a " + fmtDate(feito[0].data) : "Por entregar", destino: loc.nome || "", quem: loc.tecnico ? nm(loc.tecnico) : "", linhas, ent, obs: val("rq_obs") }));
 }
+function openLocStock(id){
+  const l = S.stk.locais[id]; if(!l) return;
+  const q = stockQty()[id] || {}; const lot = l.lotacao || {}; const temLot = l.tipo === "carrinha" && Object.keys(lot).length;
+  const arts = stkArtigos();
+  const linhas = arts.map(a => ({ a, v: q[a.codigo] || 0, lot: lot[a.codigo] != null ? Number(lot[a.codigo]) : null, min: id === "principal" ? Number(a.minimo) || 0 : null }));
+  openSheet(`${esc(l.nome)} <span class="mono" style="font-weight:500;color:var(--muted)">${numTxt(linhas.reduce((s, x) => s + x.v, 0))} un.</span>`, `
+    ${l.tecnico ? `<div style="font-size:13px;color:var(--muted);margin-bottom:6px">Técnico: ${esc(nm(l.tecnico))}</div>` : ""}
+    <table class="stk rc"><thead><tr><th>Material</th><th>Tem</th>${temLot ? "<th>Lotação</th><th>Falta</th>" : ""}${id === "principal" ? "<th>Mín.</th>" : ""}</tr></thead><tbody>
+    ${linhas.map(x => { const falta = x.lot != null ? Math.max(0, x.lot - x.v) : 0; const red = x.v < 0 || (x.min != null && x.v < x.min);
+      return `<tr onclick="openStockArt('${esc(x.a.codigo)}')" style="cursor:pointer"><td>${esc(x.a.nome)}</td><td class="mono" style="font-weight:700;${red ? "color:#b42318" : x.v ? "" : "color:#bbb;font-weight:400"}">${numTxt(x.v)}</td>${temLot ? `<td class="mono" style="color:var(--muted)">${x.lot != null ? numTxt(x.lot) : ""}</td><td class="mono" style="${falta ? "color:#b45309;font-weight:700" : "color:#bbb"}">${falta ? numTxt(falta) : ""}</td>` : ""}${id === "principal" ? `<td class="mono" style="color:var(--muted)">${numTxt(x.min)}</td>` : ""}</tr>`; }).join("")}
+    </tbody></table>
+    <div class="actions"><button class="btn" onclick="openRegContagem('${id}')"><i class=ico-check></i>Registar contagem</button><button class="btn" onclick="ctPrintLoc('${id}')"><i class=ico-print></i>Folha de contagem</button></div>`);
+}
+function openStockTudo(){
+  const Q = stockQty(); const locs = locaisList(); const arts = stkArtigos(); const shown = locs; const stkLoc = "";
+  const tot = c => locs.reduce((s, l) => s + ((Q[l.id] || {})[c] || 0), 0);
+  openSheet("Stock — todos os locais", `  <div style="overflow-x:auto"><table class="stk"><thead><tr><th style="text-align:left">Artigo</th>${shown.map(l => `<th title="${esc(l.nome)}">${esc(locCurto(l))}</th>`).join("")}${stkLoc ? "" : "<th>Total</th>"}<th>Mín.</th></tr></thead><tbody>
+    ${arts.map(a => { const arm = (Q.principal || {})[a.codigo] || 0; const low = arm < (Number(a.minimo) || 0);
+      return `<tr onclick="openStockArt('${esc(a.codigo)}')" style="cursor:pointer"><td style="text-align:left">${esc(a.nome)}<div class="mono" style="font-size:11px;color:var(--muted)">${esc(a.codigo)}</div></td>${shown.map(l => { const v = (Q[l.id] || {})[a.codigo] || 0; return `<td class="mono" style="${v < 0 ? "color:#b42318;font-weight:700" : l.id === "principal" && low ? "color:#b42318;font-weight:700" : v ? "" : "color:#bbb"}">${numTxt(v)}</td>`; }).join("")}${stkLoc ? "" : `<td class="mono" style="font-weight:700">${numTxt(tot(a.codigo))}</td>`}<td class="mono" style="color:var(--muted)">${numTxt(Number(a.minimo) || 0)}</td></tr>`; }).join("")}
+  </tbody></table></div>
+`);
+}
 /* ---------- Folha de contagem: imprime o stock da app de um ou mais locais, com coluna em branco para o que se contar ---------- */
 let ctLocs = ["principal", "c5arm"];
 function openContagem(){
@@ -3617,6 +3639,7 @@ function openContagem(){
     <div class="chips" style="margin-top:6px"><button class="chip" onclick="ctSet('arm')">Só armazéns</button><button class="chip" onclick="ctSet('car')">Todas as carrinhas</button></div>
     <div class="actions"><button class="btn pri" onclick="printContagem()" ${ctLocs.length ? "" : "disabled"}><i class=ico-print></i>Imprimir</button></div>`);
 }
+function ctPrintLoc(id){ ctLocs = [id]; printContagem(); }
 function ctTog(id){ ctLocs = ctLocs.includes(id) ? ctLocs.filter(x => x !== id) : [...ctLocs, id]; openContagem(); }
 function ctSet(k){ ctLocs = locaisList().filter(l => k === "car" ? l.tipo === "carrinha" : l.tipo !== "carrinha").map(l => l.id); openContagem(); }
 function contagemDocHtml(locs){
@@ -4050,7 +4073,7 @@ function agNaoGuardar(id){
   closeSheet(); toast("Passou para " + fmtDate(dia) + ".");
 }
 
-Object.assign(window, { openMovs, mvSet, mvMais, openRegContagem, rcSet, rcRever, rcGuardar, openContagem, ctTog, ctSet, printContagem, rqVoltar, openLotacao, guardarLotacao, mrSemana, openMinhaReq, printMinhaReq, openRequisicao, entregarRequisicao, printRequisicao, rqMudar, rqSemana, rqSet, cdmPor, agTec, agSugerir, agLimpar, agSemana, agSel, agPor, agCelula, agTirar, agDrop, agNaoAbrir, agNaoGuardar, condoSync, condoAbrir, avalAbrir, pedirOrc, setOrc, orcAprovar, orcRecusarAbrir, orcRecusar, fhModo, fhTog, fhDia, fhApagarSel, ftProcurar, jtAbrir, fecharTratada, openFecharTratadas, ftDesenhar, ftUma, ftTodas, ftFechar, markNotifsRead, batchUma, batchGrupo, batchTodas, go, tarefaRapida, setFolhaVer, printSemana, printPeriodo, fecharFolha, abrirFolha, openHora, hTot, guardarHora, apagarHora, openFolha, printFolha, openDeclaracao, printDeclaracao, setFolhaHoras, fhMover, mpkAbrir, mpkLista, mpkEscolher, geoInfo, geoAqui, guardarAqui, detetarPredio, mudarLocalMeteo, procLocalMeteo, escolherLocalMeteo, usarLocalizacaoMeteo, togAlmoco, mudarForn, procCondoF, sugMat, verPredio, openResumos, svcTab, setSoRegMat, poeServico, cdmVoltar, naoTerminado, setFalta, horaDia, limparHoras, tirarDia, maisDia, twDiasMud, onTempo, ajudaNotificacoes, origemEntrega, verAcessos, abrirAcessos, escolherCondo, setOculto, openDesativar, desativarPassar, setZonaResp, passarZona, atribuirPorZona, armMat, togMat, onGrpSel, mudarGrupo, empresaTexto, empresaGuardar, empresaLogo, openEntrega, apagarEntrega, confirmarApagarEntrega, guiaPronta, render, renderListOnly, openSheet, closeSheet, armDelete, filterCondoSel, onCondoChange,
+Object.assign(window, { ctPrintLoc, openLocStock, openStockTudo, openMovs, mvSet, mvMais, openRegContagem, rcSet, rcRever, rcGuardar, openContagem, ctTog, ctSet, printContagem, rqVoltar, openLotacao, guardarLotacao, mrSemana, openMinhaReq, printMinhaReq, openRequisicao, entregarRequisicao, printRequisicao, rqMudar, rqSemana, rqSet, cdmPor, agTec, agSugerir, agLimpar, agSemana, agSel, agPor, agCelula, agTirar, agDrop, agNaoAbrir, agNaoGuardar, condoSync, condoAbrir, avalAbrir, pedirOrc, setOrc, orcAprovar, orcRecusarAbrir, orcRecusar, fhModo, fhTog, fhDia, fhApagarSel, ftProcurar, jtAbrir, fecharTratada, openFecharTratadas, ftDesenhar, ftUma, ftTodas, ftFechar, markNotifsRead, batchUma, batchGrupo, batchTodas, go, tarefaRapida, setFolhaVer, printSemana, printPeriodo, fecharFolha, abrirFolha, openHora, hTot, guardarHora, apagarHora, openFolha, printFolha, openDeclaracao, printDeclaracao, setFolhaHoras, fhMover, mpkAbrir, mpkLista, mpkEscolher, geoInfo, geoAqui, guardarAqui, detetarPredio, mudarLocalMeteo, procLocalMeteo, escolherLocalMeteo, usarLocalizacaoMeteo, togAlmoco, mudarForn, procCondoF, sugMat, verPredio, openResumos, svcTab, setSoRegMat, poeServico, cdmVoltar, naoTerminado, setFalta, horaDia, limparHoras, tirarDia, maisDia, twDiasMud, onTempo, ajudaNotificacoes, origemEntrega, verAcessos, abrirAcessos, escolherCondo, setOculto, openDesativar, desativarPassar, setZonaResp, passarZona, atribuirPorZona, armMat, togMat, onGrpSel, mudarGrupo, empresaTexto, empresaGuardar, empresaLogo, openEntrega, apagarEntrega, confirmarApagarEntrega, guiaPronta, render, renderListOnly, openSheet, closeSheet, armDelete, filterCondoSel, onCondoChange,
   doLogin, logout, enablePush, openPerfil, savePerfil, changePw, newUser, createUser, openPessoa, savePessoa, resetPw, setAtivo, copyText,
   exportJSON, exportCSV, openNotifs, editCondo, saveCondo, delCondo, openCondo, editEquip, saveEquip, delEquip, openEquip,
   editPlan, savePlan, openPlan, genFromPlan, editOt, saveOt, assignOt, setEstado, toggleCk, addPart, rmPart, onNotes, onTempo,
