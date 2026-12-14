@@ -519,7 +519,7 @@ const DANIEL_ID = "62145059-1ea3-4c04-8c37-c1cbee438d08";
 const NOVO_DESDE = Date.parse("2026-12-14T23:00:00Z");
 // Estilo novo para técnicos: por agora só na conta de teste "Daniel" (técnico)
 const TEC_TESTE = "68eee79e-9173-4390-979e-8797b1a1ce25";
-const TEC_NOVO = () => !IS_ADMIN && ME === TEC_TESTE;
+const TEC_NOVO = () => !IS_ADMIN && (ME === TEC_TESTE || Date.now() >= Date.parse("2026-12-14T23:00:00Z"));
 const ESTILO_NOVO = () => IS_ADMIN && (ME === DANIEL_ID || Date.now() >= NOVO_DESDE);
 function atalhoMeireles(){
   if(ME !== DANIEL_ID || !VE_STOCK()) return "";
