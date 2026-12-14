@@ -3149,7 +3149,7 @@ function xlsxBlob(sheets){
 const descServico = t => { let d = String(t || "").replace(/\*[^*]*\*/g, " ").replace(/([!?.])\1+/g, "$1").replace(/([^.!?;:\s])\s*\n+\s*/g, "$1. ").replace(/\b(com\s+)?desloca[çc](ão|ões|ao|oes)\b/ig, " ").replace(/\s+/g, " ").trim().replace(/^(e\s+|[,\-—+]\s*)/i, "").replace(/(\s+e|\s*[,\-—+])$/i, "").trim(); if(!d) d = "Serviço de manutenção"; return abreviarDesc(d.charAt(0).toUpperCase() + d.slice(1)); };
 /* Descrições muito grandes: limpa e abrevia para caber numa linha do Gecond */
 const DESC_MAX = 100;
-const ABREV = [[/\bcaixas? de escadas?\b/gi, "cx. escadas"], [/\bsubstitui[çc][ãa]o\b/gi, "subst."], [/\brepara[çc][ãa]o\b/gi, "rep."], [/\bverifica[çc][ãa]o\b/gi, "verif."],
+const ABREV_DESC = [[/\bcaixas? de escadas?\b/gi, "cx. escadas"], [/\bsubstitui[çc][ãa]o\b/gi, "subst."], [/\brepara[çc][ãa]o\b/gi, "rep."], [/\bverifica[çc][ãa]o\b/gi, "verif."],
   [/\bmanuten[çc][ãa]o\b/gi, "manut."], [/\binstala[çc][ãa]o\b/gi, "instal."], [/\bilumina[çc][ãa]o\b/gi, "ilum."], [/\bentrada\b/gi, "ent."], [/\bdireito\b/gi, "dto."],
   [/\besquerdo\b/gi, "esq."], [/\bfrente\b/gi, "frt."], [/\bapartamento\b/gi, "apt."], [/\bcondómin[oa]s?\b/gi, "cond."], [/\bfornecimento\b/gi, "forn."],
   [/\bcomunica[çc][ãa]o\b/gi, "comunic."], [/\binfiltra[çc][ãa]o\b/gi, "infiltr."], [/\bel[eé]tric[oa]\b/gi, "elét."], [/\bautom[aá]tico\b/gi, "autom."], [/\bvideo ?porteiro\b/gi, "videoporteiro"]];
@@ -3159,7 +3159,7 @@ function abreviarDesc(d){
     .replace(/([!?.])\1+/g, "$1").replace(/\s*\n+\s*/g, ". ").replace(/\s+/g, " ").replace(/\s+([,.;!?])/g, "$1").replace(/[.,;\s]+$/, "").trim();
   if(d.length <= DESC_MAX) return d;
   d = d.replace(/[.,;]?\s*\b(ficou tudo resolvido|ficou resolvido|ficou a funcionar)\b[.!]?/gi, "").replace(/\b(aparentemente|provavelmente)\s+/gi, "");
-  for(const [re, r] of ABREV){ if(d.length <= DESC_MAX) break; d = d.replace(re, r); }
+  for(const [re, r] of ABREV_DESC){ if(d.length <= DESC_MAX) break; d = d.replace(re, r); }
   d = d.replace(/\s+/g, " ").trim(); d = d.charAt(0).toUpperCase() + d.slice(1);
   if(d.length <= DESC_MAX) return d;
   const frases = d.split(/(?<=[!?;]|\.(?=\s+[A-ZÁÉÍÓÚ]))\s+/); let out = "";
