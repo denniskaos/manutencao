@@ -797,7 +797,10 @@ function viewInicio(){
       return grpBlock(key, esc(k), [urg ? `<span class="warnTxt">${urg} urgente${urg===1?"":"s"}</span>` : "", velhas ? `${velhas} com mais de 30 dias` : ""].filter(Boolean).join(" · "), os,
         `<div class="actions" style="margin:6px 0;flex-wrap:nowrap"><span style="font-size:13px;color:var(--muted);white-space:nowrap">Atribuir todas a</span><select onchange="assignMany('${esc(key)}', this.value)" style="flex:1;min-width:0;border:1px solid var(--line);border-radius:8px;padding:6px;background:#fff">${techOptions("")}</select></div>`); }).join(""); })() : ""}
   <h3>Técnicos</h3>
-  ${tecs.length ? `<div class="list">${tecs.map(x => {
+  ${tecs.length && TILE_MODE ? `<div class="mvg">${tecs.map(x => {
+      const mine = ots.filter(o => o.tecnico === x.id); const pend = mine.filter(o => ativa(o)); const lt = pend.filter(o => o.data && o.data < t).length; const curso = mine.filter(o => o.estado === "curso").length;
+      return `<div class="mvb tile" style="position:relative" onclick="techF='${x.id}';otFilter='ativas';go('ordens')"><span style="flex:1;min-width:0;padding-right:22px"><b>${esc(x.nome)}</b><small>${pend.length} pendente${pend.length===1?"":"s"} · ${curso} em curso</small>${lt ? `<small class="mvneg">${lt} em atraso</small>` : `<small style="color:var(--green)">em dia</small>`}</span>${pend.length ? `<button class="mvx" style="position:absolute;top:8px;right:6px" title="Imprimir as ocorrências em aberto" onclick="event.stopPropagation();openPendPrint('${esc(x.nome).replace(/'/g, "\\'")}')"><i class=ico-print></i></button>` : ""}</div>`; }).join("")}</div>`
+  : tecs.length ? `<div class="list">${tecs.map(x => {
       const mine = ots.filter(o => o.tecnico === x.id);
       const pend = mine.filter(o => ativa(o)); const lt = pend.filter(o => o.data && o.data < t).length;
       const curso = mine.filter(o => o.estado === "curso").length;
