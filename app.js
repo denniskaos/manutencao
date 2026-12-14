@@ -2946,8 +2946,8 @@ async function printHtml(html){
     // mede com as mesmas medidas da impressão (letra e margens da folha)
     const antes = pa.style.cssText; const mm = 96 / 25.4;
     for(const el of fits){
-      const deitado = el.classList.contains("deitado"), a5 = el.classList.contains("a5"); const maxH = (a5 ? 210 : deitado ? 210 : 297) * mm;
-      pa.style.cssText = `display:block;position:absolute;left:-10000px;top:0;width:${a5 ? 148 : deitado ? 297 : 210}mm;visibility:hidden;font:11pt/1.4 "IBM Plex Sans",Arial,sans-serif`; el.style.zoom = ""; el.style.padding = a5 ? "36mm 11mm 20mm" : "14mm"; el.style.boxSizing = "border-box"; const h = el.offsetHeight; el.style.padding = ""; el.style.boxSizing = ""; const lim = isIOS ? 0.84 : 0.95; /* o iPhone junta margens e cabeçalho próprios */ if(h > maxH * (lim + 0.02)) el.style.zoom = Math.max(0.4, (maxH * lim / h)).toFixed(3); }
+      const deitado = el.classList.contains("deitado"), a5 = el.classList.contains("a5"); const maxH = (a5 ? 148 : deitado ? 210 : 297) * mm;
+      pa.style.cssText = `display:block;position:absolute;left:-10000px;top:0;width:${a5 ? 210 : deitado ? 297 : 210}mm;visibility:hidden;font:11pt/1.4 "IBM Plex Sans",Arial,sans-serif`; el.style.zoom = ""; el.style.padding = a5 ? "30mm 12mm 14mm" : "14mm"; el.style.boxSizing = "border-box"; const h = el.offsetHeight; el.style.padding = ""; el.style.boxSizing = ""; const lim = isIOS ? 0.84 : 0.95; /* o iPhone junta margens e cabeçalho próprios */ if(h > maxH * (lim + 0.02)) el.style.zoom = Math.max(0.4, (maxH * lim / h)).toFixed(3); }
     pa.style.cssText = antes;
   }
   try{ window.print(); }catch(_){ toast("Este dispositivo não permite imprimir daqui. Use o computador."); }
@@ -3543,9 +3543,8 @@ function reqDocHtml(o){
   const temLot = o.linhas.some(x => x.lot != null);
   const tr = o.linhas.reduce((s, x) => s + x.pedir, 0), te = o.linhas.reduce((s, x) => s + (o.ent[x.c] != null ? Number(o.ent[x.c]) : 0), 0), temEnt = o.linhas.some(x => o.ent[x.c] != null);
   return `<div class="pr a5 fit1"><div class="rq-tit">REQUISIÇÃO DE MATERIAL</div><div class="rq-sub">Nº ${esc(o.num)} · material gasto de ${fmtDate(o.ini)} a ${fmtDate(addDays(o.ini, 6))}</div>
-    <table class="rq-kv"><tr><td class="k">Data do pedido</td><td>${fmtDate(today())}</td><td class="k">Estado</td><td>${esc(o.estado)}</td></tr>
-      <tr><td class="k">Destino / local</td><td colspan="3">${esc(o.destino)}</td></tr>
-      <tr><td class="k">Quem solicita</td><td>${esc(o.quem)}</td><td class="k">Valida / autoriza</td><td style="min-width:28mm"></td></tr></table>
+    <table class="rq-kv"><tr><td class="k">Data do pedido</td><td>${fmtDate(today())}</td><td class="k">Destino / local</td><td>${esc(o.destino)}</td><td class="k">Estado</td><td>${esc(o.estado)}</td></tr>
+      <tr><td class="k">Quem solicita</td><td colspan="3">${esc(o.quem)}</td><td class="k">Valida / autoriza</td><td style="min-width:30mm"></td></tr></table>
     <table class="rq-t"><thead><tr><th class="l">Cód. artigo</th><th class="l">Descrição</th>${temLot ? "<th>Lotação</th><th>Tem</th>" : ""}<th>Gastou</th><th>Qtd. requis.</th><th>Qtd. entreg.</th><th>Em falta</th></tr></thead>
       <tbody>${o.linhas.map(x => { const e = o.ent[x.c]; return `<tr><td class="l cod">${esc(x.c)}</td><td class="l">${esc(x.nome)}</td>${temLot ? `<td>${x.lot != null ? numTxt(x.lot) : ""}</td><td>${numTxt(x.tem)}</td>` : ""}<td>${numTxt(x.gasto)}</td><td class="b">${numTxt(x.pedir)}</td><td>${e != null ? numTxt(e) : ""}</td><td>${e != null && x.pedir - e > 0 ? numTxt(x.pedir - e) : ""}</td></tr>`; }).join("") || `<tr><td colspan="8">Nada a repor.</td></tr>`}</tbody>
       <tfoot><tr><td class="l" colspan="${temLot ? 5 : 3}">TOTAL</td><td>${numTxt(tr)}</td><td>${temEnt ? numTxt(te) : ""}</td><td>${temEnt && tr - te > 0 ? numTxt(tr - te) : ""}</td></tr></tfoot></table>

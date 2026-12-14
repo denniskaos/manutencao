@@ -398,16 +398,16 @@ a.btn{text-decoration:none;color:var(--ink);display:inline-flex;align-items:cent
 .pr .lg img{height:16mm;width:auto}
 .pr .pb,.pb{break-before:page;page-break-before:always}
 @page resumo{size:A4 landscape;margin:0}
-/* requisição: A5 ao alto, em papel timbrado — sem logótipo e com espaço em cima/em baixo para o timbre */
-@page a5{size:A5 portrait;margin:0}
+/* requisição: A5 deitada, em papel timbrado — sem logótipo e com espaço em cima/em baixo para o timbre */
+@page a5{size:A5 landscape;margin:0}
 .pr.a5{page:a5;font:9pt/1.35 Arial,sans-serif;color:#000}
-@media print{#printArea .pr.a5{padding:36mm 11mm 20mm}}
+@media print{#printArea .pr.a5{padding:30mm 12mm 14mm}}
 .rq-tit{text-align:center;font-size:13pt;font-weight:700;letter-spacing:.5px;margin:0 0 1mm}
 .rq-sub{text-align:center;font-size:8.5pt;color:#444;margin-bottom:4mm}
 .rq-kv{width:100%;border-collapse:collapse;margin-bottom:3mm;font-size:8.5pt}.rq-kv td{padding:1.2mm 1.5mm;border:1px solid #999}.rq-kv td.k{font-weight:700;background:#f2f2f2;white-space:nowrap;-webkit-print-color-adjust:exact;print-color-adjust:exact}
 .rq-t{width:100%;border-collapse:collapse;font-size:8.5pt}.rq-t th,.rq-t td{border:1px solid #999;padding:1.2mm 1.5mm;text-align:center}.rq-t th{background:#f2f2f2;font-size:7.5pt;-webkit-print-color-adjust:exact;print-color-adjust:exact}.rq-t .l{text-align:left}.rq-t td.cod{white-space:nowrap;font-size:7pt}.rq-t .b{font-weight:700}.rq-t tfoot td{font-weight:700}
 .rq-obs{margin-top:3mm;font-size:8.5pt}.rq-obs div{border-bottom:1px solid #999;height:6mm}
-.rq-ass{display:flex;gap:12mm;margin-top:10mm;font-size:8pt}.rq-ass div{flex:1;border-top:1px solid #000;padding-top:1.5mm;text-align:center}
+.rq-ass{display:flex;gap:20mm;margin-top:8mm;font-size:8pt}.rq-ass div{flex:1;border-top:1px solid #000;padding-top:1.5mm;text-align:center}
 .sumpage{page:resumo}
 .pr.sumpage table.sm{font-size:8pt}.pr.sumpage table.sm td,.pr.sumpage table.sm th{padding:2px 4px}.pr.sumpage table.sm td:nth-last-child(-n+5),.pr.sumpage table.sm th:nth-last-child(-n+5){white-space:nowrap}
 .pr.deitado{page:resumo}
@@ -524,7 +524,7 @@ a.btn{text-decoration:none;color:var(--ink);display:inline-flex;align-items:cent
 <nav><div class="in" id="nav"></div><div class="navver" id="navver"></div></nav>
 <div class="scrim" id="scrim"><div class="sheet" id="sheet"></div></div>
 <div class="toast" id="toast"></div>
-<script src="config.js?v=207"></script>
-<script type="module" src="app.js?v=207"></script>
+<script src="config.js?v=208"></script>
+<script type="module" src="app.js?v=208"></script>
 </body>
 </html>
