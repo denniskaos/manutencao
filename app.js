@@ -3144,7 +3144,7 @@ function matDestino(x){ // para onde vai cada material no Gecond
   const m = S.mat[x.c] || { codigo: x.c || "", nome: x.n || "" }; const g = grupoMat(m); const t = ((x.c || "") + " " + (x.n || "")).toUpperCase();
   if(g === "Limpeza") return { forn: "Ibéria Higiene", rub: "Produtos de limpeza;Produtos Limpeza;Limpeza;" + RUB_MANUT, desc: "Produtos de limpeza" };
   if(/FOCO|FOCUS/.test(t)) return { forn: "Bifase", rub: RUB_MANUT, desc: "Fornecimento de Focus Led" };
-  if(g === "Iluminação") return { forn: "Castro Electrónica", rub: RUB_MANUT, desc: "Fornecimento de lâmpada" };
+  if(g === "Iluminação") return { forn: "Castro Electrónica", rub: RUB_MANUT, desc: "Fornecimento de lâmpadas" };
   return { compra: true, forn: m.fornecedor || "", desc: x.n || "material" };   // material comprado: vem com fatura própria, não se lança aqui
 }
 function gecondExcel(){
