@@ -3347,6 +3347,7 @@ function viewStock(){
     <button class="btn" onclick="openSaidaDireta()"><i class=ico-box></i>Entrega de material</button>
     <button class="btn" onclick="openRequisicao()"><i class=ico-clip></i>Requisição semanal</button>
     <button class="btn" onclick="openContagem()"><i class=ico-clip></i>Folha de contagem</button>
+    <button class="btn" onclick="openRegContagem()"><i class=ico-check></i>Registar contagem</button>
   </div>
   ${baixos.length ? `<div class="note" style="background:var(--red-bg,#fdecea);color:var(--red,#b42318)"><i class=ico-alert></i><b>Repor no armazém:</b> ${baixos.map(a => `${esc(a.nome)} (${numTxt((Q.principal || {})[a.codigo] || 0)} / mín. ${numTxt(Number(a.minimo)||0)})`).join(" · ")}</div>` : ""}
   ${negs.length ? `<div class="note">Stock negativo — falta registar uma carga ou corrigir com um ajuste: ${esc(negs.join(" · "))}</div>` : ""}
@@ -3589,6 +3590,55 @@ async function printContagem(){
   // no máximo 4 locais por folha, para as colunas caberem
   const pags = []; for(let i = 0; i < locs.length; i += 4) pags.push(contagemDocHtml(locs.slice(i, i + 4)));
   await printHtml(pags.join('<div class="pb"></div>'));
+}
+/* ---------- Registar contagem: escreve-se o que se contou e a app faz os ajustes da diferença ---------- */
+let rcLoc = "principal", rcVal = {}, rcData = "";
+function rcDifs(){
+  const Q = (stockQty()[rcLoc]) || {};
+  return stkArtigos().filter(a => rcVal[a.codigo] !== undefined && rcVal[a.codigo] !== "").map(a => { const app = Q[a.codigo] || 0, cont = Number(String(rcVal[a.codigo]).replace(",", ".")); return { c: a.codigo, nome: a.nome, app, cont, d: Math.round((cont - app) * 100) / 100 }; });
+}
+function openRegContagem(loc){
+  if(!VE_STOCK()) return;
+  if(loc && loc !== rcLoc){ rcLoc = loc; rcVal = {}; }
+  if(!rcData) rcData = today();
+  const Q = (stockQty()[rcLoc]) || {};
+  openSheet("Registar contagem", `
+    <div class="grid2"><label class="f"><span>Local</span><select onchange="openRegContagem(this.value)">${locaisList().map(l => `<option value="${l.id}" ${l.id === rcLoc ? "selected" : ""}>${esc(l.nome)}</option>`).join("")}</select></label>
+      <label class="f"><span>Data da contagem</span><input type="date" value="${rcData}" onchange="rcData=this.value"></label></div>
+    <div style="font-size:13px;color:var(--muted);margin:2px 0 10px">Escreva o que contou. O que deixar em branco não mexe.</div>
+    <table class="stk rc"><thead><tr><th style="text-align:left">Material</th><th>App</th><th>Contado</th><th>Dif.</th></tr></thead><tbody>
+    ${stkArtigos().map(a => { const app = Q[a.codigo] || 0; const v = rcVal[a.codigo] ?? ""; const d = v === "" ? "" : Math.round((Number(String(v).replace(",", ".")) - app) * 100) / 100;
+      return `<tr><td style="text-align:left">${esc(a.nome)}</td><td class="mono" style="${app < 0 ? "color:#b42318;font-weight:700" : ""}">${numTxt(app)}</td>
+        <td><input inputmode="decimal" value="${esc(String(v))}" oninput="rcSet('${esc(a.codigo)}', this.value, ${app})" style="width:64px;text-align:center;border:1px solid var(--line);border-radius:8px;padding:6px"></td>
+        <td class="mono" id="rcd_${esc(a.codigo)}" style="font-weight:700;color:${d === "" || d === 0 ? "var(--muted)" : d > 0 ? "var(--green)" : "#b42318"}">${d === "" ? "" : (d > 0 ? "+" : "") + numTxt(d)}</td></tr>`; }).join("")}
+    </tbody></table>
+    <div class="actions"><button class="btn pri" onclick="rcRever()">Ver diferenças</button></div>`);
+}
+function rcSet(c, v, app){
+  rcVal[c] = v.trim(); const el = document.getElementById("rcd_" + c); if(!el) return;
+  if(rcVal[c] === "" || isNaN(Number(rcVal[c].replace(",", ".")))){ el.textContent = ""; return; }
+  const d = Math.round((Number(rcVal[c].replace(",", ".")) - app) * 100) / 100;
+  el.textContent = (d > 0 ? "+" : "") + numTxt(d); el.style.color = d === 0 ? "var(--muted)" : d > 0 ? "var(--green)" : "#b42318";
+}
+function rcRever(){
+  const L = rcDifs(); if(L.some(x => isNaN(x.cont) || x.cont < 0)){ toast("Há quantidades inválidas."); return; }
+  if(!L.length){ toast("Escreva pelo menos uma quantidade contada."); return; }
+  const mud = L.filter(x => x.d !== 0);
+  openSheet("Confirmar contagem", `
+    <div style="font-size:14px;margin-bottom:8px"><b>${esc(locNome(rcLoc))}</b> · contagem de ${fmtDate(rcData)} · ${L.length} material(ais) contado(s)</div>
+    ${mud.length ? `<table class="stk rc"><thead><tr><th style="text-align:left">Material</th><th>App</th><th>Contado</th><th>Ajuste</th></tr></thead><tbody>
+      ${mud.map(x => `<tr><td style="text-align:left">${esc(x.nome)}</td><td class="mono">${numTxt(x.app)}</td><td class="mono">${numTxt(x.cont)}</td><td class="mono" style="font-weight:700;color:${x.d > 0 ? "var(--green)" : "#b42318"}">${x.d > 0 ? "+" : ""}${numTxt(x.d)}</td></tr>`).join("")}</tbody></table>`
+      : `<div class="note"><i class=ico-check></i> Tudo certo: o que contou é igual ao que a app tem. Não há nada a ajustar.</div>`}
+    ${L.length > mud.length && mud.length ? `<div style="font-size:13px;color:var(--muted);margin-top:6px">${L.length - mud.length} material(ais) já estavam certos.</div>` : ""}
+    <div class="actions"><button class="btn" onclick="openRegContagem()">‹ Voltar</button>${mud.length ? `<button class="btn pri" onclick="rcGuardar()">Confirmar ajustes</button>` : ""}</div>`);
+}
+async function rcGuardar(){
+  const mud = rcDifs().filter(x => x.d !== 0); if(!mud.length) return;
+  const obs = "Contagem " + fmtDate(rcData);
+  const rows = mud.map(x => ({ tipo: "ajuste", data: rcData, codigo: x.c, qtd: Math.abs(x.d), origem: x.d < 0 ? rcLoc : null, destino: x.d > 0 ? rcLoc : null, obs }));
+  const { data, error } = await sb.from("stock_mov").insert(rows).select(); if(error) return writeErr(error);
+  S.stk.mov.push(...(data || []).map(fromRow));
+  toast(`${locNome(rcLoc)}: ${mud.length} ajuste(s) feitos.`); rcVal = {}; closeSheet(); render();
 }
 /* ---------- novo trabalho feito no local (formulário único) ---------- */
 let twLines = [], twFotos = [];
@@ -3954,7 +4004,7 @@ function agNaoGuardar(id){
   closeSheet(); toast("Passou para " + fmtDate(dia) + ".");
 }
 
-Object.assign(window, { openContagem, ctTog, ctSet, printContagem, rqVoltar, openLotacao, guardarLotacao, mrSemana, openMinhaReq, printMinhaReq, openRequisicao, entregarRequisicao, printRequisicao, rqMudar, rqSemana, rqSet, cdmPor, agTec, agSugerir, agLimpar, agSemana, agSel, agPor, agCelula, agTirar, agDrop, agNaoAbrir, agNaoGuardar, condoSync, condoAbrir, avalAbrir, pedirOrc, setOrc, orcAprovar, orcRecusarAbrir, orcRecusar, fhModo, fhTog, fhDia, fhApagarSel, ftProcurar, jtAbrir, fecharTratada, openFecharTratadas, ftDesenhar, ftUma, ftTodas, ftFechar, markNotifsRead, batchUma, batchGrupo, batchTodas, go, tarefaRapida, setFolhaVer, printSemana, printPeriodo, fecharFolha, abrirFolha, openHora, hTot, guardarHora, apagarHora, openFolha, printFolha, openDeclaracao, printDeclaracao, setFolhaHoras, fhMover, mpkAbrir, mpkLista, mpkEscolher, geoInfo, geoAqui, guardarAqui, detetarPredio, mudarLocalMeteo, procLocalMeteo, escolherLocalMeteo, usarLocalizacaoMeteo, togAlmoco, mudarForn, procCondoF, sugMat, verPredio, openResumos, svcTab, setSoRegMat, poeServico, cdmVoltar, naoTerminado, setFalta, horaDia, limparHoras, tirarDia, maisDia, twDiasMud, onTempo, ajudaNotificacoes, origemEntrega, verAcessos, abrirAcessos, escolherCondo, setOculto, openDesativar, desativarPassar, setZonaResp, passarZona, atribuirPorZona, armMat, togMat, onGrpSel, mudarGrupo, empresaTexto, empresaGuardar, empresaLogo, openEntrega, apagarEntrega, confirmarApagarEntrega, guiaPronta, render, renderListOnly, openSheet, closeSheet, armDelete, filterCondoSel, onCondoChange,
+Object.assign(window, { openRegContagem, rcSet, rcRever, rcGuardar, openContagem, ctTog, ctSet, printContagem, rqVoltar, openLotacao, guardarLotacao, mrSemana, openMinhaReq, printMinhaReq, openRequisicao, entregarRequisicao, printRequisicao, rqMudar, rqSemana, rqSet, cdmPor, agTec, agSugerir, agLimpar, agSemana, agSel, agPor, agCelula, agTirar, agDrop, agNaoAbrir, agNaoGuardar, condoSync, condoAbrir, avalAbrir, pedirOrc, setOrc, orcAprovar, orcRecusarAbrir, orcRecusar, fhModo, fhTog, fhDia, fhApagarSel, ftProcurar, jtAbrir, fecharTratada, openFecharTratadas, ftDesenhar, ftUma, ftTodas, ftFechar, markNotifsRead, batchUma, batchGrupo, batchTodas, go, tarefaRapida, setFolhaVer, printSemana, printPeriodo, fecharFolha, abrirFolha, openHora, hTot, guardarHora, apagarHora, openFolha, printFolha, openDeclaracao, printDeclaracao, setFolhaHoras, fhMover, mpkAbrir, mpkLista, mpkEscolher, geoInfo, geoAqui, guardarAqui, detetarPredio, mudarLocalMeteo, procLocalMeteo, escolherLocalMeteo, usarLocalizacaoMeteo, togAlmoco, mudarForn, procCondoF, sugMat, verPredio, openResumos, svcTab, setSoRegMat, poeServico, cdmVoltar, naoTerminado, setFalta, horaDia, limparHoras, tirarDia, maisDia, twDiasMud, onTempo, ajudaNotificacoes, origemEntrega, verAcessos, abrirAcessos, escolherCondo, setOculto, openDesativar, desativarPassar, setZonaResp, passarZona, atribuirPorZona, armMat, togMat, onGrpSel, mudarGrupo, empresaTexto, empresaGuardar, empresaLogo, openEntrega, apagarEntrega, confirmarApagarEntrega, guiaPronta, render, renderListOnly, openSheet, closeSheet, armDelete, filterCondoSel, onCondoChange,
   doLogin, logout, enablePush, openPerfil, savePerfil, changePw, newUser, createUser, openPessoa, savePessoa, resetPw, setAtivo, copyText,
   exportJSON, exportCSV, openNotifs, editCondo, saveCondo, delCondo, openCondo, editEquip, saveEquip, delEquip, openEquip,
   editPlan, savePlan, openPlan, genFromPlan, editOt, saveOt, assignOt, setEstado, toggleCk, addPart, rmPart, onNotes, onTempo,
