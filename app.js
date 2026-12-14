@@ -4226,6 +4226,19 @@ function meuDiaBloco(){
   const vistos = new Set(); const pts = [];
   for(const c of paragens){ if(vistos.has(c.id)) continue; vistos.add(c.id); const p = temGeo(c) ? c.lat + "," + c.lon : c.morada; if(p) pts.push(p); }
   const rota = pts.length ? `https://www.google.com/maps/dir/?api=1&travelmode=driving&destination=${encodeURIComponent(pts[pts.length - 1])}${pts.length > 1 ? "&waypoints=" + encodeURIComponent(pts.slice(0, -1).slice(0, 9).join("|")) : ""}` : "";
+  if(TEC_NOVO()){
+    const pend = [...atras, ...abertas]; const feitas = doDia.filter(o => o.estado === "concluida"); const tot = doDia.length + atras.length;
+    const info = o => { const c = S.condos[condoOf(o)]; const id = agIdade(o); return `${esc(c ? (c.codigo ? c.codigo + " " : "") + c.nome.replace(/^(Edif[ií]cio|Ed\.|Condom[ií]nio)\s+/i, "") : "")}${o.agendaDia < t ? ` · <span style="color:var(--red)">de ${fmtDate(o.agendaDia).slice(0, 5)}</span>` : ""}${id > 30 ? ` · <span style="color:#a15c07">${id} dias</span>` : ""}${agUrg(o) ? ` · <span style="color:var(--red)">urgente</span>` : ""}`; };
+    const prox = pend[0]; const cp = prox ? S.condos[condoOf(prox)] : null;
+    const num = (o, n) => `<span class="md2-n${o.estado === "concluida" ? " ok" : o.agendaDia < t ? " at" : ""}">${o.estado === "concluida" ? "✓" : n}</span>`;
+    const pos = o => doDia.indexOf(o) >= 0 ? doDia.indexOf(o) + 1 : "!";
+    return `<div class="panel md2"><div class="md2-h"><b>O meu dia</b><span>${feitas.length} de ${tot} feitas</span></div>
+      <div class="md2-p"><i style="width:${tot ? Math.round(feitas.length * 100 / tot) : 0}%"></i></div>
+      ${rota ? `<a class="btn dark md2-map" href="${rota}" target="_blank" rel="noopener">Abrir percurso no mapa</a>` : ""}
+      ${prox ? `<div class="md2-cur"><div class="md2-t">${num(prox, pos(prox))}<b>${esc(prox.titulo || "")}</b></div><small>${info(prox)} · a seguir</small>
+        <div class="md2-b"><button class="btn sm pri" onclick="openOt('${prox.id}')">Abrir</button>${rotaUrl(cp) ? `<a class="btn sm" href="${rotaUrl(cp)}" target="_blank" rel="noopener">Ir</a>` : `<span></span>`}<button class="btn sm" onclick="agNaoAbrir('${prox.id}')">Não consegui</button></div></div>` : `<div class="note" style="margin:6px 0"><i class=ico-check></i> Fez tudo o que estava planeado para hoje.</div>`}
+      ${pend.length > 1 || feitas.length ? `<div class="md2-l">${pend.slice(1).map(o => `<div class="md2-r" onclick="openOt('${o.id}')">${num(o, pos(o))}<div><b>${esc(o.titulo || "")}</b><small>${info(o)}</small></div></div>`).join("")}${feitas.map(o => `<div class="md2-r ok" onclick="openOt('${o.id}')">${num(o)}<div><b>${esc(o.titulo || "")}</b><small>${info(o)}</small></div></div>`).join("")}</div>` : ""}</div>`;
+  }
   const item = (o, i) => { const c = S.condos[condoOf(o)]; const feita = o.estado === "concluida"; const id = agIdade(o);
     return `<div class="md-it${feita ? " md-ok" : ""}"><div class="md-n">${feita ? "✓" : i}</div><div style="flex:1;min-width:0">
       <div style="font-weight:600">${esc(agCod(o))} · ${esc(o.titulo || "")}</div>
