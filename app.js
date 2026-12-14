@@ -4126,6 +4126,21 @@ function viewPlano(){
     <h3>Por planear · ${esc(tecM.nome)}</h3>${(l => l.length ? `<div class="ag-livre">${l.slice(0, 60).map(o => agChip(o, AG_SEL)).join("")}${l.length > 60 ? `<div class="ag-z">+ ${l.length - 60}</div>` : ""}</div>` : `<div class="list">${emptyBox("Está tudo planeado.")}</div>`)(livresDe(tecM.id))}
   </div>`;
   const livres = tecs.map(t => { const l = agPool(t.id).filter(o => !dias.includes(o.agendaDia)).sort((a, b) => agIdade(b) - agIdade(a)); return l.length ? `<div class="ag-livre"><div class="ag-z">${esc(t.nome)} · ${l.length}</div>${l.slice(0, 40).map(o => agChip(o, AG_SEL)).join("")}${l.length > 40 ? `<div class="ag-z">+ ${l.length - 40}</div>` : ""}</div>` : ""; }).join("");
+  if(ME === DANIEL_ID){
+    const tl = tecs.map(t => [t, livresDe(t.id)]).filter(([, l]) => l.length);
+    const tSel = (tl.find(([t]) => t.id === AG_TEC) || tl[0] || [])[0];
+    const lSel = tSel ? livresDe(tSel.id) : [];
+    const pil = (n, l) => `<div class="agp"><b>${n}</b><span>${l}</span></div>`;
+    return `<div class="pnov plan"><h2>Planeamento <span class="pill" style="font-size:12px">em teste</span></h2>
+  <div class="actions" style="margin:2px 0 8px;flex-wrap:wrap"><button class="btn sm" onclick="agSemana(-1)">‹</button><b style="align-self:center">Semana de ${fmtDate(dias[0])} a ${fmtDate(dias[4])}</b><button class="btn sm" onclick="agSemana(1)">›</button>
+    <span style="display:flex;gap:6px;margin-left:10px">${pil(naSemana.length, "planeadas")}${pil(fechadas, "fechadas")}${pil(adiadas, "adiadas 2+")}${pil(porPlanear, "por planear")}</span>
+    <span class="sp"></span><button class="btn sm" onclick="agLimpar()">Limpar semana</button><button class="btn sm dark" onclick="agSugerir()">Sugerir plano</button></div>
+  ${sel ? `<div class="note ag-barra"><span>Selecionada: <b>${esc(agCod(sel))} ${esc(sel.titulo || "")}</b> — toque num dia para a mudar${sel.agendaMotivo ? `<br><small>Último motivo: ${esc(sel.agendaMotivo)}</small>` : ""}</span><span><button class="btn sm" onclick="openOt('${sel.id}')">Abrir</button>${sel.agendaDia ? `<button class="btn sm" onclick="agTirar('${sel.id}')">Tirar do plano</button>` : ""}<button class="btn sm" onclick="agSel('')">Cancelar</button></span></div>` : ""}
+  ${mob}
+  <div class="ag-scroll"><div class="ag-grid"><div></div>${dias.map((d, i) => `<div class="ag-h${d === today() ? " ag-hoje" : ""}">${DS[i]} ${d.slice(8)}/${d.slice(5, 7)}</div>`).join("")}${linhas}</div></div>
+  <div class="ag-desk"><section class="psec" style="margin-top:6px"><h3>Por planear</h3>${tl.length ? `<div class="mvg gtip">${tl.map(([t, l]) => `<button class="mvb tile ${tSel && t.id === tSel.id ? "on" : ""}" onclick="agTec('${t.id}')"><span><b>${esc(t.nome)}</b><small>${l.length}</small></span></button>`).join("")}</div>
+    <div class="ag-livre">${lSel.slice(0, 80).map(o => agChip(o, AG_SEL)).join("")}${lSel.length > 80 ? `<div class="ag-z">+ ${lSel.length - 80}</div>` : ""}</div>` : `<div class="list">${emptyBox("Está tudo planeado.")}</div>`}</section></div></div>`;
+  }
   return `<h2>Planeamento <span class="pill" style="font-size:12px">em teste</span></h2>
   <div class="actions" style="margin:4px 0 10px;flex-wrap:wrap"><button class="btn sm" onclick="agSemana(-1)">‹</button><b style="align-self:center">Semana de ${fmtDate(dias[0])} a ${fmtDate(dias[4])}</b><button class="btn sm" onclick="agSemana(1)">›</button><span class="sp"></span><button class="btn sm" onclick="agLimpar()">Limpar semana</button><button class="btn sm dark" onclick="agSugerir()">Sugerir plano</button></div>
   <div class="stats">${statCard(naSemana.length, "Planeadas esta semana", "")}${statCard(fechadas, "Fechadas", "")}${statCard(adiadas, "Adiadas 2+ vezes", "")}${statCard(porPlanear, "Por planear", "")}</div>
