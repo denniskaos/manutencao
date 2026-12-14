@@ -3449,10 +3449,12 @@ const rqJaEntregue = (car, ini) => S.stk.mov.filter(m => m.tipo === "carga" && m
 function rqLinhas(car, ini){
   const g = rqGasto(car, ini); const lot = (S.stk.locais[car] || {}).lotacao || {}; const temLot = Object.keys(lot).length > 0;
   const Q = stockQty(); const tem = Q[car] || {};
+  // cargas extra (feitas à mão, fora da requisição) nesta semana: o que se gastar delas não volta a ser pedido
+  const ex = {}; const fimX = addDays(ini, 6); for(const m of S.stk.mov) if(m.tipo === "carga" && m.destino === car && m.data >= ini && m.data <= fimX && !(m.obs || "").startsWith("Requisição ")) ex[m.codigo] = (ex[m.codigo] || 0) + Number(m.qtd || 0);
   const cods = new Set([...Object.keys(lot), ...Object.keys(g)]);
   return stkArtigos().filter(a => cods.has(a.codigo)).map(a => {
     const L = temLot ? (Number(lot[a.codigo]) || 0) : null; const t = tem[a.codigo] || 0; const gs = g[a.codigo] || 0;
-    const pedir = L == null ? gs : Math.max(0, L - t);
+    const pedir = L == null ? Math.max(0, gs - (ex[a.codigo] || 0)) : Math.max(0, L - t);
     return { c: a.codigo, nome: a.nome, lot: L, tem: t, gasto: gs, pedir };
   }).filter(x => x.gasto || x.pedir || x.lot);
 }
@@ -3500,7 +3502,7 @@ let mrIni = "", mrDados = null;
 function mrLinhas(){
   const g = mrDados.gasto || {}, lot = mrDados.lotacao || {}, st = mrDados.stock || {}; const temLot = Object.keys(lot).length > 0;
   const cods = [...new Set([...Object.keys(lot), ...Object.keys(g)])].sort((a, b) => ((S.mat[a] || {}).ordem ?? 999) - ((S.mat[b] || {}).ordem ?? 999));
-  return cods.map(c => { const L = temLot ? (Number(lot[c]) || 0) : null; const t = Number(st[c]) || 0; const gs = Number(g[c]) || 0; return { c, nome: (S.mat[c] || {}).nome || c, lot: L, tem: t, gasto: gs, pedir: L == null ? gs : Math.max(0, L - t) }; }).filter(x => x.gasto || x.pedir);
+  return cods.map(c => { const L = temLot ? (Number(lot[c]) || 0) : null; const t = Number(st[c]) || 0; const gs = Number(g[c]) || 0; return { c, nome: (S.mat[c] || {}).nome || c, lot: L, tem: t, gasto: gs, pedir: L == null ? Math.max(0, gs - (Number((mrDados.extra || {})[c]) || 0)) : Math.max(0, L - t) }; }).filter(x => x.gasto || x.pedir);
 }
 async function openMinhaReq(ini){
   mrIni = ini || mrIni || addDays(segDe(today()), -7);
