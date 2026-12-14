@@ -501,8 +501,16 @@ const ICONS = {
   prev:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4M9 15l2 2 4-4"/></svg>',
   condos:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 21V5a1 1 0 0 1 1-1h9a1 1 0 0 1 1 1v16M15 9h4a1 1 0 0 1 1 1v11M2 21h20M8 8h3M8 12h3M8 16h3"/></svg>',
   stock:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 8l9-5 9 5v8l-9 5-9-5z"/><path d="M3 8l9 5 9-5M12 13v8"/></svg>',
+  folha:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>',
   equipa:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20a6.5 6.5 0 0 1 13 0M16 4.5a3.5 3.5 0 0 1 0 7M18 14.5a6.5 6.5 0 0 1 3.5 5.5"/></svg>'
 };
+// atalho só para o Daniel: folha de horas do Jorge Meireles
+const DANIEL_ID = "62145059-1ea3-4c04-8c37-c1cbee438d08";
+function atalhoMeireles(){
+  if(ME !== DANIEL_ID || !VE_STOCK()) return "";
+  const e = Object.entries(S.equipa || {}).find(([, x]) => /^jorge meireles/i.test((x.nome || "").trim()) && x.ativo !== false);
+  return e ? e[0] : "";
+}
 const tabsFor = () => IS_ADMIN
   ? [["inicio","Início"],["ordens","Ordens"],...(PREV_ON ? [["prev","Preventiva"]] : []),["condos","Condomínios"],...(VE_STOCK() ? [["stock","Stock"]] : []),...(VE_PLANO() ? [["plano","Plano"]] : []),["equipa","Equipa"]]
   : [["inicio","Hoje"],["ordens","As minhas"],["condos","Condomínios"]];
@@ -513,8 +521,10 @@ function go(t){
 }
 function renderNav(){
   if(mode !== "ok"){ $("#nav").innerHTML = ""; return; }
-  $("#nav").classList.toggle("many", tabsFor().length > 5);
-  $("#nav").innerHTML = tabsFor().map(([k,l]) => `<button class="${tab===k?"on":""}" onclick="go('${k}')">${ICONS[k]}<span class="nl" data-l="${esc(l)}"${NAV_CURTO[l] ? ` data-c="${esc(NAV_CURTO[l])}"` : ""}>${esc(l)}</span></button>`).join("");
+  const atalho = atalhoMeireles();
+  $("#nav").classList.toggle("many", tabsFor().length + (atalho ? 1 : 0) > 5);
+  $("#nav").innerHTML = tabsFor().map(([k,l]) => `<button class="${tab===k?"on":""}" onclick="go('${k}')">${ICONS[k]}<span class="nl" data-l="${esc(l)}"${NAV_CURTO[l] ? ` data-c="${esc(NAV_CURTO[l])}"` : ""}>${esc(l)}</span></button>`).join("")
+    + (atalho ? `<button onclick="abrirFolha('${atalho}')">${ICONS.folha}<span class="nl" data-l="Jorge Meireles" data-c="Meireles">Jorge Meireles</span></button>` : "");
   fitNav();
 }
 /* Encolhe as letras do menu até todos os nomes caberem (o número de separadores muda de pessoa para pessoa) */
