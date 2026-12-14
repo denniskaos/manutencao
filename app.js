@@ -648,7 +648,10 @@ function otRow(o, hideCondo){
   return `<div class="prow" onclick="openOt('${o.id}')"><span class="mono pd">${esc(numOt(o) || "")}</span><span class="pn">${pr}${isTrab(o) ? "<i class=ico-wrench></i>" : ""}${esc(o.titulo)}${isExt(o) ? " <i class=ico-lift></i>" : ""}<small>${esc(sub)}</small></span>${est}<span class="badge ${late ? "b-red" : ""}" style="white-space:nowrap">${o.estado==="concluida" ? fmtDate(o.concluida) : fmtDate(o.data)}</span></div>`;
 }
 let grpOpen = new Set(), listMax = 50;
+let TILE_MODE = false; const TILES = {};
 function grpBlock(key, label, sub, items, extra){
+  if(TILE_MODE){ TILES[key] = { label, sub, ids: items.map(o => o.id), extra: extra || "" };
+    return `<button class="mvb tile" onclick="openTile('${esc(key).replace(/'/g, "\\'")}')"><span><b>${label} <span class="badge">${items.length}</span></b>${sub ? `<small>${sub}</small>` : ""}</span></button>`; }
   const aberto = grpOpen.has(key);
   return `<details class="pgrp" ${aberto ? "open" : ""} ontoggle="grpToggle('${esc(key)}', this.open)"><summary><span class="pg-t">${label}</span><span class="badge">${items.length}</span>${sub ? `<span class="pg-s">${sub}</span>` : ""}</summary>${aberto ? `${extra || ""}<div class="plist">${items.map(o => otRow(o)).join("")}</div>` : ""}</details>`;
 }
@@ -719,7 +722,20 @@ function blocosTipo(lista, pref){
   return ks.map(k => { const os = g[k]; const atr = os.filter(o => ativa(o) && o.data && o.data < t).length; const urg = os.filter(o => ativa(o) && isUrg(o)).length;
     return grpBlock(pref + ":" + k, `<i class="ico-${ICO_TIPO[k] || "wrench"}"></i>${esc(k)}`, [urg ? `<span class="warnTxt">${urg} urgente${urg === 1 ? "" : "s"}</span>` : "", atr ? `<span class="warnTxt">${atr} em atraso</span>` : ""].filter(Boolean).join(" · "), os); }).join("");
 }
+function openTile(key){
+  const t = TILES[key]; if(!t) return;
+  const items = t.ids.map(id => S.ots[id]).filter(Boolean);
+  openSheet(`${t.label} <span class="mono" style="font-weight:500;color:var(--muted)">${items.length}</span>`, `${t.sub ? `<div style="font-size:13px;color:var(--muted);margin-bottom:6px">${t.sub}</div>` : ""}${t.extra}<div class="plist">${items.map(o => otRow(o)).join("") || emptyBox("Nada aqui.")}</div>`, () => openTile(key));
+}
 function viewInicio(){
+  if(IS_ADMIN && ME === DANIEL_ID && !TILE_MODE){
+    TILE_MODE = true; let h; try{ h = viewInicio(); } finally { TILE_MODE = false; }
+    h = h.replace(/(<button class="mvb tile"[\s\S]*?<\/button>\s*)+/g, m => `<div class="mvg">${m}</div>`);
+    // Resumos e Entrega de material passam para a fila de ações
+    h = h.replace(/<button class="btn sm" onclick="openResumos\(\)">[\s\S]*?<\/button><button class="btn sm" onclick="openSaidaDireta\(\)">[\s\S]*?<\/button>/, "")
+         .replace('<button class="btn" onclick="openBatchPrint()">', '<button class="btn" onclick="openResumos()"><i class=ico-clip></i>Resumos</button><button class="btn" onclick="openSaidaDireta()"><i class=ico-box></i>Entrega de material</button><button class="btn" onclick="openBatchPrint()">');
+    return h;
+  }
   const t = today();
   if(!IS_ADMIN){
     const mine = otsSorted();
@@ -4080,7 +4096,7 @@ function agNaoGuardar(id){
   closeSheet(); toast("Passou para " + fmtDate(dia) + ".");
 }
 
-Object.assign(window, { updOt, ctPrintLoc, openLocStock, openStockTudo, openMovs, mvSet, mvMais, openRegContagem, rcSet, rcRever, rcGuardar, openContagem, ctTog, ctSet, printContagem, rqVoltar, openLotacao, guardarLotacao, mrSemana, openMinhaReq, printMinhaReq, openRequisicao, entregarRequisicao, printRequisicao, rqMudar, rqSemana, rqSet, cdmPor, agTec, agSugerir, agLimpar, agSemana, agSel, agPor, agCelula, agTirar, agDrop, agNaoAbrir, agNaoGuardar, condoSync, condoAbrir, avalAbrir, pedirOrc, setOrc, orcAprovar, orcRecusarAbrir, orcRecusar, fhModo, fhTog, fhDia, fhApagarSel, ftProcurar, jtAbrir, fecharTratada, openFecharTratadas, ftDesenhar, ftUma, ftTodas, ftFechar, markNotifsRead, batchUma, batchGrupo, batchTodas, go, tarefaRapida, setFolhaVer, printSemana, printPeriodo, fecharFolha, abrirFolha, openHora, hTot, guardarHora, apagarHora, openFolha, printFolha, openDeclaracao, printDeclaracao, setFolhaHoras, fhMover, mpkAbrir, mpkLista, mpkEscolher, geoInfo, geoAqui, guardarAqui, detetarPredio, mudarLocalMeteo, procLocalMeteo, escolherLocalMeteo, usarLocalizacaoMeteo, togAlmoco, mudarForn, procCondoF, sugMat, verPredio, openResumos, svcTab, setSoRegMat, poeServico, cdmVoltar, naoTerminado, setFalta, horaDia, limparHoras, tirarDia, maisDia, twDiasMud, onTempo, ajudaNotificacoes, origemEntrega, verAcessos, abrirAcessos, escolherCondo, setOculto, openDesativar, desativarPassar, setZonaResp, passarZona, atribuirPorZona, armMat, togMat, onGrpSel, mudarGrupo, empresaTexto, empresaGuardar, empresaLogo, openEntrega, apagarEntrega, confirmarApagarEntrega, guiaPronta, render, renderListOnly, openSheet, closeSheet, armDelete, filterCondoSel, onCondoChange,
+Object.assign(window, { openTile, updOt, ctPrintLoc, openLocStock, openStockTudo, openMovs, mvSet, mvMais, openRegContagem, rcSet, rcRever, rcGuardar, openContagem, ctTog, ctSet, printContagem, rqVoltar, openLotacao, guardarLotacao, mrSemana, openMinhaReq, printMinhaReq, openRequisicao, entregarRequisicao, printRequisicao, rqMudar, rqSemana, rqSet, cdmPor, agTec, agSugerir, agLimpar, agSemana, agSel, agPor, agCelula, agTirar, agDrop, agNaoAbrir, agNaoGuardar, condoSync, condoAbrir, avalAbrir, pedirOrc, setOrc, orcAprovar, orcRecusarAbrir, orcRecusar, fhModo, fhTog, fhDia, fhApagarSel, ftProcurar, jtAbrir, fecharTratada, openFecharTratadas, ftDesenhar, ftUma, ftTodas, ftFechar, markNotifsRead, batchUma, batchGrupo, batchTodas, go, tarefaRapida, setFolhaVer, printSemana, printPeriodo, fecharFolha, abrirFolha, openHora, hTot, guardarHora, apagarHora, openFolha, printFolha, openDeclaracao, printDeclaracao, setFolhaHoras, fhMover, mpkAbrir, mpkLista, mpkEscolher, geoInfo, geoAqui, guardarAqui, detetarPredio, mudarLocalMeteo, procLocalMeteo, escolherLocalMeteo, usarLocalizacaoMeteo, togAlmoco, mudarForn, procCondoF, sugMat, verPredio, openResumos, svcTab, setSoRegMat, poeServico, cdmVoltar, naoTerminado, setFalta, horaDia, limparHoras, tirarDia, maisDia, twDiasMud, onTempo, ajudaNotificacoes, origemEntrega, verAcessos, abrirAcessos, escolherCondo, setOculto, openDesativar, desativarPassar, setZonaResp, passarZona, atribuirPorZona, armMat, togMat, onGrpSel, mudarGrupo, empresaTexto, empresaGuardar, empresaLogo, openEntrega, apagarEntrega, confirmarApagarEntrega, guiaPronta, render, renderListOnly, openSheet, closeSheet, armDelete, filterCondoSel, onCondoChange,
   doLogin, logout, enablePush, openPerfil, savePerfil, changePw, newUser, createUser, openPessoa, savePessoa, resetPw, setAtivo, copyText,
   exportJSON, exportCSV, openNotifs, editCondo, saveCondo, delCondo, openCondo, editEquip, saveEquip, delEquip, openEquip,
   editPlan, savePlan, openPlan, genFromPlan, editOt, saveOt, assignOt, setEstado, toggleCk, addPart, rmPart, onNotes, onTempo,
