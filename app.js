@@ -2946,8 +2946,8 @@ async function printHtml(html){
     // mede com as mesmas medidas da impressão (letra e margens da folha)
     const antes = pa.style.cssText; const mm = 96 / 25.4;
     for(const el of fits){
-      const deitado = el.classList.contains("deitado"); const maxH = (deitado ? 210 : 297) * mm;
-      pa.style.cssText = `display:block;position:absolute;left:-10000px;top:0;width:${deitado ? 297 : 210}mm;visibility:hidden;font:11pt/1.4 "IBM Plex Sans",Arial,sans-serif`; el.style.zoom = ""; el.style.padding = "14mm"; el.style.boxSizing = "border-box"; const h = el.offsetHeight; el.style.padding = ""; el.style.boxSizing = ""; const lim = isIOS ? 0.84 : 0.95; /* o iPhone junta margens e cabeçalho próprios */ if(h > maxH * (lim + 0.02)) el.style.zoom = Math.max(0.4, (maxH * lim / h)).toFixed(3); }
+      const deitado = el.classList.contains("deitado"), a5 = el.classList.contains("a5"); const maxH = (a5 ? 210 : deitado ? 210 : 297) * mm;
+      pa.style.cssText = `display:block;position:absolute;left:-10000px;top:0;width:${a5 ? 148 : deitado ? 297 : 210}mm;visibility:hidden;font:11pt/1.4 "IBM Plex Sans",Arial,sans-serif`; el.style.zoom = ""; el.style.padding = a5 ? "36mm 11mm 20mm" : "14mm"; el.style.boxSizing = "border-box"; const h = el.offsetHeight; el.style.padding = ""; el.style.boxSizing = ""; const lim = isIOS ? 0.84 : 0.95; /* o iPhone junta margens e cabeçalho próprios */ if(h > maxH * (lim + 0.02)) el.style.zoom = Math.max(0.4, (maxH * lim / h)).toFixed(3); }
     pa.style.cssText = antes;
   }
   try{ window.print(); }catch(_){ toast("Este dispositivo não permite imprimir daqui. Use o computador."); }
@@ -3523,20 +3523,9 @@ const rqNumNome = (ini, nome) => { const d = new Date(ini + "T12:00:00"); const 
 function mrSemana(d){ openMinhaReq(addDays(mrIni, d)); }
 async function printMinhaReq(){
   if(!mrDados || !mrDados.carrinha) return;
-  const num = rqNumNome(mrIni, mrDados.nome); const fim = addDays(mrIni, 6); const L = mrLinhas(); const temLot = L.some(x => x.lot != null);
+  const num = rqNumNome(mrIni, mrDados.nome);
   const ent = {}; for(const e of (mrDados.entregue || []).filter(e => (e.obs || "").includes("Requisição " + num))) ent[e.c] = (ent[e.c] || 0) + Number(e.q);
-  const tr = L.reduce((s, x) => s + x.pedir, 0);
-  await printHtml(`<div class="pr prh fit1">${prhCab("Requisição de material", "Nº " + esc(num), "Material gasto de " + fmtDate(mrIni) + " a " + fmtDate(fim))}
-    <table class="dcl-t" style="margin:6mm 0 4mm"><tbody>
-      <tr><td class="l"><b>Data do pedido</b></td><td class="l">${fmtDate(today())}</td><td class="l"><b>Estado</b></td><td class="l">${Object.keys(ent).length ? "Entregue" : "Por entregar"}</td></tr>
-      <tr><td class="l"><b>Destino / local</b></td><td class="l" colspan="3">${esc(mrDados.nome)}</td></tr>
-      <tr><td class="l"><b>Quem solicita</b></td><td class="l">${esc(nm(ME))}</td><td class="l"><b>Quem valida / autoriza</b></td><td class="l" style="min-width:45mm"></td></tr></tbody></table>
-    <table class="dcl-t"><thead><tr><th class="l">Cód. artigo</th><th class="l">Descrição do material</th>${temLot ? "<th>Lotação</th><th>Tem</th>" : ""}<th>Gastou</th><th>Qtd. requisitada</th><th>Qtd. entregue</th><th>Qtd. em falta</th></tr></thead>
-      <tbody>${L.map(x => `<tr><td class="l">${esc(x.c)}</td><td class="l">${esc(x.nome)}</td>${temLot ? `<td>${x.lot != null ? numTxt(x.lot) : ""}</td><td>${numTxt(x.tem)}</td>` : ""}<td>${numTxt(x.gasto)}</td><td class="b">${numTxt(x.pedir)}</td><td>${ent[x.c] != null ? numTxt(ent[x.c]) : ""}</td><td>${ent[x.c] != null && x.pedir - ent[x.c] > 0 ? numTxt(x.pedir - ent[x.c]) : ""}</td></tr>`).join("")}</tbody>
-      <tfoot><tr><td class="l" colspan="${temLot ? 5 : 3}">TOTAL</td><td>${numTxt(tr)}</td><td></td><td></td></tr></tfoot></table>
-    <div style="margin-top:6mm;font-size:10pt"><b>Observações:</b><div style="border-bottom:1px solid #999;height:7mm"></div><div style="border-bottom:1px solid #999;height:7mm"></div></div>
-    <div style="display:flex;gap:20mm;margin-top:14mm;font-size:9.5pt"><div style="flex:1;border-top:1px solid #000;padding-top:2mm;text-align:center">O técnico</div><div style="flex:1;border-top:1px solid #000;padding-top:2mm;text-align:center">Quem entregou</div></div>
-  </div>`);
+  await printHtml(reqDocHtml({ num, ini: mrIni, estado: Object.keys(ent).length ? "Entregue" : "Por entregar", destino: mrDados.nome, quem: nm(ME), linhas: mrLinhas(), ent, obs: "" }));
 }
 async function entregarRequisicao(){
   if(rqJaEntregue(rqCar, rqIni).length){ toast("Esta requisição já foi entregue."); return; }
@@ -3547,23 +3536,27 @@ async function entregarRequisicao(){
   S.stk.mov.push(...(data || []).map(fromRow)); toast("Entrega registada: " + rows.length + " artigo(s) passaram para " + locNome(rqCar) + ".");
   render(); openRequisicao(rqIni, rqCar);
 }
+/* folha da requisição (A5, papel timbrado) */
+function reqDocHtml(o){
+  // depois de entregue, o stock da carrinha já subiu: a quantidade pedida foi a que faltava antes da entrega
+  o.linhas = o.linhas.map(x => o.ent[x.c] != null ? { ...x, pedir: x.pedir + Number(o.ent[x.c]) } : x);
+  const temLot = o.linhas.some(x => x.lot != null);
+  const tr = o.linhas.reduce((s, x) => s + x.pedir, 0), te = o.linhas.reduce((s, x) => s + (o.ent[x.c] != null ? Number(o.ent[x.c]) : 0), 0), temEnt = o.linhas.some(x => o.ent[x.c] != null);
+  return `<div class="pr a5 fit1"><div class="rq-tit">REQUISIÇÃO DE MATERIAL</div><div class="rq-sub">Nº ${esc(o.num)} · material gasto de ${fmtDate(o.ini)} a ${fmtDate(addDays(o.ini, 6))}</div>
+    <table class="rq-kv"><tr><td class="k">Data do pedido</td><td>${fmtDate(today())}</td><td class="k">Estado</td><td>${esc(o.estado)}</td></tr>
+      <tr><td class="k">Destino / local</td><td colspan="3">${esc(o.destino)}</td></tr>
+      <tr><td class="k">Quem solicita</td><td>${esc(o.quem)}</td><td class="k">Valida / autoriza</td><td style="min-width:28mm"></td></tr></table>
+    <table class="rq-t"><thead><tr><th class="l">Cód. artigo</th><th class="l">Descrição</th>${temLot ? "<th>Lotação</th><th>Tem</th>" : ""}<th>Gastou</th><th>Qtd. requis.</th><th>Qtd. entreg.</th><th>Em falta</th></tr></thead>
+      <tbody>${o.linhas.map(x => { const e = o.ent[x.c]; return `<tr><td class="l cod">${esc(x.c)}</td><td class="l">${esc(x.nome)}</td>${temLot ? `<td>${x.lot != null ? numTxt(x.lot) : ""}</td><td>${numTxt(x.tem)}</td>` : ""}<td>${numTxt(x.gasto)}</td><td class="b">${numTxt(x.pedir)}</td><td>${e != null ? numTxt(e) : ""}</td><td>${e != null && x.pedir - e > 0 ? numTxt(x.pedir - e) : ""}</td></tr>`; }).join("") || `<tr><td colspan="8">Nada a repor.</td></tr>`}</tbody>
+      <tfoot><tr><td class="l" colspan="${temLot ? 5 : 3}">TOTAL</td><td>${numTxt(tr)}</td><td>${temEnt ? numTxt(te) : ""}</td><td>${temEnt && tr - te > 0 ? numTxt(tr - te) : ""}</td></tr></tfoot></table>
+    <div class="rq-obs"><b>Observações:</b> ${esc(o.obs || "")}<div></div><div></div></div>
+    <div class="rq-ass"><div>O técnico</div><div>Quem entregou</div></div></div>`;
+}
 async function printRequisicao(){
-  const fim = addDays(rqIni, 6); const loc = S.stk.locais[rqCar] || {}; const feito = rqJaEntregue(rqCar, rqIni);
-  const ent = {}; if(feito.length) for(const m of feito) ent[m.codigo] = (ent[m.codigo] || 0) + Number(m.qtd); else Object.assign(ent, rqEnt);
-  const L = rqLinhas(rqCar, rqIni).filter(x => x.pedir > 0 || x.gasto > 0 || ent[x.c]); const temLot = L.some(x => x.lot != null);
-  const tr = L.reduce((s, x) => s + x.pedir, 0), te = L.reduce((s, x) => s + (Number(ent[x.c]) || 0), 0);
-  const obs = val("rq_obs");
-  await printHtml(`<div class="pr prh fit1">${prhCab("Requisição de material", "Nº " + esc(rqNum(rqIni, rqCar)), "Material gasto de " + fmtDate(rqIni) + " a " + fmtDate(fim))}
-    <table class="dcl-t" style="margin:6mm 0 4mm"><tbody>
-      <tr><td class="l"><b>Data do pedido</b></td><td class="l">${fmtDate(today())}</td><td class="l"><b>Estado</b></td><td class="l">${feito.length ? "Entregue a " + fmtDate(feito[0].data) : "Por entregar"}</td></tr>
-      <tr><td class="l"><b>Destino / local</b></td><td class="l" colspan="3">${esc(loc.nome || "")}</td></tr>
-      <tr><td class="l"><b>Quem solicita</b></td><td class="l">${esc(loc.tecnico ? nm(loc.tecnico) : "")}</td><td class="l"><b>Quem valida / autoriza</b></td><td class="l" style="min-width:45mm"></td></tr></tbody></table>
-    <table class="dcl-t"><thead><tr><th class="l">Cód. artigo</th><th class="l">Descrição do material</th>${temLot ? "<th>Lotação</th><th>Tem</th>" : ""}<th>Gastou</th><th>Qtd. requisitada</th><th>Qtd. entregue</th><th>Qtd. em falta</th></tr></thead>
-      <tbody>${L.map(x => { const e = Number(ent[x.c]) || 0; return `<tr><td class="l">${esc(x.c)}</td><td class="l">${esc(x.nome)}</td>${temLot ? `<td>${x.lot != null ? numTxt(x.lot) : ""}</td><td>${numTxt(x.tem)}</td>` : ""}<td>${numTxt(x.gasto)}</td><td class="b">${numTxt(x.pedir)}</td><td>${numTxt(e)}</td><td>${x.pedir - e > 0 ? numTxt(x.pedir - e) : ""}</td></tr>`; }).join("") || `<tr><td colspan="8">Nada a repor.</td></tr>`}</tbody>
-      <tfoot><tr><td class="l" colspan="${temLot ? 5 : 3}">TOTAL</td><td>${numTxt(tr)}</td><td>${numTxt(te)}</td><td>${tr - te > 0 ? numTxt(tr - te) : ""}</td></tr></tfoot></table>
-    <div style="margin-top:6mm;font-size:10pt"><b>Observações:</b> ${esc(obs || "")}<div style="border-bottom:1px solid #999;height:7mm"></div><div style="border-bottom:1px solid #999;height:7mm"></div></div>
-    <div style="display:flex;gap:20mm;margin-top:14mm;font-size:9.5pt"><div style="flex:1;border-top:1px solid #000;padding-top:2mm;text-align:center">O técnico</div><div style="flex:1;border-top:1px solid #000;padding-top:2mm;text-align:center">Quem entregou</div></div>
-  </div>`);
+  const loc = S.stk.locais[rqCar] || {}; const feito = rqJaEntregue(rqCar, rqIni);
+  const ent = {}; if(feito.length) for(const m of feito) ent[m.codigo] = (ent[m.codigo] || 0) + Number(m.qtd);
+  const linhas = rqLinhas(rqCar, rqIni).filter(x => x.pedir > 0 || x.gasto > 0 || ent[x.c]);
+  await printHtml(reqDocHtml({ num: rqNum(rqIni, rqCar), ini: rqIni, estado: feito.length ? "Entregue a " + fmtDate(feito[0].data) : "Por entregar", destino: loc.nome || "", quem: loc.tecnico ? nm(loc.tecnico) : "", linhas, ent, obs: val("rq_obs") }));
 }
 /* ---------- novo trabalho feito no local (formulário único) ---------- */
 let twLines = [], twFotos = [];
