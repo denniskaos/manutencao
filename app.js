@@ -731,7 +731,7 @@ function viewInicio(){
     <h3>Para hoje e em atraso</h3>
     ${hoje.length ? porTipo(hoje, "tph:hoje") : `<div class="list">${emptyBox("Não tem ordens para hoje.")}</div>`}
     ${prox.length?`<h3>Próximas</h3>${porTipo(prox.slice(0,20), "tph:prox")}`:""}
-    <div class="actions" style="margin-top:18px"><button class="btn dark" onclick="openTrabalho()">+ Novo trabalho</button></div>
+    <div class="actions" style="margin-top:18px;flex-wrap:wrap"><button class="btn dark" onclick="openTrabalho()">+ Novo trabalho</button><button class="btn" onclick="openMinhaReq()"><i class=ico-clip></i>A minha requisição de material</button></div>
     <p style="font-size:13px;color:var(--muted);margin-top:6px">Fez um trabalho num prédio? Registe-o aqui com o material, as horas e as fotos.</p>`;
   }
   const ots = Object.values(S.ots);
@@ -3473,6 +3473,44 @@ function openRequisicao(ini, car){
 function rqMudar(car){ rqEnt = {}; openRequisicao(rqIni, car); }
 function rqSemana(d){ rqEnt = {}; openRequisicao(addDays(rqIni, d), rqCar); }
 function rqSet(c, inp){ const v = inp.value === "" ? 0 : Number(inp.value); rqEnt[c] = v; const g = rqGasto(rqCar, rqIni)[c] || 0; const f = inp.closest("tr").querySelector(".rqf"); if(f) f.textContent = numTxt(Math.max(0, g - v)); }
+/* técnico: consulta a requisição da sua carrinha (só quantidades, sem preços) */
+let mrIni = "", mrDados = null;
+async function openMinhaReq(ini){
+  mrIni = ini || mrIni || addDays(segDe(today()), -7);
+  const { data, error } = await sb.rpc("minha_requisicao", { ini: mrIni }); if(error) return writeErr(error);
+  mrDados = data || {};
+  if(!mrDados.carrinha){ openSheet("Requisição de material", `<div class="list">${emptyBox("Não tem nenhuma carrinha atribuída. Fale com o escritório.")}</div>`); return; }
+  const g = mrDados.gasto || {}; const num = rqNumNome(mrIni, mrDados.nome);
+  const ent = (mrDados.entregue || []).filter(e => (e.obs || "").includes("Requisição " + num));
+  const cods = Object.keys(g).sort((a, b) => ((S.mat[a] || {}).ordem ?? 999) - ((S.mat[b] || {}).ordem ?? 999));
+  const fim = addDays(mrIni, 6);
+  openSheet("A minha requisição de material", `
+    <div class="fh-nav"><button class="btn sm" onclick="mrSemana(-7)">‹</button><div><b>Semana ${fmtDate(mrIni).slice(0, 5)} a ${fmtDate(fim).slice(0, 5)}</b><span>${esc(mrDados.nome)}</span></div><button class="btn sm" onclick="mrSemana(7)">›</button></div>
+    <div style="font-size:13px;color:var(--muted);margin:4px 0 10px">Nº <b class="mono">${esc(num)}</b> · A app preenche sozinha com o material que registou nas suas ordens desta semana. Se faltar alguma coisa, é porque não ficou registado na ordem.</div>
+    ${ent.length ? `<div class="note"><i class=ico-check></i> Entregue a ${fmtDate(ent[0].d)}: ${ent.map(e => `${numTxt(e.q)}× ${esc((S.mat[e.c] || {}).nome || e.c)}`).join(" · ")}</div>` : cods.length ? `<div class="note">Por entregar — entregue esta folha no escritório.</div>` : ""}
+    ${cods.length ? `<div class="panel"><div class="parts">${cods.map(c => `<div class="part"><span class="n">${esc((S.mat[c] || {}).nome || c)}</span><span class="mono"><b>${numTxt(g[c])}</b></span></div>`).join("")}</div></div>` : `<div class="list">${emptyBox("Não gastou material nesta semana.")}</div>`}
+    <div class="actions"><span class="sp"></span>${cods.length ? `<button class="btn pri" onclick="printMinhaReq()"><i class=ico-print></i>Imprimir</button>` : ""}</div>`);
+}
+const rqNumNome = (ini, nome) => { const d = new Date(ini + "T12:00:00"); const j = new Date(d.getFullYear(), 0, 4); const w = 1 + Math.round(((d - j) / 864e5 - 3 + (j.getDay() + 6) % 7) / 7); return `${d.getFullYear()}-S${String(w).padStart(2, "0")}-${String(nome || "").replace(/^Carrinha (\d+).*/, "C$1")}`; };
+function mrSemana(d){ openMinhaReq(addDays(mrIni, d)); }
+async function printMinhaReq(){
+  if(!mrDados || !mrDados.carrinha) return;
+  const g = mrDados.gasto || {}; const num = rqNumNome(mrIni, mrDados.nome); const fim = addDays(mrIni, 6);
+  const ent = {}; for(const e of (mrDados.entregue || []).filter(e => (e.obs || "").includes("Requisição " + num))) ent[e.c] = (ent[e.c] || 0) + Number(e.q);
+  const cods = Object.keys(g).sort((a, b) => ((S.mat[a] || {}).ordem ?? 999) - ((S.mat[b] || {}).ordem ?? 999));
+  const tg = cods.reduce((s, c) => s + Number(g[c]), 0);
+  await printHtml(`<div class="pr prh fit1">${prhCab("Requisição de material", "Nº " + esc(num), "Material gasto de " + fmtDate(mrIni) + " a " + fmtDate(fim))}
+    <table class="dcl-t" style="margin:6mm 0 4mm"><tbody>
+      <tr><td class="l"><b>Data do pedido</b></td><td class="l">${fmtDate(today())}</td><td class="l"><b>Estado</b></td><td class="l">${Object.keys(ent).length ? "Entregue" : "Por entregar"}</td></tr>
+      <tr><td class="l"><b>Destino / local</b></td><td class="l" colspan="3">${esc(mrDados.nome)}</td></tr>
+      <tr><td class="l"><b>Quem solicita</b></td><td class="l">${esc(nm(ME))}</td><td class="l"><b>Quem valida / autoriza</b></td><td class="l" style="min-width:45mm"></td></tr></tbody></table>
+    <table class="dcl-t"><thead><tr><th class="l">Cód. artigo</th><th class="l">Descrição do material</th><th>Qtd. requisitada</th><th>Qtd. entregue</th><th>Qtd. em falta</th></tr></thead>
+      <tbody>${cods.map(c => `<tr><td class="l">${esc(c)}</td><td class="l">${esc((S.mat[c] || {}).nome || c)}</td><td class="b">${numTxt(g[c])}</td><td>${ent[c] != null ? numTxt(ent[c]) : ""}</td><td>${ent[c] != null && g[c] - ent[c] > 0 ? numTxt(g[c] - ent[c]) : ""}</td></tr>`).join("")}</tbody>
+      <tfoot><tr><td class="l" colspan="2">TOTAL</td><td>${numTxt(tg)}</td><td></td><td></td></tr></tfoot></table>
+    <div style="margin-top:6mm;font-size:10pt"><b>Observações:</b><div style="border-bottom:1px solid #999;height:7mm"></div><div style="border-bottom:1px solid #999;height:7mm"></div></div>
+    <div style="display:flex;gap:20mm;margin-top:14mm;font-size:9.5pt"><div style="flex:1;border-top:1px solid #000;padding-top:2mm;text-align:center">O técnico</div><div style="flex:1;border-top:1px solid #000;padding-top:2mm;text-align:center">Quem entregou</div></div>
+  </div>`);
+}
 async function entregarRequisicao(){
   const g = rqGasto(rqCar, rqIni); if(rqJaEntregue(rqCar, rqIni).length){ toast("Esta requisição já foi entregue."); return; }
   const orig = rqOrigem(rqCar); const n = rqNum(rqIni, rqCar); const obs = ("Requisição " + n + " " + (val("rq_obs") || "")).trim();
@@ -3864,7 +3902,7 @@ function agNaoGuardar(id){
   closeSheet(); toast("Passou para " + fmtDate(dia) + ".");
 }
 
-Object.assign(window, { openRequisicao, entregarRequisicao, printRequisicao, rqMudar, rqSemana, rqSet, cdmPor, agTec, agSugerir, agLimpar, agSemana, agSel, agPor, agCelula, agTirar, agDrop, agNaoAbrir, agNaoGuardar, condoSync, condoAbrir, avalAbrir, pedirOrc, setOrc, orcAprovar, orcRecusarAbrir, orcRecusar, fhModo, fhTog, fhDia, fhApagarSel, ftProcurar, jtAbrir, fecharTratada, openFecharTratadas, ftDesenhar, ftUma, ftTodas, ftFechar, markNotifsRead, batchUma, batchGrupo, batchTodas, go, tarefaRapida, setFolhaVer, printSemana, printPeriodo, fecharFolha, abrirFolha, openHora, hTot, guardarHora, apagarHora, openFolha, printFolha, openDeclaracao, printDeclaracao, setFolhaHoras, fhMover, mpkAbrir, mpkLista, mpkEscolher, geoInfo, geoAqui, guardarAqui, detetarPredio, mudarLocalMeteo, procLocalMeteo, escolherLocalMeteo, usarLocalizacaoMeteo, togAlmoco, mudarForn, procCondoF, sugMat, verPredio, openResumos, svcTab, setSoRegMat, poeServico, cdmVoltar, naoTerminado, setFalta, horaDia, limparHoras, tirarDia, maisDia, twDiasMud, onTempo, ajudaNotificacoes, origemEntrega, verAcessos, abrirAcessos, escolherCondo, setOculto, openDesativar, desativarPassar, setZonaResp, passarZona, atribuirPorZona, armMat, togMat, onGrpSel, mudarGrupo, empresaTexto, empresaGuardar, empresaLogo, openEntrega, apagarEntrega, confirmarApagarEntrega, guiaPronta, render, renderListOnly, openSheet, closeSheet, armDelete, filterCondoSel, onCondoChange,
+Object.assign(window, { mrSemana, openMinhaReq, printMinhaReq, openRequisicao, entregarRequisicao, printRequisicao, rqMudar, rqSemana, rqSet, cdmPor, agTec, agSugerir, agLimpar, agSemana, agSel, agPor, agCelula, agTirar, agDrop, agNaoAbrir, agNaoGuardar, condoSync, condoAbrir, avalAbrir, pedirOrc, setOrc, orcAprovar, orcRecusarAbrir, orcRecusar, fhModo, fhTog, fhDia, fhApagarSel, ftProcurar, jtAbrir, fecharTratada, openFecharTratadas, ftDesenhar, ftUma, ftTodas, ftFechar, markNotifsRead, batchUma, batchGrupo, batchTodas, go, tarefaRapida, setFolhaVer, printSemana, printPeriodo, fecharFolha, abrirFolha, openHora, hTot, guardarHora, apagarHora, openFolha, printFolha, openDeclaracao, printDeclaracao, setFolhaHoras, fhMover, mpkAbrir, mpkLista, mpkEscolher, geoInfo, geoAqui, guardarAqui, detetarPredio, mudarLocalMeteo, procLocalMeteo, escolherLocalMeteo, usarLocalizacaoMeteo, togAlmoco, mudarForn, procCondoF, sugMat, verPredio, openResumos, svcTab, setSoRegMat, poeServico, cdmVoltar, naoTerminado, setFalta, horaDia, limparHoras, tirarDia, maisDia, twDiasMud, onTempo, ajudaNotificacoes, origemEntrega, verAcessos, abrirAcessos, escolherCondo, setOculto, openDesativar, desativarPassar, setZonaResp, passarZona, atribuirPorZona, armMat, togMat, onGrpSel, mudarGrupo, empresaTexto, empresaGuardar, empresaLogo, openEntrega, apagarEntrega, confirmarApagarEntrega, guiaPronta, render, renderListOnly, openSheet, closeSheet, armDelete, filterCondoSel, onCondoChange,
   doLogin, logout, enablePush, openPerfil, savePerfil, changePw, newUser, createUser, openPessoa, savePessoa, resetPw, setAtivo, copyText,
   exportJSON, exportCSV, openNotifs, editCondo, saveCondo, delCondo, openCondo, editEquip, saveEquip, delEquip, openEquip,
   editPlan, savePlan, openPlan, genFromPlan, editOt, saveOt, assignOt, setEstado, toggleCk, addPart, rmPart, onNotes, onTempo,
