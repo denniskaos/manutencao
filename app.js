@@ -3323,7 +3323,7 @@ function viewStock(){
   const movsAll = S.stk.mov.filter(fMov);
   const grp = GRUPOS_MOV.find(g => g[0] === stkTipo) || GRUPOS_MOV[0];
   const movsTipo = grp[2] ? movsAll.filter(m => grp[2].includes(m.tipo)) : movsAll;
-  const movs = movsTipo.slice().sort((a,b) => (b.data||"").localeCompare(a.data||"") || b.id - a.id).slice(0, 60);
+  const movs = movsTipo.slice().sort((a,b) => (b.data||"").localeCompare(a.data||"") || b.id - a.id).slice(0, stkMovN);
   return `<h2>Stock <span style="display:flex;gap:6px;flex-wrap:wrap"><button class="btn sm" onclick="stockExport()"><i class=ico-down></i>Excel</button></span></h2>
   <div class="stats">
     <div class="stat"><b>${numTxt(uni("principal"))}</b><span>Armazém principal</span></div>
@@ -3367,8 +3367,23 @@ function viewStock(){
   <div class="chips" style="margin-top:10px">${GRUPOS_MOV.map(([k, l, ts]) => { const n = ts ? movsAll.filter(m => ts.includes(m.tipo)).length : movsAll.length; return `<button class="chip ${stkTipo===k?"on":""}" onclick="stkTipo='${k}';render()">${l} <span class="mono" style="opacity:.7">${n}</span></button>`; }).join("")}</div>
   ${stkTipo === "carga" && movsTipo.length ? (() => { const pc = {}; for(const m of movsTipo){ pc[m.destino] = (pc[m.destino] || 0) + Number(m.qtd); } return `<div class="panel" style="font-size:14px">Carregado: ${Object.entries(pc).sort((a,b) => ((S.stk.locais[a[0]]||{}).ordem||0) - ((S.stk.locais[b[0]]||{}).ordem||0)).map(([l, q]) => `${esc(locCurto(S.stk.locais[l] || {nome:l,tipo:""}))} <b>${numTxt(q)}</b>`).join(" · ")}</div>`; })() : ""}
   ${stkTipo === "compra" && movsTipo.length ? (() => { const t = movsTipo.filter(m => m.tipo === "compra").reduce((a, m) => a + (Number(m.qtd) || 0) * (Number(m.preco) || 0), 0); return `<div class="panel" style="font-size:14px">Total comprado: <b>${eur(t)}</b> · ${numTxt(movsTipo.filter(m => m.tipo === "compra").reduce((a, m) => a + Number(m.qtd), 0))} un.</div>`; })() : ""}
-  <div class="list">${movs.map(movItem).join("") || emptyBox("Sem movimentos deste tipo.")}</div>
-  ${movsTipo.length > 60 ? '<p style="font-size:13px;color:var(--muted)">A mostrar os 60 mais recentes. Use o filtro ou exporte para ver todos.</p>' : ""}`;
+  ${movs.length ? `<div class="panel" style="padding:0;overflow-x:auto"><table class="mvt"><thead><tr><th>Data</th><th class="r">Qtd.</th><th>Artigo</th><th>Tipo</th><th>De → Para</th><th>Ordem / prédio</th><th>Obs.</th><th></th></tr></thead><tbody>${movs.map(movRow).join("")}</tbody></table></div>` : emptyBox("Sem movimentos deste tipo.")}
+  ${movsTipo.length > movs.length ? `<div class="actions" style="justify-content:center"><button class="btn sm" onclick="stkMovN+=100;render()">Mostrar mais (${movsTipo.length - movs.length})</button></div>` : ""}`;
+}
+let stkMovN = 60;
+const LOC_ABR = id => { const l = S.stk.locais[id]; return l ? locCurto(l) : id; };
+function movRow(m){
+  const o = m.ordemId ? S.ots[m.ordemId] : null;
+  const sinal = m.tipo === "ajuste" ? (m.destino ? "+" : "−") : "";
+  const cor = m.tipo === "compra" ? "var(--green)" : m.tipo === "servico" ? "#d97706" : m.tipo === "ajuste" ? (m.destino ? "var(--green)" : "#b42318") : "var(--blue)";
+  const rota = [m.origem ? LOC_ABR(m.origem) : "", m.destino ? LOC_ABR(m.destino) : ""].filter(Boolean).join(" → ");
+  const obra = m.condoId ? ((S.condos[m.condoId] || {}).codigo || cName(m.condoId)) : "";
+  const extra = [m.fornecedor, m.documento, m.preco ? eur(Number(m.preco)) + "/un" : "", m.obs].filter(Boolean).join(" · ");
+  return `<tr><td class="mono">${fmtDate(m.data).slice(0, 5)}</td><td class="r mono b">${sinal}${numTxt(Number(m.qtd))}</td><td>${esc((S.mat[m.codigo] || {}).nome || m.codigo)}</td>
+    <td><span class="mvdot" style="background:${cor}"></span>${esc(TIPOS_MOV[m.tipo] || m.tipo)}</td><td>${esc(rota)}</td>
+    <td>${o ? `<a href="#" onclick="event.preventDefault();openOt('${o.id}')" style="color:var(--blue)">${esc(numOt(o))}</a> ` : ""}<span title="${esc(m.condoId ? cName(m.condoId) : "")}">${esc(obra)}</span></td>
+    <td class="ob" title="${esc(extra)}">${esc(extra)}</td>
+    <td>${m.tipo !== "servico" ? `<button class="mvx" data-label="✕" onclick="event.stopPropagation();armDelete(this,()=>delMov(${m.id}))" aria-label="Apagar">✕</button>` : ""}</td></tr>`;
 }
 function movItem(m){
   const o = m.ordemId ? S.ots[m.ordemId] : null;
@@ -3834,7 +3849,7 @@ function stockExport(){
 
 /* ---------- expor funções usadas no HTML ---------- */
 Object.defineProperty(window, 'stkLoc', { get: () => stkLoc, set: v => { stkLoc = v; } }); for(const [k, g, st] of [['matQ', () => matQ, v => { matQ = v; }], ['matSel', () => matSel, v => { matSel = v; }], ['otOrig', () => otOrig, v => { otOrig = v; }], ['condoPend', () => condoPend, v => { condoPend = v; }], ['listMax', () => listMax, v => { listMax = v; }], ['prevF', () => prevF, v => { prevF = v; }], ['prevTec', () => prevTec, v => { prevTec = v; }], ['prevQ', () => prevQ, v => { prevQ = v; }], ['prevOpen', () => prevOpen, v => { prevOpen = v; }]]) Object.defineProperty(window, k, { get: g, set: st });
-Object.defineProperty(window, 'stkTipo', { get: () => stkTipo, set: v => { stkTipo = v; } }); Object.defineProperty(window, 'stkPer', { get: () => stkPer, set: v => { stkPer = v; } }); Object.defineProperty(window, 'stkMovF', { get: () => stkMovF, set: v => { stkMovF = v; } }); Object.defineProperty(window, 'movLines', { get: () => movLines }); Object.defineProperty(window, 'twLines', { get: () => twLines }); Object.defineProperty(window, 'twFotos', { get: () => twFotos });
+Object.defineProperty(window, 'stkMovN', { get: () => stkMovN, set: v => { stkMovN = v; } }); Object.defineProperty(window, 'stkTipo', { get: () => stkTipo, set: v => { stkTipo = v; } }); Object.defineProperty(window, 'stkPer', { get: () => stkPer, set: v => { stkPer = v; } }); Object.defineProperty(window, 'stkMovF', { get: () => stkMovF, set: v => { stkMovF = v; } }); Object.defineProperty(window, 'movLines', { get: () => movLines }); Object.defineProperty(window, 'twLines', { get: () => twLines }); Object.defineProperty(window, 'twFotos', { get: () => twFotos });
 /* ---------- planeamento semanal (agenda) — em teste: só contas com "ve_plano" ---------- */
 const VE_PLANO = () => !!(S.equipa[ME] || {}).vePlano;
 const AG_MAX = 3, AG_CAP = 360, AG_MIN = 60, AG_MESMO = 30;
