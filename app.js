@@ -1315,7 +1315,7 @@ function natalMensagem(){
     <h2>Boas Festas${nome ? ", " + esc(nome) : ""}!</h2>
     <p>Obrigado pelo trabalho e pela dedicação ao longo de 2026.</p>
     <p>A FLAT Condomínios deseja-lhe a si e à sua família um <b>Feliz Natal</b> e um <b>Próspero Ano Novo</b>.</p>
-    <div class="nm-ass">Daniel Ferraz · FLAT Condomínios</div>
+    <div class="nm-ass">FLAT Condomínios</div>
     <button class="btn dark" onclick="this.closest('.natal-msg').remove()">Obrigado!</button>
   </div>`;
   d.addEventListener("click", e => { if(e.target === d) d.remove(); });
