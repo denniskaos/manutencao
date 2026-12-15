@@ -1971,7 +1971,17 @@ async function printDeclaracao(tec){
   // "Deixar detergentes" (em qualquer prédio) também conta como manutenção
   const ePool = h => (!h.condoId && /^(reuni[aã]o de manuten[cç][aã]o|manuten[cç][aã]o)$/i.test((h.local || "").trim())) || /\b(deixar|levar|entregar)\s+(os\s+)?detergentes?\b/i.test(h.descricao || "");
   const lin = {}; const pool = {};
-  for(const h of l){ const s0 = segDe(h.dia); if(ePool(h)){ pool[s0] = (pool[s0] || 0) + h.minutos; continue; } const k = localHC(h); (lin[k] ||= {}); lin[k][s0] = (lin[k][s0] || 0) + h.minutos; }
+  // Enfeites de Natal: repartidos pelos prédios da semana; se a semana tem menos de 3 prédios, passa tudo para a semana seguinte,
+  // e cada semana só recebe no máximo tantas horas de Natal quantas as horas feitas em prédios (o resto passa para a seguinte). A última semana fica com o que sobrar.
+  const eNatal = h => ePool(h) && /natal|enfeite/i.test((h.descricao || "") + " " + (h.local || ""));
+  const natal = {};
+  for(const h of l){ const s0 = segDe(h.dia); if(eNatal(h)){ natal[s0] = (natal[s0] || 0) + h.minutos; continue; } if(ePool(h)){ pool[s0] = (pool[s0] || 0) + h.minutos; continue; } const k = localHC(h); (lin[k] ||= {}); lin[k][s0] = (lin[k][s0] || 0) + h.minutos; }
+  { const ws = [...new Set([...sems, ...Object.keys(natal)])].sort(); let transp = 0;
+    ws.forEach((s0, i) => { const tem = transp + (natal[s0] || 0); if(!tem) return;
+      const alvo = Object.keys(lin).filter(k => lin[k][s0] > 0 && !/^(armaz|escrit)/i.test(k));
+      const hp = alvo.reduce((a, k) => a + lin[k][s0], 0);
+      const cap = i === ws.length - 1 ? Infinity : (alvo.length < 3 ? 0 : Math.floor(hp / 30) * 30);
+      const q = Math.min(tem, cap); if(q > 0) pool[s0] = (pool[s0] || 0) + q; transp = tem - q; }); }
   for(const s0 of Object.keys(pool)){
     let resto = pool[s0]; const alvo = Object.keys(lin).filter(k => lin[k][s0] > 0 && !/^(armaz|escrit)/i.test(k));
     if(!alvo.length){ const k = "Manutenção"; (lin[k] ||= {}); lin[k][s0] = (lin[k][s0] || 0) + resto; continue; }
