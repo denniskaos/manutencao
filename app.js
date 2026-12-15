@@ -1293,7 +1293,7 @@ function empresaLogo(inp){
   img.src = url;
 }
 function render(){
-  document.documentElement.classList.toggle("fundoC", ME === DANIEL_ID);
+  document.documentElement.classList.add("fundoC");
   if(mode === "ok" && ME) snapDepois();
   renderNav(); renderWho();
   { const nv = document.getElementById("navver"); if(nv && VERSAO) nv.textContent = "Versão " + VERSAO; }
