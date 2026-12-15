@@ -35,7 +35,7 @@ nav{padding-bottom:max(3px, calc(env(safe-area-inset-bottom) - 16px));flex-direc
 :root{
   --bg:#f3f1ec; --card:#fff; --ink:#1d2125; --muted:#6b7177; --line:#e2ded6;
   --head:#1f2a30; --accent:#e8892b; --accent-ink:#fff;
-  --red:#c8412f; --red-bg:#fbe9e5; --amber:#b7700c; --amber-bg:#fdf1dc;
+  --red:#c8412f; --red-bg:#fbe9e5; --amber:#9a5b06; --amber-bg:#fdf1dc;
   --green:#2f7d4f; --green-bg:#e3f2e8; --blue:#2c6aa0; --blue-bg:#e3eef8;
   --r:12px;
 }
@@ -123,7 +123,7 @@ table.stk td:first-child,table.stk th:first-child{position:sticky;left:0;backgro
 table.stk th:first-child{background:#faf8f4}
 table.stk tr:hover td{background:#fbf8f2}
 .mvg{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:8px;margin-bottom:16px}.mvb{display:flex;align-items:center;gap:10px;background:var(--card);border:1px solid var(--line);border-radius:12px;padding:11px 13px;text-align:left;cursor:pointer;font:inherit;color:inherit}.mvb:hover{border-color:#cfc8bc}.mvb i{width:20px;height:20px;opacity:.6;flex:none}.mvb b{display:block;font-weight:600;font-size:14px}.mvb small{color:var(--muted);font-size:12.5px}
-.mvb small.mvneg{color:#b42318;display:block}.mvb small.mvfal{color:#b45309;display:block}
+.mvb small.mvneg{color:#b42318;display:block}.mvb small.mvfal{color:var(--amber);display:block}
 #avisoVersao{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(84px + env(safe-area-inset-bottom));z-index:9999;background:#1f2a30;color:#fff;border-radius:12px;padding:10px 12px 10px 16px;display:flex;gap:12px;align-items:center;font-size:14px;box-shadow:0 6px 20px rgba(0,0,0,.25)}#avisoVersao button{background:#f0a23b;color:#1f2a30;border:0;border-radius:8px;padding:7px 12px;font:inherit;font-weight:700;cursor:pointer}
 .mvb.tile{align-items:flex-start}.mvb.tile b .badge{margin-left:4px;font-size:11px}.mvb.tile small{display:block}
 .pnov h2{margin-bottom:6px}.pnov .actions{margin:2px 0 8px!important}.pnov .stats{margin-bottom:4px}.pnov .stat{padding:8px 12px}.pnov .stat b{font-size:22px}
@@ -573,7 +573,7 @@ a.btn{text-decoration:none;color:var(--ink);display:inline-flex;align-items:cent
 <nav><div class="in" id="nav"></div><div class="navver" id="navver"></div></nav>
 <div class="scrim" id="scrim"><div class="sheet" id="sheet"></div></div>
 <div class="toast" id="toast"></div>
-<script src="config.js?v=234"></script>
-<script type="module" src="app.js?v=234"></script>
+<script src="config.js?v=235"></script>
+<script type="module" src="app.js?v=235"></script>
 </body>
 </html>
