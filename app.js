@@ -1292,13 +1292,44 @@ function empresaLogo(inp){
   img.onerror = () => toast("Não foi possível ler a imagem.");
   img.src = url;
 }
+// Natal: tema e mensagem de boas festas (por agora só para o Daniel ver)
+const NATAL = () => !!ME && ME === DANIEL_ID && today() <= "2027-01-06";
+let natalVisto = false;
+function natalTema(){
+  const on = NATAL(); document.documentElement.classList.toggle("natal", on);
+  const h1 = document.querySelector("header h1"); if(!h1) return;
+  let g = h1.querySelector(".gorro");
+  if(on && !g){ h1.insertAdjacentHTML("afterbegin", `<svg class="gorro" viewBox="0 0 40 30" aria-hidden="true"><path d="M6 24 C10 10 20 3 31 6 C27 9 25 14 26 22 Z" fill="#c8102e"/><circle cx="33" cy="6" r="4" fill="#fff"/><rect x="3" y="21" width="27" height="7" rx="3.5" fill="#fff"/></svg>`); }
+  if(!on && g) g.remove();
+}
+function natalMensagem(){
+  if(!NATAL() || natalVisto) return;
+  let ja = false; try{ ja = sessionStorage.getItem("natal-msg") === "1"; }catch(e){}
+  natalVisto = true; if(ja) return;
+  try{ sessionStorage.setItem("natal-msg", "1"); }catch(e){}
+  const nome = (nm(ME) || "").split(" ")[0];
+  const d = document.createElement("div"); d.className = "natal-msg";
+  d.innerHTML = `<div class="nm-card" role="dialog" aria-label="Boas Festas">
+    <div class="nm-neve" aria-hidden="true"></div>
+    <svg class="nm-arv" viewBox="0 0 60 70" aria-hidden="true"><polygon points="30,4 33,11 41,11 35,16 37,24 30,19 23,24 25,16 19,11 27,11" fill="#f2b632"/><path d="M30 18 L46 40 H38 L52 58 H8 L22 40 H14 Z" fill="#1d6b45"/><rect x="26" y="58" width="8" height="9" fill="#7a4b2a"/><circle cx="24" cy="44" r="2.4" fill="#c8102e"/><circle cx="36" cy="50" r="2.4" fill="#f2b632"/><circle cx="31" cy="34" r="2.2" fill="#c8102e"/><circle cx="18" cy="54" r="2.2" fill="#f2b632"/><circle cx="42" cy="54" r="2.2" fill="#c8102e"/></svg>
+    <h2>Boas Festas${nome ? ", " + esc(nome) : ""}!</h2>
+    <p>Obrigado pelo trabalho e pela dedicação ao longo de 2026.</p>
+    <p>A FLAT Condomínios deseja-lhe a si e à sua família um <b>Feliz Natal</b> e um <b>Próspero Ano Novo</b>.</p>
+    <div class="nm-ass">Daniel Ferraz · FLAT Condomínios</div>
+    <button class="btn dark" onclick="this.closest('.natal-msg').remove()">Obrigado!</button>
+  </div>`;
+  d.addEventListener("click", e => { if(e.target === d) d.remove(); });
+  document.body.appendChild(d);
+}
 function render(){
   document.documentElement.classList.add("fundoC");
+  natalTema();
   if(mode === "ok" && ME) snapDepois();
   renderNav(); renderWho();
   { const nv = document.getElementById("navver"); if(nv && VERSAO) nv.textContent = "Versão " + VERSAO; }
   if(mode === "login"){ $("#app").innerHTML = viewLogin(); return; }
   if(mode !== "ok"){ $("#app").innerHTML = viewEstado(); return; }
+  setTimeout(natalMensagem, 600);
   if((!IS_ADMIN || !PREV_ON) && tab === "prev") tab = "inicio";
   if(!IS_ADMIN && tab === "equipa") tab = "inicio";
   if(tab === "stock" && !VE_STOCK()) tab = "inicio";
