@@ -447,6 +447,8 @@ const r2 = v => Math.round(v * 100) / 100;
 const diasDe = o => Array.isArray(o.dias) && o.dias.length ? o.dias : (Number(o.tempo) ? [{ d: o.concluida || o.data || "", m: Number(o.tempo) }] : []);
 const nDias = o => Array.isArray(o.dias) ? new Set(o.dias.filter(x => Number(x.m) > 0).map(x => x.d || "")).size : 0;
 const diaTxt = x => (x.d ? fmtDate(x.d).slice(0, 5) + " " : "") + (x.i && x.f ? x.i + "–" + x.f : fmtTempo(x.m));
+// notas por dia (só quando há mais de um dia): "14/12 — verificar infiltração"
+const notasDias = o => { const l = Array.isArray(o.dias) ? o.dias.filter(x => (x.n || "").trim()) : []; if(new Set((o.dias || []).map(x => x.d || "")).size < 2) return []; return l.map(x => (x.d ? fmtDate(x.d).slice(0, 5) + " — " : "") + x.n.trim()); };
 const tempoTxt = o => fmtTempo(o.tempo) + (nDias(o) > 1 ? ` em ${nDias(o)} dias` : "");
 const diasTxt = o => { const l = Array.isArray(o.dias) ? o.dias.filter(x => Number(x.m) > 0) : []; if(!(l.length > 1 || l.some(x => x.i))) return "";
   // vários períodos no mesmo dia ficam juntos: "18/11 09:00–12:00 e 14:00–17:00"
@@ -2851,7 +2853,7 @@ function diasRows(lista, onch, semData, comX){
   const x_ = onch.replace(/"/g, "&quot;");
   return lista.map(x => `<div class="drow" data-onch="${x_}"${x.sa ? ' data-sa="1"' : ""}>
     <div class="dl1">${semData ? "" : `<input type="date" class="dd" value="${esc(x.d || today())}" onchange="${onch}">`}<input type="number" min="0" class="dh" value="${Math.floor((x.m || 0) / 60)}" onchange="limparHoras(this);${onch}"><span class="dlab">h</span><input type="number" min="0" max="59" step="5" class="dm" value="${(x.m || 0) % 60}" onchange="limparHoras(this);${onch}"><span class="dlab">min</span>${!semData && (comX || lista.length > 1) ? `<button type="button" class="btn sm" onclick="tirarDia(this)" aria-label="Tirar dia">✕</button>` : ""}</div>
-    <div class="dl2"><span class="dlab">ou das</span><input type="time" class="di" value="${esc(x.i || "")}" onchange="horaDia(this)"><span class="dlab">às</span><input type="time" class="df" value="${esc(x.f || "")}" onchange="horaDia(this)"></div><div class="dalm">${almTxt(x)}</div></div>`).join("");
+    <div class="dl2"><span class="dlab">ou das</span><input type="time" class="di" value="${esc(x.i || "")}" onchange="horaDia(this)"><span class="dlab">às</span><input type="time" class="df" value="${esc(x.f || "")}" onchange="horaDia(this)"></div><div class="dalm">${almTxt(x)}</div><div class="dl3"><input class="dn" maxlength="200" placeholder="O que fez neste dia" value="${esc(x.n || "")}" onchange="${onch}"></div></div>`).join("");
 }
 // Hora de almoço: só se desconta 1 h quando um único período apanha todo o intervalo das 12h00 às 14h00
 // (almoçou algures lá dentro, à hora que for). Quem parte o dia em dois períodos (ex.: 9–13 e 14–18) não tem desconto.
@@ -2881,7 +2883,11 @@ function tirarDia(btn){ const r = btn.closest(".drow"); const box = r.parentNode
 function correrOnch(r){ const f = r.dataset.onch; if(f) (new Function(f.replace(/&quot;/g, '"')))(); }
 function lerDias(elId){ const el = document.getElementById(elId); if(!el) return [];
   return [...el.querySelectorAll(".drow")].map(r => { const o = { d: (r.querySelector(".dd") || {}).value || "", m: (parseInt(r.querySelector(".dh").value) || 0) * 60 + (parseInt(r.querySelector(".dm").value) || 0) };
-    const a = r.querySelector(".di").value, b = r.querySelector(".df").value; if(a && b){ o.i = a; o.f = b; if(r.dataset.sa === "1" && apanhaAlmoco(a, b)) o.sa = true; } return o; }); }
+    const a = r.querySelector(".di").value, b = r.querySelector(".df").value; if(a && b){ o.i = a; o.f = b; if(r.dataset.sa === "1" && apanhaAlmoco(a, b)) o.sa = true; } const n = r.querySelector(".dn"); if(n && n.value.trim()) o.n = n.value.trim(); return o; }); }
+// a nota de cada dia só aparece quando há mais de um dia diferente
+function diasMulti(box){ if(!box) return; const ds = new Set([...box.querySelectorAll(".drow .dd")].map(i => i.value)); box.classList.toggle("multi", ds.size > 1); }
+document.addEventListener("change", e => { const b = e.target.closest && e.target.closest(".drow"); if(b) diasMulti(b.parentNode); }, true);
+new MutationObserver(() => document.querySelectorAll("#t_dias, #tw_dias").forEach(diasMulti)).observe(document.documentElement, { childList: true, subtree: true });
 function maisDia(elId, mesmo){
   const el = document.getElementById(elId); if(!el) return; const rows = el.querySelectorAll(".drow"); const ult = rows.length ? (rows[rows.length - 1].querySelector(".dd") || {}).value : "";
   let nd = today(); if(mesmo && ult) nd = ult; else if(ult && ult >= today()){ const t = new Date(ult + "T12:00:00"); t.setDate(t.getDate() + 1); nd = iso(t); }
@@ -2893,7 +2899,7 @@ function maisDia(elId, mesmo){
 }
 // rascunho das linhas de dias que ainda não têm horas (para não desaparecerem quando o ecrã se redesenha)
 let DIAS_RASC = {};
-const normDias = a => JSON.stringify((a || []).map(x => [x.d || "", Number(x.m) || 0, x.i || "", x.f || "", !!x.sa]));
+const normDias = a => JSON.stringify((a || []).map(x => [x.d || "", Number(x.m) || 0, x.i || "", x.f || "", !!x.sa, x.n || ""]));
 function diasParaMostrar(o, id){
   const base = o.dias && o.dias.length ? o.dias : [{ d: o.concluida || o.data || today(), m: Number(o.tempo) || 0 }];
   const r = DIAS_RASC[id]; if(!r) return base;
@@ -3084,6 +3090,7 @@ function reportText(id){
   if(o.semCusto === true) L.push("", "ACOMPANHAMENTO DE EMPRESA EXTERNA — SEM CUSTO", "Empresa: " + (o.empresa || "—"), "Indicado: " + (o.acompNota || "—"));
   if(o.extra && o.soMaterial !== true) L.push("", "Manutenção extra: " + EXTRAS[o.extra]);
   if(o.tempo) L.push("", "Tempo gasto: " + tempoTxt(o) + (diasTxt(o) ? " (" + diasTxt(o) + ")" : ""));
+  if(notasDias(o).length) L.push("", "Trabalho por dia:", ...notasDias(o));
   if(!isExt(o)) L.push("Serviço: " + (o.estado === "concluida" ? "terminado" : "por terminar" + (o.falta ? " — falta: " + o.falta : "")));
   if(IS_ADMIN){ const v = valores(o); L.push("", "VALORES", "Materiais: " + eur(v.mat)); if(v.so) L.push("Só aplicação de material", "TOTAL: " + eur(v.total)); else L.push("Mão de obra (" + moTxtFora(o) + "): " + eur(v.mo), "Deslocação (" + deslTxtFora(v) + "): " + eur(v.desl), ...(v.ex ? [EXTRAS[v.exTipo] + ": " + eur(v.ex)] : []), "TOTAL: " + eur(v.total)); }
   if((o.fotos||[]).length) L.push("", "Fotografias registadas: " + o.fotos.length);
@@ -3137,7 +3144,7 @@ function reportHtml(o, withPhotos = true){
     <h2>Intervenção</h2>
     <table class="prkv">${row("Tipo", tipoNome(o.tipo))}${row("Urgência", (PRIOR[o.prioridade]||PRIOR.media)[0])}${row("Pedido por", o.solicitante)}
       ${row("Equipamento", e ? e.nome + (e.local ? " (" + e.local + ")" : "") + ([e.marca,e.modelo].filter(Boolean).length ? " — " + [e.marca,e.modelo].filter(Boolean).join(" ") : "") : "")}${row("Zona / fração", o.zona)}
-      ${row("Técnico", o.tecnico ? nm(o.tecnico) : "")}${row("Data prevista", o.data ? fmtDate(o.data) : "")}${row("Data de conclusão", o.concluida ? fmtDate(o.concluida) : "")}${row("Tempo gasto", tempo)}${row("Serviço", o.estado === "concluida" ? "Terminado" : "Por terminar" + (o.falta ? " — falta: " + o.falta : ""))}${o.soMaterial===true?row("Observação", "Só aplicação de material"):""}${o.extra && o.soMaterial!==true?row("Manutenção extra", EXTRAS[o.extra]):""}</table>
+      ${row("Técnico", o.tecnico ? nm(o.tecnico) : "")}${row("Data prevista", o.data ? fmtDate(o.data) : "")}${row("Data de conclusão", o.concluida ? fmtDate(o.concluida) : "")}${row("Tempo gasto", tempo)}${row("Trabalho por dia", notasDias(o).join(" · "))}${row("Serviço", o.estado === "concluida" ? "Terminado" : "Por terminar" + (o.falta ? " — falta: " + o.falta : ""))}${o.soMaterial===true?row("Observação", "Só aplicação de material"):""}${o.extra && o.soMaterial!==true?row("Manutenção extra", EXTRAS[o.extra]):""}</table>
     ${o.descricao?`<h2>Descrição da avaria / pedido</h2><div class="txt">${esc(o.descricao)}</div>`:""}
     ${ck.length?`<h2>Verificações</h2><table>${ck.map(x => `<tr><td style="width:34px;text-align:center">${x.ok?"✔":"✘"}</td><td>${esc(x.t)}</td></tr>`).join("")}</table>`:""}
     ${pc.length ? (IS_ADMIN
@@ -3428,7 +3435,7 @@ function gecondExcel(){
     r.n++; r.min += v.so ? 0 : (Number(o.tempo) || 0); r.nd += v.nd; r.mo += v.mo; r.desl += v.desl; r.ex += v.ex; r.mat += v.mat; r.tot += v.total;
     const serv = r2(v.mo + v.desl + v.ex);
     const matLanca = !duarte && (o.pecas || []).some(x => !matDestino(x).compra);
-    let dsc = (o.notas || "").replace(/^Responsável no Gecond:.*$/gm, "").replace(/^Orçamento não avançou.*$/gm, "").trim();
+    let dsc = (o.notas || notasDias(o).map(t => t.replace(/^\d\d\/\d\d — /, "")).join("; ") || "").replace(/^Responsável no Gecond:.*$/gm, "").replace(/^Orçamento não avançou.*$/gm, "").trim();
     if(matLanca) dsc = dsc.replace(/\s*[,;]?\s*(e\s+)?(a\s+|o\s+)?(entrega|fornecimento)\s+(de|do|da|dos|das)\s+[^,.;!\n]*/gi, "").replace(/\s+([,.;!])/g, "$1").replace(/([.!])[.,;]+/g, "$1").replace(/^[,;\s]+|[,;\s]+$/g, "").trim();   // o material vai numa linha própria
     if(serv > 0) linha(o, RUB_MANUT, descServico(dsc || o.titulo), fornServico(tec), serv, ref + (v.tt ? " (tarifa própria)" : ""));
     if(!duarte && (o.pecas || []).length){
