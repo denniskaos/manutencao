@@ -49,12 +49,12 @@ const COLS = {
   condominos: ["id","condoId","fracao","nome","telefone","email","notas"],
   equipamentos: ["id","condoId","nome","tipo","local","marca","modelo","serie","empresa","notas"],
   planos: ["id","titulo","condoId","equipId","zona","tecnico","periodo","inicio","ultima","checklist"],
-  ordens: ["id","titulo","condoId","equipId","zona","tecnico","tipo","prioridade","estado","data","solicitante","descricao","checklist","pecas","fotos","notas","tempo","planId","criada","criadaEm","criadoPor","deFolha","atribuida","atribuidaEm","atribuidoPor","concluida","concluidaEm","concluidoPor","deslocacoes","soMaterial","empresa","contactada","refExterna","extra","origemStock","dias","falta","jaTratada","orcDe","orcEnviado","orcValor","orcEmpresa","orcNota","agendaDia","agendaOrdem","agendaAdiada","agendaMotivo"],
+  ordens: ["id","titulo","condoId","equipId","zona","tecnico","tipo","prioridade","estado","data","solicitante","descricao","checklist","pecas","fotos","notas","tempo","planId","criada","criadaEm","criadoPor","deFolha","atribuida","atribuidaEm","atribuidoPor","concluida","concluidaEm","concluidoPor","deslocacoes","soMaterial","empresa","contactada","refExterna","extra","origemStock","dias","falta","jaTratada","orcDe","orcEnviado","orcValor","orcEmpresa","orcNota","agendaDia","agendaOrdem","agendaAdiada","agendaMotivo","semCusto","acompNota"],
 };
 const NULLABLE = new Set(["origemStock","equipId","tecnico","planId","data","inicio","ultima","criada","criadaEm","criadoPor","atribuida","atribuidaEm","atribuidoPor","concluida","concluidaEm","concluidoPor","contactada","orcEnviado","orcValor","orcDe","orcEmpresa","agendaDia","agendaOrdem","agendaMotivo"]);
 const snake = k => k.replace(/[A-Z]/g, m => "_" + m.toLowerCase());
 const camel = k => k.replace(/_([a-z])/g, (_, c) => c.toUpperCase());
-function toRow(table, o){ const r = {}; for(const k of COLS[table]){ if(!(k in o)) continue; let v = o[k]; if(NULLABLE.has(k) && (v === "" || v === undefined)) v = null; if(k === "periodo" || k === "tempo" || k === "agendaAdiada") v = Number(v) || 0; if(k === "deslocacoes") v = (v === "" || v === undefined) ? 1 : (Number(v) || 0); if(k === "soMaterial" || k === "jaTratada" || k === "deFolha") v = v === true; r[snake(k)] = v; } return r; }
+function toRow(table, o){ const r = {}; for(const k of COLS[table]){ if(!(k in o)) continue; let v = o[k]; if(NULLABLE.has(k) && (v === "" || v === undefined)) v = null; if(k === "periodo" || k === "tempo" || k === "agendaAdiada") v = Number(v) || 0; if(k === "deslocacoes") v = (v === "" || v === undefined) ? 1 : (Number(v) || 0); if(k === "soMaterial" || k === "jaTratada" || k === "deFolha" || k === "semCusto") v = v === true; r[snake(k)] = v; } return r; }
 function fromRow(r){ const o = {}; for(const k in r){ const v = r[k]; o[camel(k)] = v === null ? "" : v; } return o; }
 
 /* ---------- estado ---------- */
@@ -459,7 +459,8 @@ const deslTxtFora = v => v.tt ? "incluída" : v.nd + (v.nd === 1 ? " deslocaçã
 const moTxt = (o, v) => v.tt ? `${tempoTxt(o)} · ${eur(v.tt.hora1)} 1.ª hora + ${eur(v.tt.hora)}/h seguintes` : `${tempoTxt(o)} × ${eur(S.tarifas.hora)}/h`;
 function valores(o){
   if(isExt(o)) return { mat: 0, mo: 0, nd: 0, desl: 0, so: false, ext: true, ex: 0, exTipo: "", total: 0 };
-  if(o.jaTratada) return { mat: 0, mo: 0, nd: 0, desl: 0, so: false, ext: false, jt: true, ex: 0, exTipo: "", total: 0 };   // feita antes da app: não tem valores
+  if(o.jaTratada) return { mat: 0, mo: 0, nd: 0, desl: 0, so: false, ext: false, jt: true, ex: 0, exTipo: "", total: 0 };
+  if(o.semCusto === true) return { mat: 0, mo: 0, nd: 0, desl: 0, so: false, ext: false, sc: true, ex: 0, exTipo: "", total: 0 };   // acompanhamento de empresa externa: não se cobra   // feita antes da app: não tem valores
   const mat = r2(partsTotal(o.pecas || []));
   const horas = (Number(o.tempo) || 0) / 60;
   const so = o.soMaterial === true || smOt(o);   // técnicos que só registam material: mão de obra vem noutra folha
@@ -2110,6 +2111,8 @@ async function setTarifa(k, v){
   if(error) return writeErr(error);
   S.tarifas = t; render(); toast("Tarifa guardada: " + eur(n));
 }
+function setSemCusto(id, on){ updOt(id, { semCusto: !!on }); toast(on ? "Marcada como acompanhamento sem custo." : "Desmarcada."); }
+function setAcomp(id, campo, v){ const o = S.ots[id]; if(!o) return; const t = String(v || "").trim(); if((o[campo] || "") === t) return; updOt(id, { [campo]: t }); }
 function setSoMaterial(id, on){ updOt(id, { soMaterial: !!on }); toast(on ? "Marcada como só entrega de material." : "Desmarcada."); }
 function setDesloc(id, v){ const n = Math.max(0, parseInt(v) || 0); updOt(id, { deslocacoes: n }); }
 function setPartPrice(id, i, v){
@@ -2670,7 +2673,7 @@ function setEstado(id, estado, fromTop){
     // as "fechadas como já feitas" seguem outro caminho e também não pedem horas)
     { const el = document.getElementById("t_dias");
       const min = el ? lerDias("t_dias").reduce((a, x) => a + (x.m || 0), 0) : (Number(o.tempo) || 0);
-      const isento = isExt(o) || o.soMaterial === true || smOt(o);
+      const isento = isExt(o) || o.soMaterial === true || o.semCusto === true || smOt(o);
       if(!isento && Math.max(min, Number(o.tempo) || 0) <= 0){
         toast("Indique o tempo do trabalho antes de concluir.");
         if(el){ el.scrollIntoView({behavior:"smooth", block:"center"}); el.classList.add("falta"); const i = el.querySelector("input:not([type=date])"); if(i) i.focus(); }
@@ -3019,6 +3022,9 @@ function openOt(id){
         <div class="addpart"><input id="p_nome" placeholder="Nome do material" style="${matList().length?"display:none":""}" onkeydown="if(event.key==='Enter')addPart('${id}')"><input id="p_qtd" type="number" min="0" step="any" placeholder="Qtd" onkeydown="if(event.key==='Enter')addPart('${id}')"><button class="btn sm" onclick="addPart('${id}')">Adicionar</button></div>${fatCampos("p")}</div>
       ${sm ? (IS_ADMIN ? `<div class="panel" style="background:#fbf8f2"><b>Valores</b> <span style="font-size:12px;color:var(--muted)">(só material — mão de obra noutra folha)</span><div class="parts" style="margin-top:6px"><div class="part"><span class="n">Materiais</span><span class="mono">${eur(valores(o).mat)}</span></div></div></div>` : "") : `
       <label class="panel" style="display:flex;gap:10px;align-items:center;cursor:pointer"><input type="checkbox" ${o.soMaterial===true?"checked":""} onchange="setSoMaterial('${id}', this.checked)" style="width:22px;height:22px;accent-color:var(--accent)"><span><b>Só aplicação de material</b><br><span style="font-size:13px;color:var(--muted)">Só aplicou material.</span></span></label>
+      <div class="panel"${o.semCusto===true?' style="background:var(--blue-bg)"':""}><label style="display:flex;gap:10px;align-items:center;cursor:pointer"><input type="checkbox" ${o.semCusto===true?"checked":""} ${mine && !locked ? `onchange="setSemCusto('${id}', this.checked)"` : "disabled"} style="width:22px;height:22px;accent-color:var(--accent)"><span><b>Acompanhamento de empresa externa — sem custo</b><br><span style="font-size:13px;color:var(--muted)">Foi só indicar a uma empresa o que tem de fazer. Não se cobra ao condomínio.</span></span></label>
+        ${o.semCusto===true ? `<label class="f" style="margin-top:10px"><span>Empresa</span><input value="${esc(o.empresa||"")}" placeholder="Nome da empresa" ${mine && !locked ? `onchange="setAcomp('${id}','empresa',this.value)"` : "disabled"}></label>
+        <label class="f" style="margin-top:8px"><span>O que lhe foi indicado para fazer</span><textarea rows="3" placeholder="Ex.: substituir o motor do portão da garagem" ${mine && !locked ? `onchange="setAcomp('${id}','acompNota',this.value)"` : "disabled"}>${esc(o.acompNota||"")}</textarea></label>` : ""}</div>
       ${!("extra" in o) ? "" : `<div class="panel"><b>Manutenção extra</b>
         <div class="seg" style="margin-top:6px">${[["","Nenhuma"],["A","Manutenção A"],["E","Manutenção E"]].map(([k,l]) => `<button class="${(o.extra||"")===k?"on":""}" ${mine && !locked ? `onclick="setExtra('${id}','${k}')"` : "disabled"}>${l}${IS_ADMIN && k ? ` <span style="font-weight:400">${eur(extraVal(k))}</span>` : ""}</button>`).join("")}</div></div>`}
       <div class="panel"><b>Tempo gasto</b>${nDias(o) > 1 ? ` <span style="color:var(--muted);font-size:13px">· total ${tempoTxt(o)}</span>` : ""}
@@ -3075,6 +3081,7 @@ function reportText(id){
   if((o.checklist||[]).length){ L.push("", "VERIFICAÇÕES"); o.checklist.forEach(x => L.push((x.ok ? "[x] " : "[ ] ") + x.t)); }
   if((o.pecas||[]).length){ L.push("", "PEÇAS / MATERIAIS"); o.pecas.forEach(x => L.push("- " + partLabel(x) + " × " + x.q + (IS_ADMIN && lineTotal(x) !== null ? "  " + eur(unitPrice(x)) + "/un = " + eur(lineTotal(x)) : ""))); if(IS_ADMIN) L.push("Total materiais: " + eur(partsTotal(o.pecas))); }
   if(o.soMaterial === true) L.push("", "Só aplicação de material.");
+  if(o.semCusto === true) L.push("", "ACOMPANHAMENTO DE EMPRESA EXTERNA — SEM CUSTO", "Empresa: " + (o.empresa || "—"), "Indicado: " + (o.acompNota || "—"));
   if(o.extra && o.soMaterial !== true) L.push("", "Manutenção extra: " + EXTRAS[o.extra]);
   if(o.tempo) L.push("", "Tempo gasto: " + tempoTxt(o) + (diasTxt(o) ? " (" + diasTxt(o) + ")" : ""));
   if(!isExt(o)) L.push("Serviço: " + (o.estado === "concluida" ? "terminado" : "por terminar" + (o.falta ? " — falta: " + o.falta : "")));
@@ -3320,7 +3327,7 @@ async function doBatchPrint(){
       }).join("");
       return `<h2>${esc(nm(t))} <span style="font-weight:400;text-transform:none;letter-spacing:0">— ${os.length} ${os.length===1?"ordem":"ordens"} · ${Math.floor(sum.min/60)}h${pad(sum.min%60)} · ${sum.nd} ${sum.nd===1?"deslocação":"deslocações"}</span></h2>
         <table class="sm"><tr><th style="width:44px">Nº</th><th style="width:66px">Data</th><th style="width:auto">Condomínio</th><th style="width:auto">Trabalho</th><th style="width:auto">Materiais</th><th style="width:62px">Horas</th><th style="width:40px;text-align:center">Desl.</th><th style="width:70px;text-align:right">Valor</th></tr>
-        ${os.map(o => { const v = valores(o); return `<tr><td>${esc(numOt(o))}</td><td>${fmtDate(o.concluida)}</td><td>${esc(cName(condoOf(o)))}</td><td>${esc(o.titulo)}${v.so?" <i>(só material)</i>":""}${v.ext?` <i>(empresa externa${o.empresa?": "+esc(o.empresa):""})</i>`:""}${v.ex?` <b>+ ${EXTRAS[v.exTipo]}</b>`:""}</td><td>${matsTxt(aggMats([o])) || "—"}</td><td>${v.so ? "—" : Math.floor((o.tempo||0)/60) + "h" + pad((o.tempo||0)%60)}</td><td style="text-align:center">${v.nd}</td><td style="text-align:right">${eur(v.total)}</td></tr>`; }).join("")}</table>
+        ${os.map(o => { const v = valores(o); return `<tr><td>${esc(numOt(o))}</td><td>${fmtDate(o.concluida)}</td><td>${esc(cName(condoOf(o)))}</td><td>${esc(o.titulo)}${v.sc?" <i>(acompanhamento — sem custo)</i>":""}${v.so?" <i>(só material)</i>":""}${v.ext?` <i>(empresa externa${o.empresa?": "+esc(o.empresa):""})</i>`:""}${v.ex?` <b>+ ${EXTRAS[v.exTipo]}</b>`:""}</td><td>${matsTxt(aggMats([o])) || "—"}</td><td>${v.so ? "—" : Math.floor((o.tempo||0)/60) + "h" + pad((o.tempo||0)%60)}</td><td style="text-align:center">${v.nd}</td><td style="text-align:right">${eur(v.total)}</td></tr>`; }).join("")}</table>
         <h3 class="sub">Resumo por prédio — ${esc(nm(t))}</h3>
         <table class="sm"><tr><th style="width:auto">Condomínio</th><th style="width:44px;text-align:center">Ordens</th><th style="width:96px">Horas</th><th style="width:44px;text-align:center">Desl.</th><th style="width:auto">Materiais</th><th style="width:72px;text-align:right">Mão de obra</th><th style="width:72px;text-align:right">Deslocação</th><th style="width:62px;text-align:right">Extra A/E</th><th style="width:72px;text-align:right">Materiais</th><th style="width:78px;text-align:right">Total</th></tr>
         ${condoRows}
@@ -3414,7 +3421,7 @@ function gecondExcel(){
       { v: [nota, !cod ? "FALTA o código do prédio" : "", !forn ? "FALTA o fornecedor" : "", valor === null ? "FALTA o preço de algum material" : ""].filter(Boolean).join(" — "), s: st }]); nl++;
   };
   for(const o of list){
-    if(isExt(o)) continue;
+    if(isExt(o) || o.semCusto === true) continue;   // acompanhamento sem custo: não se lança
     const v = valores(o), tec = o.tecnico || "", nome = nm(tec) || "Sem técnico", duarte = /duarte/i.test(nome);
     const ref = `Ocorrência ${numOt(o)} · ${nome} · ${fmtDate(o.concluida)}`;
     const r = (res[nome] ||= { n: 0, min: 0, nd: 0, mo: 0, desl: 0, ex: 0, mat: 0, tot: 0 });
@@ -4337,7 +4344,7 @@ function agNaoGuardar(id){
   closeSheet(); toast("Passou para " + fmtDate(dia) + ".");
 }
 
-Object.assign(window, { openEqSec, openPainelCondo, openTile, updOt, ctPrintLoc, openLocStock, openStockTudo, openMovs, mvSet, mvMais, openRegContagem, rcSet, rcRever, rcGuardar, openContagem, ctTog, ctSet, printContagem, rqVoltar, openLotacao, guardarLotacao, mrSemana, openMinhaReq, printMinhaReq, openRequisicao, entregarRequisicao, printRequisicao, rqMudar, rqSemana, rqSet, cdmPor, agTec, agSugerir, agLimpar, agSemana, agSel, agPor, agCelula, agTirar, agDrop, agNaoAbrir, agNaoGuardar, condoSync, condoAbrir, avalAbrir, pedirOrc, setOrc, orcAprovar, orcRecusarAbrir, orcRecusar, fhModo, fhTog, fhDia, fhApagarSel, ftProcurar, jtAbrir, fecharTratada, openFecharTratadas, ftDesenhar, ftUma, ftTodas, ftFechar, markNotifsRead, batchUma, batchGrupo, batchTodas, go, tarefaRapida, setFolhaVer, printSemana, printPeriodo, fecharFolha, abrirFolha, openHora, hTot, guardarHora, apagarHora, openFolha, printFolha, openDeclaracao, printDeclaracao, setFolhaHoras, fhMover, mpkAbrir, mpkLista, mpkEscolher, geoInfo, geoAqui, guardarAqui, detetarPredio, mudarLocalMeteo, procLocalMeteo, escolherLocalMeteo, usarLocalizacaoMeteo, togAlmoco, mudarForn, procCondoF, sugMat, verPredio, openResumos, svcTab, setSoRegMat, poeServico, cdmVoltar, naoTerminado, setFalta, horaDia, limparHoras, tirarDia, maisDia, twDiasMud, onTempo, ajudaNotificacoes, origemEntrega, verAcessos, abrirAcessos, escolherCondo, setOculto, openDesativar, desativarPassar, setZonaResp, passarZona, atribuirPorZona, armMat, togMat, onGrpSel, mudarGrupo, empresaTexto, empresaGuardar, empresaLogo, openEntrega, apagarEntrega, confirmarApagarEntrega, guiaPronta, render, renderListOnly, openSheet, closeSheet, armDelete, filterCondoSel, onCondoChange,
+Object.assign(window, { setSemCusto, setAcomp, openEqSec, openPainelCondo, openTile, updOt, ctPrintLoc, openLocStock, openStockTudo, openMovs, mvSet, mvMais, openRegContagem, rcSet, rcRever, rcGuardar, openContagem, ctTog, ctSet, printContagem, rqVoltar, openLotacao, guardarLotacao, mrSemana, openMinhaReq, printMinhaReq, openRequisicao, entregarRequisicao, printRequisicao, rqMudar, rqSemana, rqSet, cdmPor, agTec, agSugerir, agLimpar, agSemana, agSel, agPor, agCelula, agTirar, agDrop, agNaoAbrir, agNaoGuardar, condoSync, condoAbrir, avalAbrir, pedirOrc, setOrc, orcAprovar, orcRecusarAbrir, orcRecusar, fhModo, fhTog, fhDia, fhApagarSel, ftProcurar, jtAbrir, fecharTratada, openFecharTratadas, ftDesenhar, ftUma, ftTodas, ftFechar, markNotifsRead, batchUma, batchGrupo, batchTodas, go, tarefaRapida, setFolhaVer, printSemana, printPeriodo, fecharFolha, abrirFolha, openHora, hTot, guardarHora, apagarHora, openFolha, printFolha, openDeclaracao, printDeclaracao, setFolhaHoras, fhMover, mpkAbrir, mpkLista, mpkEscolher, geoInfo, geoAqui, guardarAqui, detetarPredio, mudarLocalMeteo, procLocalMeteo, escolherLocalMeteo, usarLocalizacaoMeteo, togAlmoco, mudarForn, procCondoF, sugMat, verPredio, openResumos, svcTab, setSoRegMat, poeServico, cdmVoltar, naoTerminado, setFalta, horaDia, limparHoras, tirarDia, maisDia, twDiasMud, onTempo, ajudaNotificacoes, origemEntrega, verAcessos, abrirAcessos, escolherCondo, setOculto, openDesativar, desativarPassar, setZonaResp, passarZona, atribuirPorZona, armMat, togMat, onGrpSel, mudarGrupo, empresaTexto, empresaGuardar, empresaLogo, openEntrega, apagarEntrega, confirmarApagarEntrega, guiaPronta, render, renderListOnly, openSheet, closeSheet, armDelete, filterCondoSel, onCondoChange,
   doLogin, logout, enablePush, openPerfil, savePerfil, changePw, newUser, createUser, openPessoa, savePessoa, resetPw, setAtivo, copyText,
   exportJSON, exportCSV, openNotifs, editCondo, saveCondo, delCondo, openCondo, editEquip, saveEquip, delEquip, openEquip,
   editPlan, savePlan, openPlan, genFromPlan, editOt, saveOt, assignOt, setEstado, toggleCk, addPart, rmPart, onNotes, onTempo,
