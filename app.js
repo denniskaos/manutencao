@@ -2666,6 +2666,16 @@ function setEstado(id, estado, fromTop){
     const ck = o.checklist || []; const falta = ck.filter(c => !c.ok).length;
     const btn = document.getElementById("btnConc");
     if(falta && btn && !btn.classList.contains("arm")){ btn.classList.add("arm","danger"); btn.textContent = `Faltam ${falta} verificações — concluir mesmo assim?`; btn.scrollIntoView({behavior:"smooth", block:"center"}); toast(`Faltam ${falta} verificações. Confirme em baixo.`); return; }
+    // não deixar concluir sem horas (exceto: só material, técnicos de folha de horas, resolvidas por empresa externa;
+    // as "fechadas como já feitas" seguem outro caminho e também não pedem horas)
+    { const el = document.getElementById("t_dias");
+      const min = el ? lerDias("t_dias").reduce((a, x) => a + (x.m || 0), 0) : (Number(o.tempo) || 0);
+      const isento = isExt(o) || o.soMaterial === true || smOt(o);
+      if(!isento && Math.max(min, Number(o.tempo) || 0) <= 0){
+        toast("Indique o tempo do trabalho antes de concluir.");
+        if(el){ el.scrollIntoView({behavior:"smooth", block:"center"}); el.classList.add("falta"); const i = el.querySelector("input:not([type=date])"); if(i) i.focus(); }
+        return;
+      } }
     const patch = {estado, concluida: today(), concluidaEm: nowIso(), concluidoPor: ME};
     const pend = pendingPart(); const pn = !!pend; if(pend) patch.pecas = [...(o.pecas||[]), pend];
     const tn = document.getElementById("t_notas"); if(tn && tn.value !== (o.notas||"")){ clearTimeout(notesTimer); patch.notas = tn.value; }
