@@ -1304,9 +1304,11 @@ function natalTema(){
 }
 function natalMensagem(){
   if(!NATAL() || natalVisto) return;
-  let ja = false; try{ ja = sessionStorage.getItem("natal-msg") === "1"; }catch(e){}
+  // só uma vez por pessoa neste aparelho (por ano)
+  const chave = "natal-msg-2026-" + ME;
+  let ja = false; try{ ja = localStorage.getItem(chave) === "1"; }catch(e){}
   natalVisto = true; if(ja) return;
-  try{ sessionStorage.setItem("natal-msg", "1"); }catch(e){}
+  try{ localStorage.setItem(chave, "1"); }catch(e){}
   const nome = (nm(ME) || "").split(" ")[0];
   const d = document.createElement("div"); d.className = "natal-msg";
   d.innerHTML = `<div class="nm-card" role="dialog" aria-label="Boas Festas">
