@@ -3491,7 +3491,20 @@ function viewStock(){
   const grp = GRUPOS_MOV.find(g => g[0] === stkTipo) || GRUPOS_MOV[0];
   const movsTipo = grp[2] ? movsAll.filter(m => grp[2].includes(m.tipo)) : movsAll;
   const movs = movsTipo.slice().sort((a,b) => (b.data||"").localeCompare(a.data||"") || b.id - a.id).slice(0, stkMovN);
-  return `<h2>Stock <span style="display:flex;gap:6px;flex-wrap:wrap"><button class="btn sm" onclick="stockExport()"><i class=ico-down></i>Excel</button></span></h2>
+  const v = vendasPeriodo(stkPer);
+  const pil = (n, l, st) => `<div class="agp"><b${st ? ` style="${st}"` : ""}>${n}</b><span>${l}</span></div>`;
+  const act = (cl, ic, t, sub) => `<button class="mvb tile" onclick="${cl}"><i class="ico-${ic}"></i><span><b>${t}</b><small>${sub}</small></span></button>`;
+  const novo = `<h2>Stock <button class="btn sm" onclick="stockExport()"><i class=ico-down></i>Excel</button></h2>
+  <section class="psec"><h3>Unidades em stock</h3><div class="stpil">${pil(numTxt(uni("principal")), "armazém")}${pil(numTxt(uni("c5arm")), "arm. C5")}${pil(numTxt(carr), "carrinhas")}${pil(numTxt(uni("principal") + uni("c5arm") + carr), `total · ${eur(valor)}`)}</div></section>
+  <section class="psec"><h3>Vendas <span class="stper"><button class="${stkPer==="mes"?"on":""}" onclick="stkPer='mes';render()">Este mês</button><button class="${stkPer==="tudo"?"on":""}" onclick="stkPer='tudo';render()">Desde o início</button></span></h3>
+    <div class="stpil">${pil(numTxt(v.q), "aplicadas")}${pil(eur(v.venda), "vendido")}${pil(eur(v.custo), "custo")}${pil(eur(v.margem), "margem", `color:${v.margem < 0 ? "var(--red)" : "var(--green)"}`)}</div>
+    ${v.semPreco ? `<div style="font-size:12.5px;color:var(--muted);margin-top:4px">${v.semPreco} saída(s) sem preço de venda — defina o preço em Equipa → Tarifas e preços.</div>` : ""}</section>
+  <div class="pgrid" style="margin-top:4px">
+  <section class="psec"><h3>Entradas e saídas</h3><div class="mvg">${act("openMov('compra')", "down", "+ Compra", "do fornecedor")}${act("openMov('carga')", "van", "Carga", "para carrinha")}${act("openMov('transferencia')", "swap", "Arm. C5", "carregar / transferir")}${act("openMov('devolucao')", "undo", "Devolução", "da carrinha")}${act("openSaidaDireta()", "box", "Entrega", "de material")}${act("openMov('ajuste')", "check", "± Ajuste", "corrigir stock")}</div></section>
+  <section class="psec"><h3>Semanal e contagens</h3><div class="mvg">${act("openRequisicao()", "clip", "Requisição", "semanal")}${act("openContagem()", "print", "Folha", "de contagem")}${act("openRegContagem()", "check", "Registar", "contagem")}</div></section>
+  </div>
+`;
+  const velho = `<h2>Stock <span style="display:flex;gap:6px;flex-wrap:wrap"><button class="btn sm" onclick="stockExport()"><i class=ico-down></i>Excel</button></span></h2>
   <div class="stats">
     <div class="stat"><b>${numTxt(uni("principal"))}</b><span>Armazém principal</span></div>
     <div class="stat"><b>${numTxt(uni("c5arm"))}</b><span>Armazém C5</span></div>
@@ -3516,6 +3529,8 @@ function viewStock(){
     <button class="btn" onclick="openContagem()"><i class=ico-clip></i>Folha de contagem</button>
     <button class="btn" onclick="openRegContagem()"><i class=ico-check></i>Registar contagem</button>
   </div>
+`;
+  return `${ESTILO_NOVO() ? `<div class="pnov stk">${novo}</div>` : velho}
   ${baixos.length ? `<div class="note" style="background:var(--red-bg,#fdecea);color:var(--red,#b42318)"><i class=ico-alert></i><b>Repor no armazém:</b> ${baixos.map(a => `${esc(a.nome)} (${numTxt((Q.principal || {})[a.codigo] || 0)} / mín. ${numTxt(Number(a.minimo)||0)})`).join(" · ")}</div>` : ""}
   ${negs.length ? `<div class="note">Stock negativo — falta registar uma carga ou corrigir com um ajuste: ${esc(negs.join(" · "))}</div>` : ""}
   <h3>Stock por local</h3>
