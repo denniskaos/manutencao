@@ -1293,7 +1293,9 @@ function empresaLogo(inp){
   img.src = url;
 }
 // Natal: tema e mensagem de boas festas (por agora só para o Daniel ver)
-const NATAL = () => !!ME && ME === DANIEL_ID && today() <= "2027-01-06";
+// Natal: para o Daniel já; para todos a partir de 15-12-2026 às 23:59 (Lisboa = UTC no inverno); até 6 de janeiro
+const NATAL_DESDE = Date.parse("2026-12-15T23:59:00Z");
+const NATAL = () => !!ME && (ME === DANIEL_ID || Date.now() >= NATAL_DESDE) && today() <= "2027-01-06";
 let natalVisto = false;
 function natalTema(){
   const on = NATAL(); document.documentElement.classList.toggle("natal", on);
