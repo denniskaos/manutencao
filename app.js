@@ -1582,8 +1582,9 @@ function openPessoa(id){
     <div class="panel" style="font-size:14px">E-mail de entrada: <b>${esc(x.email||"")}</b>
       <div class="actions" style="margin-top:10px"><button class="btn" onclick="resetPw('${id}')">Repor palavra-passe</button>
       ${!self && IS_ADMIN && x.papel !== "admin" ? `<button class="btn" onclick="setSoRegMat('${id}', ${!x.soRegistaMaterial})">${x.soRegistaMaterial ? "Registar tudo (tempo, notas, fotos)" : "Só regista material"}</button>` : ""}
+      ${!self && VE_STOCK() ? `<button class="btn" onclick="setVePlano('${id}', ${!x.vePlano})">${x.vePlano ? "Tirar acesso ao Plano" : "Partilhar o Plano"}</button>` : ""}
       ${!self && VE_STOCK() ? `<button class="btn" onclick="setOculto('${id}', ${!x.oculto})"><i class=ico-lock></i>${x.oculto ? "Mostrar a todos" : "Conta de teste (só eu vejo)"}</button>` : ""}
-      ${self?"":`<button class="btn ${x.ativo?"danger":""}" data-label="${x.ativo?"Desativar conta":"Reativar conta"}" onclick="${x.ativo ? `openDesativar('${id}')` : `armDelete(this,()=>setAtivo('${id}',true))`}">${x.ativo?"Desativar conta":"Reativar conta"}</button>`}</div></div>`);
+      ${self?"":`<button class="btn ${x.ativo?"danger":""}" data-label="${x.ativo?"Desativar conta":"Reativar conta"}" onclick="${x.ativo ? `openDesativar('${id}')` : `armDelete(this,()=>setAtivo('${id}',true))`}">${x.ativo?"Desativar conta":"Reativar conta"}</button>`}</div>${!self && VE_STOCK() ? `<div style="font-size:12.5px;color:var(--muted);margin-top:8px">Plano: ${x.vePlano ? (x.papel === "admin" ? "vê o separador Plano (agenda semanal)." : "vê «O meu dia» no Início, com o que lhe planear.") : (x.papel === "admin" ? "não vê o separador Plano." : "não vê o planeamento. Se o ligar, vê «O meu dia» no Início (o separador Plano é só para administrativos).")}</div>` : ""}</div>`);
 }
 async function setTarTec(id){
   if(!VE_STOCK()) return;
@@ -2050,6 +2051,14 @@ async function setSoRegMat(id, v){
   if(error){ if(/so_regista_material/.test(error.message || "")) toast("Falta preparar a base de dados (ficheiro SO_MATERIAL)."); else writeErr(error); return; }
   S.equipa[id] = { ...S.equipa[id], soRegistaMaterial: v }; closeSheet(); render();
   toast(v ? nm(id) + " passa a registar só o material." : nm(id) + " volta a registar tudo.");
+}
+async function setVePlano(id, v){
+  if(!VE_STOCK()) return;
+  const { data, error } = await sb.from("perfis").update({ ve_plano: v }).eq("id", id).select("ve_plano").maybeSingle();
+  if(error){ writeErr(error); return; }
+  if(!data || !!data.ve_plano !== v){ toast("Não foi possível mudar o acesso ao Plano."); return; }
+  S.equipa[id] = { ...S.equipa[id], vePlano: v }; render(); openPessoa(id);
+  toast(v ? nm(id) + " passa a ver o Plano." : nm(id) + " deixa de ver o Plano.");
 }
 async function setOculto(id, oculto){
   if(!VE_STOCK()) return;
@@ -4383,7 +4392,7 @@ Object.assign(window, { openFolhaOc, focFechar, focNaoE, setSemCusto, setAcomp, 
   doLogin, logout, enablePush, openPerfil, savePerfil, changePw, newUser, createUser, openPessoa, savePessoa, resetPw, setAtivo, copyText,
   exportJSON, exportCSV, openNotifs, editCondo, saveCondo, delCondo, openCondo, editEquip, saveEquip, delEquip, openEquip,
   editPlan, savePlan, openPlan, genFromPlan, editOt, saveOt, assignOt, setEstado, toggleCk, addPart, rmPart, onNotes, onTempo,
-  addFotos, rmFoto, viewFoto, openOt, showReport, shareReport, printOt, del, toast, onPartSel, addMat, rmMat, setPreco, setPartPrice, setTarifa, setDesloc, setSoMaterial, editCdm, saveCdm, openBatchPrint, doBatchPrint, gecondExcel, perdaPredio, perdaCopia, perdaApagar, respVisita, perguntaVisita, setWeek, batchCount, openPendPrint, doPendPrint, pendCount, setExt, saveClose, instalarApp, openTrabalho, addTwLine, drawTwLines, saveTrabalho, openSaidaDireta, saveSaidaDireta, openMeteo, loadMeteo, backupCompleto, prevToggle, genPlans, grpToggle, assignMany, setExtra, setTarTec, openMov, addMovLine, saveMov, drawMovLines, delMov, setCarTec, openStockArt, saveStockArt, stockExport, sigClear, sigSave, sigRemove });
+  addFotos, rmFoto, viewFoto, openOt, showReport, shareReport, printOt, del, toast, onPartSel, addMat, rmMat, setPreco, setPartPrice, setTarifa, setDesloc, setSoMaterial, editCdm, saveCdm, openBatchPrint, doBatchPrint, gecondExcel, perdaPredio, perdaCopia, perdaApagar, respVisita, perguntaVisita, setWeek, batchCount, openPendPrint, doPendPrint, pendCount, setExt, saveClose, instalarApp, openTrabalho, addTwLine, drawTwLines, saveTrabalho, openSaidaDireta, saveSaidaDireta, openMeteo, loadMeteo, backupCompleto, prevToggle, genPlans, grpToggle, assignMany, setExtra, setTarTec, openMov, addMovLine, saveMov, drawMovLines, delMov, setCarTec, setVePlano, openStockArt, saveStockArt, stockExport, sigClear, sigSave, sigRemove });
 Object.defineProperty(window, "otFilter", { get: () => otFilter, set: v => { otFilter = v; } });
 Object.defineProperty(window, "condoF", { get: () => condoF, set: v => { condoF = v; } });
 Object.defineProperty(window, "techF", { get: () => techF, set: v => { techF = v; } });
