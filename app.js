@@ -2686,6 +2686,19 @@ function setEstado(id, estado, fromTop){
         if(el){ el.scrollIntoView({behavior:"smooth", block:"center"}); el.classList.add("falta"); const i = el.querySelector("input:not([type=date])"); if(i) i.focus(); }
         return;
       } }
+    // não deixar concluir sem a descrição do que foi feito (notas do técnico ou notas por dia; no acompanhamento sem custo, o que foi indicado à empresa)
+    if(!(isExt(o) || o.soMaterial === true || smOt(o))){
+      const limpa = t => String(t || "").replace(/^Responsável no Gecond:.*$/gm, "").replace(/^\[.*\]$/gm, "").trim();
+      let ok, alvo;
+      if(o.semCusto === true){ const ta = document.querySelector("textarea[placeholder^='Ex.: substituir']"); ok = limpa(ta ? ta.value : o.acompNota).length >= 5; alvo = ta; }
+      else { const tn = document.getElementById("t_notas"); const porDia = lerDias("t_dias").map(x => x.n || "").join(" ");
+        ok = (limpa(tn ? tn.value : o.notas) + " " + limpa(porDia)).trim().length >= 5; alvo = tn; }
+      if(!ok){
+        toast(o.semCusto === true ? "Escreva o que foi indicado à empresa antes de concluir." : "Escreva o que foi feito antes de concluir.");
+        if(alvo){ alvo.scrollIntoView({behavior:"smooth", block:"center"}); alvo.classList.add("falta"); alvo.focus(); }
+        return;
+      }
+    }
     const patch = {estado, concluida: today(), concluidaEm: nowIso(), concluidoPor: ME};
     const pend = pendingPart(); const pn = !!pend; if(pend) patch.pecas = [...(o.pecas||[]), pend];
     const tn = document.getElementById("t_notas"); if(tn && tn.value !== (o.notas||"")){ clearTimeout(notesTimer); patch.notas = tn.value; }
