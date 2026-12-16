@@ -1726,6 +1726,19 @@ const CHEGADA_M = 120, SAIDA_M = 300;
 let geoWatch = null, geoProc = 0, geoTimer = null, geoUltCo = null, geoHorasOk = "", geoDentro = {};
 const horaAgora = () => { const d = new Date(); return String(d.getHours()).padStart(2, "0") + ":" + String(d.getMinutes()).padStart(2, "0"); };
 function predioPerto(lat, lon){ let best = null; for(const c of Object.values(S.condos)){ if(!temGeo(c)) continue; const d = distM(lat, lon, +c.lat, +c.lon); if(d <= CHEGADA_M && (!best || d < best.d)) best = { c, d }; } return best; }
+// Só se dá a chegada a um prédio quando o telemóvel o confirma em 2 leituras com pelo menos 40 s de intervalo,
+// e ignoram-se saltos impossíveis (mais de 2 km em menos de 3 min) — leituras falsas por Wi-Fi/antena.
+let PC_CAND = null, PC_KEY = null, PC_RES = null, PC_ULT = null;
+function pertoConf(co){
+  const key = co.latitude + "," + co.longitude + "," + co.accuracy; if(PC_KEY === key) return PC_RES; PC_KEY = key;
+  const agora = Date.now();
+  if(PC_ULT && agora - PC_ULT.t < 180000 && distM(co.latitude, co.longitude, PC_ULT.la, PC_ULT.lo) > 2000){ PC_ULT = { la: co.latitude, lo: co.longitude, t: agora }; PC_CAND = null; return PC_RES = null; }
+  PC_ULT = { la: co.latitude, lo: co.longitude, t: agora };
+  const p = predioPerto(co.latitude, co.longitude);
+  if(!p){ PC_CAND = null; return PC_RES = null; }
+  if(!PC_CAND || PC_CAND.cid !== p.c.id){ PC_CAND = { cid: p.c.id, t: agora }; return PC_RES = null; }
+  return PC_RES = agora - PC_CAND.t >= 40000 ? p : null;
+}
 const abertaHoje = () => Object.values(S.horas).find(h => h.tecnico === ME && h.dia === today() && h.condoId && !h.saida);
 async function fecharHora(h, sai){
   const m = minEntre(h.entrada, sai);
@@ -1747,7 +1760,7 @@ async function geoPosicao(co){
   setTimeout(perguntaVisita, 400);
   if(!temFolha(ME)){ if(tab === "inicio" && !$("#scrim").classList.contains("open")) render(); return; }
   if(geoHorasOk !== t){ await carregarHoras(ME, segDe(t), addDays(segDe(t), 6)); geoHorasOk = t; }
-  const perto = predioPerto(co.latitude, co.longitude), aberta = abertaHoje(), hh = horaAgora();
+  const perto = pertoConf(co), aberta = abertaHoje(), hh = horaAgora();
   if(perto) geoDentro[perto.c.id] = hh;
   if(aberta){
     const ca = S.condos[aberta.condoId];
@@ -1776,7 +1789,7 @@ const visKey = () => "visitas:" + ME;
 function visitasHoje(){ const v = lsGet(visKey()); return v && v.dia === today() ? v : { dia: today(), l: [] }; }
 const visitaAtual = (v = visitasHoje()) => { const u = v.l[v.l.length - 1]; return u && !u.sai ? u : null; };
 function geoVisita(co){
-  const v = visitasHoje(), hh = horaAgora(), perto = predioPerto(co.latitude, co.longitude), cur = visitaAtual(v);
+  const v = visitasHoje(), hh = horaAgora(), perto = pertoConf(co), cur = visitaAtual(v);
   if(cur){
     if(perto && perto.c.id === cur.cid){ cur.ult = hh; lsSet(visKey(), v); return; }
     const ca = S.condos[cur.cid]; const longe = !ca || !temGeo(ca) || distM(co.latitude, co.longitude, +ca.lat, +ca.lon) > SAIDA_M;
