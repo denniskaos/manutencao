@@ -1152,7 +1152,7 @@ function viewEquipaVelha(){
   ${VE_STOCK() ? empresaPanel() : ""}
   ${IS_ADMIN ? `<h3>Dados</h3>
   <div class="panel" style="font-size:14px">${VE_STOCK() ? `O plano gratuito do Supabase <b>não faz cópias de segurança</b>. Faça uma cópia <b>uma vez por semana</b> e guarde o ficheiro fora do computador (pen, Google Drive, OneDrive ou e-mail para si próprio). Se um dia for preciso, os dados repõem-se a partir deste ficheiro.
-    <div style="margin-top:8px;color:var(--muted)">Última cópia neste aparelho: <b>${ultimaCopia() ? fmtDate(ultimaCopia()) : "nunca"}</b> · Fotografias: ${Object.values(S.ots).reduce((a, o) => a + (o.fotos || []).length, 0)} (cerca de ${Math.round(Object.values(S.ots).reduce((a, o) => a + (o.fotos || []).length, 0) * 0.18)} MB de 1 000 MB gratuitos)</div>
+    <div style="margin-top:8px;color:var(--muted)">Última cópia de segurança: <b>${ultimaCopia() ? fmtDate(ultimaCopia()) : "nunca"}</b> · Fotografias: ${Object.values(S.ots).reduce((a, o) => a + (o.fotos || []).length, 0)} (cerca de ${Math.round(Object.values(S.ots).reduce((a, o) => a + (o.fotos || []).length, 0) * 0.18)} MB de 1 000 MB gratuitos)</div>
     <div style="margin-top:6px;color:var(--muted)">O Supabase suspende projetos gratuitos sem uso durante uma semana — em férias, abra a app pelo menos uma vez por semana.</div>` : `Exportar todas as ordens de trabalho para abrir no Excel.`}
   <div class="actions" style="margin-top:10px">${VE_STOCK() ? `<button class="btn pri" onclick="backupCompleto(this)"><i class=ico-save></i>Fazer cópia de segurança</button>` : ""}<button class="btn" onclick="exportCSV()">Exportar ordens (Excel/CSV)</button></div></div>` : ""}`;
 }
@@ -2130,7 +2130,8 @@ function download(name, text, type){
   const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([text], { type })); a.download = name; document.body.appendChild(a); a.click();
   setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
 }
-const ultimaCopia = () => { try{ return localStorage.getItem("ultimaCopia") || ""; }catch(e){ return ""; } };
+// última cópia de segurança: guardada no servidor (conta para todos os aparelhos); o valor local fica só como recurso
+const ultimaCopia = () => { let l = ""; try{ l = localStorage.getItem("ultimaCopia") || ""; }catch(e){} const sv = (S.empresa && S.empresa.ultima_copia) || ""; return sv > l ? sv : l; };
 async function backupCompleto(btn){
   if(!VE_STOCK()) return;
   if(!IS_ADMIN) return;
@@ -2146,6 +2147,7 @@ async function backupCompleto(btn){
   out.fotos = { quantidade: nf, nota: "As fotografias ficam no Supabase Storage (pasta 'fotos'); este ficheiro guarda só os caminhos." };
   download(`copia-seguranca-manutencao-${today()}.json`, JSON.stringify(out), "application/json");
   try{ localStorage.setItem("ultimaCopia", today()); }catch(e){}
+  try{ if(S.empresa && S.empresa.id != null){ await sb.from("empresa").update({ ultima_copia: today() }).eq("id", S.empresa.id); S.empresa.ultima_copia = today(); } }catch(e){}
   if(btn){ btn.disabled = false; btn.innerHTML = "<i class=ico-save></i>Fazer cópia de segurança"; }
   toast(falhas.length ? "Cópia feita, mas sem: " + falhas.join(", ") : "Cópia de segurança guardada (" + Object.values(out.tabelas).reduce((a, r) => a + r.length, 0) + " registos).");
   render();
@@ -2201,9 +2203,10 @@ function meteoAviso(){
 }
 function copiaBanner(){
   if(!VE_STOCK()) return "";
+  if(/Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent)) return "";   // só no computador
   const u = ultimaCopia(); const dias = u ? diffDays(today(), u) : null;
   if(dias !== null && dias < 7) return "";
-  return `<div class="note" style="display:flex;gap:10px;align-items:center;justify-content:space-between">${u ? `A última cópia de segurança foi há ${dias} dias.` : "Ainda não fez nenhuma cópia de segurança neste aparelho."} <button class="btn sm" onclick="backupCompleto(this)"><i class=ico-save></i>Fazer agora</button></div>`;
+  return `<div class="note" style="display:flex;gap:10px;align-items:center;justify-content:space-between">${u ? `A última cópia de segurança foi há ${dias} dias.` : "Ainda não fez nenhuma cópia de segurança."} <button class="btn sm" onclick="backupCompleto(this)"><i class=ico-save></i>Fazer agora</button></div>`;
 }
 function exportJSON(){
   const data = { exportado_em: nowIso(), condominios: Object.values(S.condos), equipamentos: Object.values(S.equip), planos: Object.values(S.plans), ordens: Object.values(S.ots), equipa: Object.values(S.equipa).map(({id,nome,email,telefone,papel,ativo}) => ({id,nome,email,telefone,papel,ativo})) };
