@@ -1,5 +1,5 @@
 // Service worker: permite instalar a aplicação e receber notificações.
-const CACHE = "manutencao-v251";
+const CACHE = "manutencao-v252";
 const SHELL = ["./", "./index.html", "./app.js?v=183", "./config.js?v=183", "./manifest.webmanifest", "./icone2-192.png", "./icone2-512.png"];
 
 self.addEventListener("install", e => {

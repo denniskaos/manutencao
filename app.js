@@ -1726,8 +1726,10 @@ const CHEGADA_M = 120, SAIDA_M = 300;
 let geoWatch = null, geoProc = 0, geoTimer = null, geoUltCo = null, geoHorasOk = "", geoDentro = {};
 const horaAgora = () => { const d = new Date(); return String(d.getHours()).padStart(2, "0") + ":" + String(d.getMinutes()).padStart(2, "0"); };
 function predioPerto(lat, lon){ let best = null; for(const c of Object.values(S.condos)){ if(!temGeo(c)) continue; const d = distM(lat, lon, +c.lat, +c.lon); if(d <= CHEGADA_M && (!best || d < best.d)) best = { c, d }; } return best; }
-// Só se dá a chegada a um prédio quando o telemóvel o confirma em 2 leituras com pelo menos 40 s de intervalo,
-// e ignoram-se saltos impossíveis (mais de 2 km em menos de 3 min) — leituras falsas por Wi-Fi/antena.
+// Chegada a um prédio só com leituras boas e repetidas:
+//  - cada leitura tem de ter precisão de 50 m ou melhor e ficar a menos de 80 m do ponto do prédio (distância + erro ≤ 130 m);
+//  - são precisas 3 leituras seguidas no mesmo prédio, ao longo de pelo menos 2 minutos;
+//  - ignoram-se saltos impossíveis (mais de 2 km em menos de 3 min), típicos de posições falsas por Wi-Fi/antena.
 let PC_CAND = null, PC_KEY = null, PC_RES = null, PC_ULT = null;
 function pertoConf(co){
   const key = co.latitude + "," + co.longitude + "," + co.accuracy; if(PC_KEY === key) return PC_RES; PC_KEY = key;
@@ -1735,9 +1737,11 @@ function pertoConf(co){
   if(PC_ULT && agora - PC_ULT.t < 180000 && distM(co.latitude, co.longitude, PC_ULT.la, PC_ULT.lo) > 2000){ PC_ULT = { la: co.latitude, lo: co.longitude, t: agora }; PC_CAND = null; return PC_RES = null; }
   PC_ULT = { la: co.latitude, lo: co.longitude, t: agora };
   const p = predioPerto(co.latitude, co.longitude);
-  if(!p){ PC_CAND = null; return PC_RES = null; }
-  if(!PC_CAND || PC_CAND.cid !== p.c.id){ PC_CAND = { cid: p.c.id, t: agora }; return PC_RES = null; }
-  return PC_RES = agora - PC_CAND.t >= 40000 ? p : null;
+  const boa = p && co.accuracy <= 50 && p.d <= 80 && p.d + co.accuracy <= 130;
+  if(!boa){ if(!p) PC_CAND = null; return PC_RES = (PC_CAND && p && PC_CAND.ok && PC_CAND.cid === p.c.id) ? p : null; }   // já confirmado: uma leitura fraca não o tira de lá
+  if(!PC_CAND || PC_CAND.cid !== p.c.id){ PC_CAND = { cid: p.c.id, t: agora, n: 1, ok: false }; return PC_RES = null; }
+  PC_CAND.n++; if(PC_CAND.n >= 3 && agora - PC_CAND.t >= 120000) PC_CAND.ok = true;
+  return PC_RES = PC_CAND.ok ? p : null;
 }
 const abertaHoje = () => Object.values(S.horas).find(h => h.tecnico === ME && h.dia === today() && h.condoId && !h.saida);
 async function fecharHora(h, sai){
