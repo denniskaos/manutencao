@@ -172,6 +172,7 @@ create table if not exists public.ordens (
   agenda_ordem integer,
   agenda_adiada integer default 0 not null,
   agenda_motivo text,
+  agenda_fixa boolean default false not null,
   sem_custo boolean default false not null,
   acomp_nota text,
   foc_nao jsonb
