@@ -49,7 +49,7 @@ const COLS = {
   condominos: ["id","condoId","fracao","nome","telefone","email","notas"],
   equipamentos: ["id","condoId","nome","tipo","local","marca","modelo","serie","empresa","notas"],
   planos: ["id","titulo","condoId","equipId","zona","tecnico","periodo","inicio","ultima","checklist"],
-  ordens: ["id","titulo","condoId","equipId","zona","tecnico","tipo","prioridade","estado","data","solicitante","descricao","checklist","pecas","fotos","notas","tempo","planId","criada","criadaEm","criadoPor","deFolha","atribuida","atribuidaEm","atribuidoPor","concluida","concluidaEm","concluidoPor","deslocacoes","soMaterial","empresa","contactada","refExterna","extra","origemStock","dias","falta","jaTratada","orcDe","orcEnviado","orcValor","orcEmpresa","orcNota","agendaDia","agendaOrdem","agendaAdiada","agendaMotivo","semCusto","acompNota","focNao"],
+  ordens: ["id","titulo","condoId","equipId","zona","tecnico","tipo","prioridade","estado","data","solicitante","descricao","checklist","pecas","fotos","notas","tempo","planId","criada","criadaEm","criadoPor","deFolha","atribuida","atribuidaEm","atribuidoPor","concluida","concluidaEm","concluidoPor","deslocacoes","soMaterial","empresa","contactada","refExterna","extra","origemStock","dias","falta","jaTratada","orcDe","orcEnviado","orcValor","orcEmpresa","orcNota","agendaDia","agendaOrdem","agendaAdiada","agendaMotivo","agendaFixa","semCusto","acompNota","focNao"],
 };
 const NULLABLE = new Set(["focNao","acompNota","origemStock","equipId","tecnico","planId","data","inicio","ultima","criada","criadaEm","criadoPor","atribuida","atribuidaEm","atribuidoPor","concluida","concluidaEm","concluidoPor","contactada","orcEnviado","orcValor","orcDe","orcEmpresa","agendaDia","agendaOrdem","agendaMotivo"]);
 const snake = k => k.replace(/[A-Z]/g, m => "_" + m.toLowerCase());
@@ -3076,7 +3076,7 @@ function openOt(id){
         <dt>Tipo</dt><dd>${esc(tipoNome(o.tipo))}</dd><dt>Urgência</dt><dd><span class="badge ${p[1]}">${p[0]}</span></dd>
         ${o.solicitante?`<dt>Pedido por</dt><dd>${esc(o.solicitante)}</dd>`:""}
         ${!IS_ADMIN && o.criadoPor && o.criadoPor !== ME?`<dt>Criada por</dt><dd>${esc(nm(o.criadoPor))}</dd>`:""}
-        <dt>Prevista</dt><dd>${fmtDate(o.data)}</dd>${o.concluida?`<dt>Concluída</dt><dd>${fmtDate(o.concluida)}${o.concluidoPor && IS_ADMIN?" por "+esc(nm(o.concluidoPor)):""}</dd>`:""}
+        <dt>Prevista</dt><dd>${fmtDate(o.data)}</dd>${agPodeMarcar(o) ? `<dt>No plano</dt><dd>${o.agendaDia ? fmtDate(o.agendaDia) + (o.agendaFixa ? " 📌" : "") : "—"} <button class="btn sm" style="margin-left:6px" onclick="agMarcar('${id}')">${o.agendaDia ? "Mudar dia" : "+ Pôr no plano"}</button></dd>` : ""}${o.concluida?`<dt>Concluída</dt><dd>${fmtDate(o.concluida)}${o.concluidoPor && IS_ADMIN?" por "+esc(nm(o.concluidoPor)):""}</dd>`:""}
       </dl>${o.descricao?`<div style="margin-top:10px;white-space:pre-wrap;font-size:14px">${esc(o.descricao)}</div>`:""}
       ${c.notas?`<details style="margin-top:10px;font-size:14px"><summary style="cursor:pointer;color:var(--muted)">Acessos do condomínio</summary><div style="white-space:pre-wrap;margin-top:4px">${esc(c.notas)}</div></details>`:""}</div>
       ${isExt(o) ? extPanel(o, id, mine && !locked) : ""}
@@ -4237,7 +4237,8 @@ function agSugerir(){
   if(!dias.length){ toast("Esta semana já passou."); return; }
   let n = 0;
   for(const t of tecsOnly()){
-    const pool = agPool(t.id).filter(o => !(o.agendaDia && o.agendaDia < sem));
+    const fixas = agPool(t.id).filter(o => o.agendaFixa);
+    const pool = agPool(t.id).filter(o => !o.agendaFixa && !(o.agendaDia && o.agendaDia < sem));
     const resto = pool.slice().sort(agCmp); const plano = {};
     dias.forEach((d, di) => {
       if(!resto.length) return;
@@ -4245,11 +4246,11 @@ function agSugerir(){
       const chefe = resto.slice().sort((a, b) => agIdade(b) - agIdade(a))[0];
       const zona = agZona(chefe);
       const ordemZonas = [zona, ...(AG_VIZINHAS[zona] || [])];
-      let cap = AG_CAP; const dia = []; const condosDia = new Set();
+      let cap = AG_CAP; const dia = []; const condosDia = new Set(); const max = Math.max(0, AG_MAX - fixas.filter(o => o.agendaDia === d).length);
       for(const z of ordemZonas){
         const daZona = resto.filter(o => agZona(o) === z && !dia.includes(o)).sort((a, b) => agIdade(b) - agIdade(a));
-        for(const o of daZona){ if(dia.length >= AG_MAX) break; dia.push(o); condosDia.add(condoOf(o)); }
-        if(dia.length >= AG_MAX) break;
+        for(const o of daZona){ if(dia.length >= max) break; dia.push(o); condosDia.add(condoOf(o)); }
+        if(dia.length >= max) break;
       }
       for(const o of dia) resto.splice(resto.indexOf(o), 1);
       plano[d] = agOrdenarDia(dia);
@@ -4265,8 +4266,8 @@ function agSugerir(){
 }
 function agLimpar(){
   const sem = AG_SEM || agSegunda(today()); const dias = agDias(sem);
-  let n = 0; for(const o of Object.values(S.ots)) if(ativa(o) && dias.includes(o.agendaDia)){ updOt(o.id, { agendaDia: "", agendaOrdem: "" }, true); n++; }
-  render(); toast(n + " retiradas do plano desta semana.");
+  let n = 0, f = 0; for(const o of Object.values(S.ots)) if(ativa(o) && dias.includes(o.agendaDia)){ if(o.agendaFixa){ f++; continue; } updOt(o.id, { agendaDia: "", agendaOrdem: "" }, true); n++; }
+  render(); toast(n + " retiradas do plano desta semana." + (f ? " " + f + " marcadas pelos técnicos ficaram." : ""));
 }
 function agSemana(delta){ AG_SEM = addDays(AG_SEM || agSegunda(today()), 7 * delta); AG_SEL = ""; render(); }
 function agTec(t){ AG_TEC = t; render(); }
@@ -4274,19 +4275,20 @@ function agSel(id){ AG_SEL = AG_SEL === id ? "" : id; render(); }
 function agPor(id, tec, dia){
   const o = S.ots[id]; if(!o) return;
   const lst = Object.values(S.ots).filter(x => x.id !== id && x.tecnico === tec && x.agendaDia === dia).sort((a, b) => (a.agendaOrdem || 0) - (b.agendaOrdem || 0));
-  const patch = { agendaDia: dia, agendaOrdem: lst.length + 1 };
+  const patch = { agendaDia: dia, agendaOrdem: lst.length + 1 }; if(o.agendaFixa && dia !== o.agendaDia) patch.agendaFixa = false;
   if(o.tecnico !== tec){ Object.assign(patch, { tecnico: tec, atribuida: today(), atribuidaEm: nowIso(), atribuidoPor: ME }); }
   updOt(id, patch, true); AG_SEL = ""; render();
   toast(o.tecnico !== tec ? "Passou para " + nm(tec) + " — " + fmtDate(dia) : "Marcada para " + fmtDate(dia));
 }
 function agCelula(tec, dia){ if(AG_SEL) agPor(AG_SEL, tec, dia); }
-function agTirar(id){ updOt(id, { agendaDia: "", agendaOrdem: "" }, true); AG_SEL = ""; render(); toast("Retirada do plano."); }
+function agTirar(id){ updOt(id, { agendaDia: "", agendaOrdem: "", ...(S.ots[id] && S.ots[id].agendaFixa ? { agendaFixa: false } : {}) }, true); AG_SEL = ""; render(); toast("Retirada do plano."); }
 function agDrop(ev, tec, dia){ ev.preventDefault(); const id = ev.dataTransfer.getData("text/plain"); if(id) agPor(id, tec, dia); }
 function agChip(o, sel){
   const idade = agIdade(o); const cls = agUrg(o) ? "ag-u" : idade > 30 ? "ag-a" : "";
   const adi = Number(o.agendaAdiada) > 0 ? ` <span class="ag-adi" title="${esc(o.agendaMotivo || "")}">adiada ${o.agendaAdiada}x</span>` : "";
   const feita = o.estado === "concluida" ? " ag-ok" : "";
-  return `<div class="ag-chip ${cls}${feita}${sel === o.id ? " ag-sel" : ""}" draggable="true" ondragstart="event.dataTransfer.setData('text/plain','${o.id}')" onclick="event.stopPropagation();agSel('${o.id}')" title="${esc(cName(condoOf(o)))} · ${idade} dias">${esc(agCod(o))} ${esc(o.titulo || "")}${idade > 30 && !agUrg(o) ? ` · ${idade} d` : ""}${adi}</div>`;
+  const pin = o.agendaFixa ? `<span class="ag-pin" title="Marcada pelo técnico">📌</span>` : "";
+  return `<div class="ag-chip ${cls}${feita}${sel === o.id ? " ag-sel" : ""}" draggable="true" ondragstart="event.dataTransfer.setData('text/plain','${o.id}')" onclick="event.stopPropagation();agSel('${o.id}')" title="${esc(cName(condoOf(o)))} · ${idade} dias${o.agendaFixa ? " · marcada pelo técnico" : ""}">${pin}${esc(agCod(o))} ${esc(o.titulo || "")}${idade > 30 && !agUrg(o) ? ` · ${idade} d` : ""}${adi}</div>`;
 }
 function viewPlano(){
   if(!(IS_ADMIN && VE_PLANO())) return "";
@@ -4330,7 +4332,8 @@ function viewPlano(){
   <div class="actions" style="margin:2px 0 8px;flex-wrap:wrap"><button class="btn sm" onclick="agSemana(-1)">‹</button><b style="align-self:center">Semana de ${fmtDate(dias[0])} a ${fmtDate(dias[4])}</b><button class="btn sm" onclick="agSemana(1)">›</button>
     <span style="display:flex;gap:6px;margin-left:10px">${pil(naSemana.length, "planeadas")}${pil(fechadas, "fechadas")}${pil(adiadas, "adiadas 2+")}${pil(porPlanear, "por planear")}</span>
     <span class="sp"></span><button class="btn sm" onclick="agLimpar()">Limpar semana</button><button class="btn sm dark" onclick="agSugerir()">Sugerir plano</button></div>
-  ${sel ? `<div class="note ag-barra"><span>Selecionada: <b>${esc(agCod(sel))} ${esc(sel.titulo || "")}</b> — toque num dia para a mudar${sel.agendaMotivo ? `<br><small>Último motivo: ${esc(sel.agendaMotivo)}</small>` : ""}</span><span><button class="btn sm" onclick="openOt('${sel.id}')">Abrir</button>${sel.agendaDia ? `<button class="btn sm" onclick="agTirar('${sel.id}')">Tirar do plano</button>` : ""}<button class="btn sm" onclick="agSel('')">Cancelar</button></span></div>` : ""}
+  ${sel ? `<div class="note ag-barra"><span>Selecionada: <b>${esc(agCod(sel))} ${esc(sel.titulo || "")}</b> — toque num dia para a mudar${sel.agendaFixa ? `<br><small>📌 Marcada por ${esc(nm(sel.tecnico))}. O «Sugerir plano» e o «Limpar semana» não lhe mexem.</small>` : ""}${sel.agendaMotivo ? `<br><small>${/^Combinado:/.test(sel.agendaMotivo) ? "" : "Último motivo: "}${esc(sel.agendaMotivo)}</small>` : ""}</span><span><button class="btn sm" onclick="openOt('${sel.id}')">Abrir</button>${sel.agendaDia ? `<button class="btn sm" onclick="agTirar('${sel.id}')">Tirar do plano</button>` : ""}<button class="btn sm" onclick="agSel('')">Cancelar</button></span></div>` : ""}
+  ${naSemana.some(o => o.agendaFixa) ? `<div class="muted" style="font-size:12.5px;margin:-2px 0 8px">📌 marcada pelo técnico (combinada com o cliente). O «Sugerir plano» e o «Limpar semana» não lhe mexem.</div>` : ""}
   ${mob}
   <div class="ag-scroll"><div class="ag-grid"><div></div>${dias.map((d, i) => `<div class="ag-h${d === today() ? " ag-hoje" : ""}">${DS[i]} ${d.slice(8)}/${d.slice(5, 7)}</div>`).join("")}${linhas}</div></div>
   <div class="ag-desk"><section class="psec" style="margin-top:6px"><h3>Por planear</h3>${tl.length ? `<div class="mvg gtip">${tl.map(([t, l]) => `<button class="mvb tile ${tSel && t.id === tSel.id ? "on" : ""}" onclick="agTec('${t.id}')"><span><b>${esc(t.nome)}</b><small>${l.length}</small></span></button>`).join("")}</div>
@@ -4343,7 +4346,10 @@ function meuDiaBloco(){
   const doDia = Object.values(S.ots).filter(o => o.tecnico === ME && o.agendaDia === t).sort((a, b) => (a.agendaOrdem || 0) - (b.agendaOrdem || 0));
   const atras = Object.values(S.ots).filter(o => o.tecnico === ME && ativa(o) && o.agendaDia && o.agendaDia < t).sort((a, b) => a.agendaDia.localeCompare(b.agendaDia));
   const abertas = doDia.filter(ativa);
-  if(!doDia.length && !atras.length) return `<div class="panel" style="font-size:14px"><b>O meu dia</b><br><span class="muted">Ainda não tem nada planeado para hoje.</span></div>`;
+  const proxD = Object.values(S.ots).filter(o => o.tecnico === ME && ativa(o) && o.agendaDia && o.agendaDia > t).sort((a, b) => a.agendaDia.localeCompare(b.agendaDia) || (a.agendaOrdem || 0) - (b.agendaOrdem || 0));
+  const extra = `${proxD.length ? `<div class="md-prox"><div class="muted">Próximos dias</div>${proxD.slice(0, 12).map(o => `<div class="md-px" onclick="openOt('${o.id}')"><span>${agDiaCurto(o.agendaDia)}</span><b>${o.agendaFixa ? "📌 " : ""}${esc(agCod(o))} ${esc(o.titulo || "")}</b></div>`).join("")}${proxD.length > 12 ? `<div class="muted" style="font-size:12px">+ ${proxD.length - 12}</div>` : ""}</div>` : ""}
+    <button class="btn md-add" onclick="agMarcar()">+ Pôr no plano</button>`;
+  if(!doDia.length && !atras.length) return `<div class="panel md2" style="font-size:14px"><b>O meu dia</b><br><span class="muted">Ainda não tem nada planeado para hoje.</span>${extra}</div>`;
   const paragens = [...atras, ...abertas].map(o => S.condos[condoOf(o)]).filter(Boolean);
   const vistos = new Set(); const pts = [];
   for(const c of paragens){ if(vistos.has(c.id)) continue; vistos.add(c.id); const p = temGeo(c) ? c.lat + "," + c.lon : c.morada; if(p) pts.push(p); }
@@ -4359,7 +4365,7 @@ function meuDiaBloco(){
       ${rota ? `<a class="btn dark md2-map" href="${rota}" target="_blank" rel="noopener">Abrir percurso no mapa</a>` : ""}
       ${prox ? `<div class="md2-cur"><div class="md2-t">${num(prox, pos(prox))}<b>${esc(prox.titulo || "")}</b></div><small>${info(prox)} · a seguir</small>
         <div class="md2-b"><button class="btn sm pri" onclick="openOt('${prox.id}')">Abrir</button>${rotaUrl(cp) ? `<a class="btn sm" href="${rotaUrl(cp)}" target="_blank" rel="noopener">Ir</a>` : `<span></span>`}<button class="btn sm" onclick="agNaoAbrir('${prox.id}')">Não consegui</button></div></div>` : `<div class="note" style="margin:6px 0"><i class=ico-check></i> Fez tudo o que estava planeado para hoje.</div>`}
-      ${pend.length > 1 || feitas.length ? `<div class="md2-l">${pend.slice(1).map(o => `<div class="md2-r" onclick="openOt('${o.id}')">${num(o, pos(o))}<div><b>${esc(o.titulo || "")}</b><small>${info(o)}</small></div></div>`).join("")}${feitas.map(o => `<div class="md2-r ok" onclick="openOt('${o.id}')">${num(o)}<div><b>${esc(o.titulo || "")}</b><small>${info(o)}</small></div></div>`).join("")}</div>` : ""}</div>`;
+      ${pend.length > 1 || feitas.length ? `<div class="md2-l">${pend.slice(1).map(o => `<div class="md2-r" onclick="openOt('${o.id}')">${num(o, pos(o))}<div><b>${esc(o.titulo || "")}</b><small>${info(o)}</small></div></div>`).join("")}${feitas.map(o => `<div class="md2-r ok" onclick="openOt('${o.id}')">${num(o)}<div><b>${esc(o.titulo || "")}</b><small>${info(o)}</small></div></div>`).join("")}</div>` : ""}${extra}</div>`;
   }
   const item = (o, i) => { const c = S.condos[condoOf(o)]; const feita = o.estado === "concluida"; const id = agIdade(o);
     return `<div class="md-it${feita ? " md-ok" : ""}"><div class="md-n">${feita ? "✓" : i}</div><div style="flex:1;min-width:0">
@@ -4369,8 +4375,49 @@ function meuDiaBloco(){
   return `<div class="panel md"><div style="display:flex;justify-content:space-between;align-items:center"><b style="font-size:16px">O meu dia</b><span class="muted" style="font-size:13px">${doDia.filter(o => o.estado === "concluida").length} de ${doDia.length} feitas</span></div>
     ${rota ? `<a class="btn" style="width:100%;margin:10px 0 4px;justify-content:center" href="${rota}" target="_blank" rel="noopener">Abrir percurso no mapa</a>` : ""}
     ${atras.length ? `<div class="muted" style="font-size:12.5px;margin-top:8px">De dias anteriores</div>${atras.map((o, i) => item(o, "!")).join("")}` : ""}
-    ${doDia.length ? `${atras.length ? `<div class="muted" style="font-size:12.5px;margin-top:8px">Hoje</div>` : ""}${doDia.map((o, i) => item(o, i + 1)).join("")}` : ""}</div>`;
+    ${doDia.length ? `${atras.length ? `<div class="muted" style="font-size:12.5px;margin-top:8px">Hoje</div>` : ""}${doDia.map((o, i) => item(o, i + 1)).join("")}` : ""}${extra}</div>`;
 }
+/* técnico com o Plano: põe no plano o que já combinou (ordem dele ou tarefa nova) — fica com 📌 */
+const agDiaCurto = d => diaCurto(d);
+const agPodeMarcar = o => !IS_ADMIN && VE_PLANO() && o && o.tecnico === ME && ativa(o) && !isExt(o) && !isEntrega(o);
+function agMarcar(id){
+  if(IS_ADMIN || !VE_PLANO()) return;
+  const o = id ? S.ots[id] : null;
+  const minhas = Object.values(S.ots).filter(agPodeMarcar).sort((a, b) => (a.agendaDia || "9").localeCompare(b.agendaDia || "9") || agIdade(b) - agIdade(a));
+  const dia = o && o.agendaDia && o.agendaDia >= today() ? o.agendaDia : agProxUtil(today());
+  const opt = x => `<option value="${x.id}" ${o && x.id === o.id ? "selected" : ""}>${esc(agCod(x))} ${esc(x.titulo || "")}${x.agendaDia ? " · " + agDiaCurto(x.agendaDia) : ""}</option>`;
+  openSheet(o ? "Pôr no plano" : "Pôr no plano", `
+    <p class="muted" style="margin-top:0;font-size:13.5px">Para o que já combinou com o cliente. Fica marcado com 📌 e o escritório vê-o no Plano.</p>
+    ${o ? `<p style="margin:0 0 10px"><b>${esc(agCod(o))} · ${esc(o.titulo || "")}</b></p><input type="hidden" id="am_ot" value="${o.id}">` : `
+    <div class="seg" style="margin-bottom:12px"><button id="am_t1" class="on" onclick="agMarcarTipo(1)">Uma das minhas ordens</button><button id="am_t2" onclick="agMarcarTipo(2)">Tarefa nova</button></div>
+    <div id="am_w1"><label class="f"><span>Ordem</span><select id="am_ot">${minhas.length ? minhas.map(opt).join("") : `<option value="">Não tem ordens abertas</option>`}</select></label></div>
+    <div id="am_w2" hidden><label class="f"><span>O que vai fazer *</span><input id="f_tit" placeholder="Ex.: Ver infiltração no 2.º esq."></label>${condoPicker("")}</div>`}
+    <div class="grid2"><label class="f"><span>Dia *</span><input type="date" id="am_dia" min="${today()}" value="${dia}"></label>
+    <label class="f"><span>Nota (opcional)</span><input id="am_nota" placeholder="Ex.: às 10h, com o 3.º dto."></label></div>
+    <div class="actions">${o && o.agendaDia && o.agendaFixa ? `<button class="btn" onclick="agMarcarTirar('${o.id}')">Tirar do plano</button>` : ""}<span class="sp"></span><button class="btn" onclick="${o ? `openOt('${o.id}')` : "closeSheet()"}">Cancelar</button><button class="btn pri" onclick="agMarcarGuardar()">Pôr no plano</button></div>`);
+}
+function agMarcarTipo(n){ $("#am_t1").classList.toggle("on", n === 1); $("#am_t2").classList.toggle("on", n === 2); $("#am_w1").hidden = n !== 1; $("#am_w2").hidden = n !== 2; }
+function agMarcarGuardar(){
+  const dia = val("am_dia"); if(!dia){ toast("Escolha o dia."); return; }
+  if(dia < today()){ toast("Escolha hoje ou um dia a seguir."); return; }
+  const nota = val("am_nota");
+  const ordem = lst => lst.filter(x => x.tecnico === ME && x.agendaDia === dia).length + 1;
+  const nova = $("#am_w2") && !$("#am_w2").hidden;
+  let id;
+  if(nova){
+    const titulo = val("f_tit"), condoId = val("f_condo");
+    if(!titulo || !condoId){ toast("Escreva o que vai fazer e escolha o prédio."); return; }
+    id = newId();
+    put("ots", { id, titulo, condoId, equipId: "", tecnico: ME, zona: "", tipo: "corretiva", prioridade: "media", estado: "aberta", data: dia, solicitante: "", descricao: nota, checklist: [], pecas: [], fotos: [], notas: "", tempo: 0, criada: today(), criadaEm: nowIso(), criadoPor: ME, agendaDia: dia, agendaOrdem: ordem(Object.values(S.ots)), agendaFixa: true }, true);
+  } else {
+    id = val("am_ot"); const o = S.ots[id]; if(!o){ toast("Escolha a ordem."); return; }
+    const patch = { agendaDia: dia, agendaOrdem: o.agendaDia === dia ? o.agendaOrdem : ordem(Object.values(S.ots).filter(x => x.id !== id)), agendaFixa: true };
+    if(nota) patch.agendaMotivo = "Combinado: " + nota;
+    updOt(id, patch, true);
+  }
+  closeSheet(); render(); toast("Ficou no plano para " + agDiaCurto(dia) + ".");
+}
+function agMarcarTirar(id){ updOt(id, { agendaDia: "", agendaOrdem: "", agendaFixa: false }, true); closeSheet(); render(); toast("Saiu do plano."); }
 function agNaoAbrir(id){
   const o = S.ots[id]; if(!o) return;
   openSheet("Não consegui fazer", `<p style="margin-top:0"><b>${esc(agCod(o))} · ${esc(o.titulo || "")}</b></p>
@@ -4388,7 +4435,7 @@ function agNaoGuardar(id){
   closeSheet(); toast("Passou para " + fmtDate(dia) + ".");
 }
 
-Object.assign(window, { openFolhaOc, focFechar, focNaoE, setSemCusto, setAcomp, openEqSec, openPainelCondo, openTile, updOt, ctPrintLoc, openLocStock, openStockTudo, openMovs, mvSet, mvMais, openRegContagem, rcSet, rcRever, rcGuardar, openContagem, ctTog, ctSet, printContagem, rqVoltar, openLotacao, guardarLotacao, mrSemana, openMinhaReq, printMinhaReq, openRequisicao, entregarRequisicao, printRequisicao, rqMudar, rqSemana, rqSet, cdmPor, agTec, agSugerir, agLimpar, agSemana, agSel, agPor, agCelula, agTirar, agDrop, agNaoAbrir, agNaoGuardar, condoSync, condoAbrir, avalAbrir, pedirOrc, setOrc, orcAprovar, orcRecusarAbrir, orcRecusar, fhModo, fhTog, fhDia, fhApagarSel, ftProcurar, jtAbrir, fecharTratada, openFecharTratadas, ftDesenhar, ftUma, ftTodas, ftFechar, markNotifsRead, batchUma, batchGrupo, batchTodas, go, tarefaRapida, setFolhaVer, printSemana, printPeriodo, fecharFolha, abrirFolha, openHora, hTot, guardarHora, apagarHora, openFolha, printFolha, openDeclaracao, printDeclaracao, setFolhaHoras, fhMover, mpkAbrir, mpkLista, mpkEscolher, geoInfo, geoAqui, guardarAqui, detetarPredio, mudarLocalMeteo, procLocalMeteo, escolherLocalMeteo, usarLocalizacaoMeteo, togAlmoco, mudarForn, procCondoF, sugMat, verPredio, openResumos, svcTab, setSoRegMat, poeServico, cdmVoltar, naoTerminado, setFalta, horaDia, limparHoras, tirarDia, maisDia, twDiasMud, onTempo, ajudaNotificacoes, origemEntrega, verAcessos, abrirAcessos, escolherCondo, setOculto, openDesativar, desativarPassar, setZonaResp, passarZona, atribuirPorZona, armMat, togMat, onGrpSel, mudarGrupo, empresaTexto, empresaGuardar, empresaLogo, openEntrega, apagarEntrega, confirmarApagarEntrega, guiaPronta, render, renderListOnly, openSheet, closeSheet, armDelete, filterCondoSel, onCondoChange,
+Object.assign(window, { openFolhaOc, focFechar, focNaoE, setSemCusto, setAcomp, openEqSec, openPainelCondo, openTile, updOt, ctPrintLoc, openLocStock, openStockTudo, openMovs, mvSet, mvMais, openRegContagem, rcSet, rcRever, rcGuardar, openContagem, ctTog, ctSet, printContagem, rqVoltar, openLotacao, guardarLotacao, mrSemana, openMinhaReq, printMinhaReq, openRequisicao, entregarRequisicao, printRequisicao, rqMudar, rqSemana, rqSet, cdmPor, agTec, agSugerir, agLimpar, agSemana, agSel, agPor, agCelula, agTirar, agDrop, agNaoAbrir, agNaoGuardar, agMarcar, agMarcarTipo, agMarcarGuardar, agMarcarTirar, condoSync, condoAbrir, avalAbrir, pedirOrc, setOrc, orcAprovar, orcRecusarAbrir, orcRecusar, fhModo, fhTog, fhDia, fhApagarSel, ftProcurar, jtAbrir, fecharTratada, openFecharTratadas, ftDesenhar, ftUma, ftTodas, ftFechar, markNotifsRead, batchUma, batchGrupo, batchTodas, go, tarefaRapida, setFolhaVer, printSemana, printPeriodo, fecharFolha, abrirFolha, openHora, hTot, guardarHora, apagarHora, openFolha, printFolha, openDeclaracao, printDeclaracao, setFolhaHoras, fhMover, mpkAbrir, mpkLista, mpkEscolher, geoInfo, geoAqui, guardarAqui, detetarPredio, mudarLocalMeteo, procLocalMeteo, escolherLocalMeteo, usarLocalizacaoMeteo, togAlmoco, mudarForn, procCondoF, sugMat, verPredio, openResumos, svcTab, setSoRegMat, poeServico, cdmVoltar, naoTerminado, setFalta, horaDia, limparHoras, tirarDia, maisDia, twDiasMud, onTempo, ajudaNotificacoes, origemEntrega, verAcessos, abrirAcessos, escolherCondo, setOculto, openDesativar, desativarPassar, setZonaResp, passarZona, atribuirPorZona, armMat, togMat, onGrpSel, mudarGrupo, empresaTexto, empresaGuardar, empresaLogo, openEntrega, apagarEntrega, confirmarApagarEntrega, guiaPronta, render, renderListOnly, openSheet, closeSheet, armDelete, filterCondoSel, onCondoChange,
   doLogin, logout, enablePush, openPerfil, savePerfil, changePw, newUser, createUser, openPessoa, savePessoa, resetPw, setAtivo, copyText,
   exportJSON, exportCSV, openNotifs, editCondo, saveCondo, delCondo, openCondo, editEquip, saveEquip, delEquip, openEquip,
   editPlan, savePlan, openPlan, genFromPlan, editOt, saveOt, assignOt, setEstado, toggleCk, addPart, rmPart, onNotes, onTempo,
