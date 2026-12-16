@@ -168,8 +168,10 @@ async function loadAll(uid){
   const snap = lerSnap(uid);
   if(snap && snap.equipa && snap.equipa[uid] && snap.equipa[uid].ativo){
     for(const k of SNAP_KEYS) if(snap[k] !== undefined) S[k] = snap[k];
-    IS_ADMIN = S.equipa[uid].papel === "admin"; mode = "ok"; render();
-    const sy = $("#sync"); if(sy) sy.textContent = "A atualizar…";
+    IS_ADMIN = S.equipa[uid].papel === "admin"; mode = "ok";
+    // tempo guardado da última vez: aparece logo (sem o aviso de chuva "saltar" depois); atualiza-se por trás
+    try{ const mc = lsGet("meteo2"); if(mc && mc.d && !meteo && Date.now() - mc.t < 12 * 3600e3){ meteo = mc.d; meteoPos = mc.pos; } }catch(_){}
+    render();
   } else { mode = "loading"; render(); }
   const all = async (table, q = x => x) => {
     const out = []; let from = 0;
