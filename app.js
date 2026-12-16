@@ -520,12 +520,9 @@ const ICONS = {
 };
 // atalho só para o Daniel: folha de horas do Jorge Meireles
 const DANIEL_ID = "62145059-1ea3-4c04-8c37-c1cbee438d08";
-// Estilo novo (botões e tabelas): o Daniel já o tem; os outros administradores a partir de 14/12/2026 às 23h00 (Lisboa)
-const NOVO_DESDE = Date.parse("2026-12-14T23:00:00Z");
-// Estilo novo para técnicos: por agora só na conta de teste "Daniel" (técnico)
-const TEC_TESTE = "68eee79e-9173-4390-979e-8797b1a1ce25";
-const TEC_NOVO = () => !IS_ADMIN && (ME === TEC_TESTE || Date.now() >= Date.parse("2026-12-14T23:00:00Z"));
-const ESTILO_NOVO = () => IS_ADMIN && (ME === DANIEL_ID || Date.now() >= NOVO_DESDE);
+// Estilo novo (botões e tabelas) para todos desde 14/12/2026; o antigo foi retirado a 16/12/2026
+const TEC_NOVO = () => !IS_ADMIN;
+const ESTILO_NOVO = () => IS_ADMIN;
 function atalhoMeireles(){
   if(ME !== DANIEL_ID || !VE_STOCK()) return "";
   const e = Object.entries(S.equipa || {}).find(([, x]) => /^jorge meireles/i.test((x.nome || "").trim()) && x.ativo !== false);
@@ -876,13 +873,7 @@ function viewOrdens(){
     <input class="search" placeholder="Procurar prédio ou ocorrência…" value="${esc(q)}" oninput="q=this.value;renderListOnly()">
     <div id="lst">${tabTipo(list, any ? "Nenhuma ordem corresponde ao filtro." : "Ainda não tem ordens atribuídas.")}</div></div>`;
   }
-  if(ESTILO_NOVO()) return viewOrdensNovo({ f, tf, fo, base, nTrab, nEntrB, nEntr, list, chips, any });
-  return `<h2>${IS_ADMIN?"Ordens de trabalho":"As minhas ordens"} <span style="display:flex;gap:6px">${IS_ADMIN?'<button class="btn sm" onclick="openSaidaDireta()"><i class=ico-box></i>Entrega de material</button>':""}${IS_ADMIN?'<button class="btn sm" onclick="openFecharTratadas()"><i class=ico-check></i>Fechar já tratadas</button><button class="btn sm" onclick="openPendPrint()"><i class=ico-print></i>Por fechar</button><button class="btn sm" onclick="openBatchPrint()"><i class=ico-print></i>Imprimir semana</button>':""}<button class="btn pri sm" onclick="${IS_ADMIN ? "editOt()" : "openTrabalho()"}">+ ${IS_ADMIN?"Nova":"Novo trabalho"}</button></span></h2>
-  ${IS_ADMIN ? `<div class="seg" style="margin-bottom:10px">${[["","Tudo", base.length],["ocorr","<i class=ico-clip></i>Ocorrências", base.length - nTrab - nEntrB],["trab","<i class=ico-wrench></i>Trabalhos dos técnicos", nTrab],["entr","<i class=ico-box></i>Entregas", nEntr]].map(([k, l, n]) => `<button class="${otOrig===k?"on":""}" onclick="otOrig='${k}';listMax=50;render()">${l} <span class="mono" style="opacity:.7">${n}</span></button>`).join("")}</div>` : ""}
-  ${otOrig === "entr" ? "" : `<div class="chips">${chips.map(([k,l])=>`<button class="chip ${otFilter===k?"on":""}" onclick="otFilter='${k}';render()">${l}</button>`).join("")}</div>`}
-  <div class="frow">${techFilterSel()}${condoFilterSel()}</div>
-  <input class="search" placeholder="Procurar por nº, título, condomínio, zona…" value="${esc(q)}" oninput="q=this.value;renderListOnly()">
-  <div class="${IS_ADMIN && techF && techF !== "-" && otOrig !== "entr" && list.length ? "" : IS_ADMIN ? "pgrp plain" : "list"}" id="lst">${list.length ? (IS_ADMIN && techF && techF !== "-" && otOrig !== "entr" ? porTipoAdm(list) : IS_ADMIN ? `<div class="plist">${list.slice(0, listMax).map(o => otRow(o, !!condoF)).join("")}</div>${list.length > listMax ? `<div class="actions" style="justify-content:center;margin:8px 0"><button class="btn" onclick="listMax+=100;renderListOnly()">Mostrar mais (${list.length - listMax} restantes)</button></div>` : ""}` : list.map(o=>otItem(o, !!condoF)).join("")) : emptyBox(any?"Nenhuma ordem corresponde ao filtro.":(IS_ADMIN?"Ainda não há ordens de trabalho.":"Ainda não tem ordens atribuídas."))}</div>`;
+  return viewOrdensNovo({ f, tf, fo, base, nTrab, nEntrB, nEntr, list, chips, any });
 }
 
 // Ordens em versão compacta (botões com contagens + tabela) — por agora só para o Daniel
@@ -1049,32 +1040,7 @@ function atribuirPorZona(){
   render(); toast(ots.length === 1 ? "1 ordem atribuída ao responsável da zona." : ots.length + " ordens atribuídas ao responsável da zona.");
 }
 function viewCondos(){
-  if(ESTILO_NOVO() || TEC_NOVO()) return viewCondosNovo();
-  const mine = myOts();
-  const pendOf = {}; for(const o of mine) if(ativa(o)){ const c = condoOf(o); pendOf[c] = (pendOf[c] || 0) + 1; }
-  const lateOf = {}; if(IS_ADMIN) for(const p of Object.values(S.plans)) if(planStatus(p)[3] < 0){ const c = condoOf(p); lateOf[c] = (lateOf[c] || 0) + 1; }
-  const list = procCondos(q, c => [c.admin]).filter(c => !condoPend || pendOf[c.id]);
-  const nPend = condosSorted().filter(c => pendOf[c.id]).length;
-  const row = c => `<div class="prow" onclick="openCondo('${c.id}')"><span class="mono pd" style="color:var(--head);font-weight:700;min-width:52px">${esc(c.codigo || "")}</span><span class="pn">${esc(c.nome)}<small>${esc(c.morada || "")}</small></span>${pendOf[c.id] ? `<span class="badge b-amber">${pendOf[c.id]}</span>` : ""}${lateOf[c.id] ? `<span class="badge b-red">${lateOf[c.id]} prev.</span>` : ""}</div>`;
-  const zona = c => ((c.codigo || "").match(/^[A-Z]+/) || ["Outros"])[0];
-  const terra = cs => { const n = {}; for(const c of cs){ const m = /\d{4}-\d{3}\s+(.+)$/.exec(c.morada || ""); if(m){ const t = m[1].trim(); n[t] = (n[t] || 0) + 1; } } const e = Object.entries(n).sort((a,b) => b[1] - a[1]); return e.length ? e[0][0] : ""; };
-  let body;
-  if(!list.length) body = emptyBox(Object.keys(S.condos).length ? "Nenhum condomínio encontrado." : "Ainda não há condomínios.");
-  else if(q || list.length <= 15) body = `<div class="pgrp plain"><div class="plist">${list.map(row).join("")}</div></div>`;
-  else {
-    const g = {}; for(const c of list) (g[localidade(c)] ||= []).push(c);
-    const nomeOrd = c => semAcento(c.nome).replace(/^(condominio\s+)?(edificio|edficio|edíficio|ed\.|urb\.?|urbanizacao)\s*/i, "").replace(/^[\s\-–—.]+/, "");
-    for(const k in g) g[k].sort((a, b) => nomeOrd(a).localeCompare(nomeOrd(b), "pt", { numeric: true }));
-    body = Object.entries(g).sort((a, b) => a[0] === "Outras" ? 1 : b[0] === "Outras" ? -1 : b[1].length - a[1].length).map(([z, cs]) => { const key = "cz:" + z; const aberto = grpOpen.has(key); const np = cs.reduce((a, c) => a + (pendOf[c.id] ? 1 : 0), 0);
-      const cods = [...new Set(cs.map(zona))].join(", ");
-      return `<details class="pgrp cz" ${aberto ? "open" : ""} ontoggle="grpToggle('${esc(key)}', this.open)"><summary><span class="pg-t">${esc(z)} <span class="mono" style="color:var(--muted);font-weight:400;font-size:12px">${esc(cods)}</span>${IS_ADMIN && (S.zonas || {})[z] ? ` <span style="font-weight:500;font-size:12.5px;color:var(--blue)"><i class=ico-worker></i>${esc(nm(S.zonas[z]))}</span>` : ""}</span><span class="badge">${cs.length}</span>${np ? `<span class="badge b-amber" title="Prédios com ordens pendentes">${np} c/ pendentes</span>` : ""}</summary>${aberto ? `<div class="plist">${cs.map(row).join("")}</div>` : ""}</details>`; }).join("");
-  }
-  return `<h2>Condomínios <span class="mono" style="font-size:14px;color:var(--muted);margin-right:auto;margin-left:8px">${Object.keys(S.condos).length}</span>${IS_ADMIN?'<button class="btn pri sm" onclick="editCondo()">+ Novo</button>':""}</h2>
-  <div class="chips"><button class="chip ${!condoPend?"on":""}" onclick="condoPend=false;render()">Todos</button><button class="chip ${condoPend?"on":""}" onclick="condoPend=true;render()">Com ordens pendentes <span class="mono" style="opacity:.7">${nPend}</span></button></div>
-  ${cdmPanel()}${locPanel()}
-  ${zonasPanel()}
-  <input class="search" placeholder="Procurar por código, nome, morada ou NIF…" value="${esc(q)}" oninput="q=this.value;renderListOnly()">
-  <div id="lst" class="${!q && list.length > 15 ? "czgrid" : ""}">${body}</div>`;
+  return viewCondosNovo();
 }
 
 // Condomínios em versão compacta (botões + tabela) — por agora só para o Daniel
@@ -1119,7 +1085,6 @@ function openEqSec(k){
   openSheet(t, html, () => openEqSec(k));
 }
 function viewEquipa(){
-  if(!ESTILO_NOVO()) return viewEquipaVelha();
   const all = pessoas(); const ots = Object.values(S.ots); const t = today();
   const card = x => { const mine = ots.filter(o => o.tecnico === x.id); const pend = mine.filter(o => ativa(o)).length; const mes = mine.filter(o => o.estado === "concluida" && (o.concluida||"").slice(0,7) === t.slice(0,7)).length;
     const avisos = [x.telefone ? "" : "sem número", x.assinatura ? "" : "sem assinatura"].filter(Boolean).join(" · ");
@@ -3663,33 +3628,7 @@ function viewStock(){
   <section class="psec"><h3>Semanal e contagens</h3><div class="mvg">${act("openRequisicao()", "clip", "Requisição", "semanal")}${act("openContagem()", "print", "Folha", "de contagem")}${act("openRegContagem()", "check", "Registar", "contagem")}</div></section>
   </div>
 `;
-  const velho = `<h2>Stock <span style="display:flex;gap:6px;flex-wrap:wrap"><button class="btn sm" onclick="stockExport()"><i class=ico-down></i>Excel</button></span></h2>
-  <div class="stats">
-    <div class="stat"><b>${numTxt(uni("principal"))}</b><span>Armazém principal</span></div>
-    <div class="stat"><b>${numTxt(uni("c5arm"))}</b><span>Armazém C5</span></div>
-    <div class="stat"><b>${numTxt(carr)}</b><span>Nas carrinhas</span></div>
-    <div class="stat"><b>${numTxt(uni("principal") + uni("c5arm") + carr)}</b><span>Stock total · ${eur(valor)} a custo</span></div>
-  </div>
-  ${(() => { const v = vendasPeriodo(stkPer); return `<div class="chips" style="margin:12px 0 6px"><button class="chip ${stkPer==="mes"?"on":""}" onclick="stkPer='mes';render()">Este mês</button><button class="chip ${stkPer==="tudo"?"on":""}" onclick="stkPer='tudo';render()">Desde o início</button></div>
-  <div class="stats">
-    <div class="stat"><b>${numTxt(v.q)}</b><span>Unidades aplicadas</span></div>
-    <div class="stat"><b style="font-size:22px">${eur(v.venda)}</b><span>Total vendido</span></div>
-    <div class="stat"><b style="font-size:22px">${eur(v.custo)}</b><span>Custo estimado</span></div>
-    <div class="stat"><b style="font-size:22px;color:${v.margem < 0 ? "var(--red)" : "var(--green)"}">${eur(v.margem)}</b><span>Margem estimada</span></div>
-  </div>${v.semPreco ? `<div style="font-size:13px;color:var(--muted);margin-top:6px">${v.semPreco} saída(s) sem preço de venda — defina o preço em Equipa → Materiais.</div>` : ""}`; })()}
-  <div class="actions" style="margin:0 0 12px;flex-wrap:wrap">
-    <button class="btn pri" onclick="openMov('compra')">+ Compra</button>
-    <button class="btn" onclick="openMov('carga')"><i class=ico-van></i>Carga p/ carrinha</button>
-    <button class="btn" onclick="openMov('devolucao')"><i class=ico-undo></i>Devolução</button>
-    <button class="btn" onclick="openMov('transferencia')"><i class=ico-swap></i>Carregar Arm. C5 / Transferência</button>
-    <button class="btn" onclick="openMov('ajuste')">± Ajuste</button>
-    <button class="btn" onclick="openSaidaDireta()"><i class=ico-box></i>Entrega de material</button>
-    <button class="btn" onclick="openRequisicao()"><i class=ico-clip></i>Requisição semanal</button>
-    <button class="btn" onclick="openContagem()"><i class=ico-clip></i>Folha de contagem</button>
-    <button class="btn" onclick="openRegContagem()"><i class=ico-check></i>Registar contagem</button>
-  </div>
-`;
-  return `${ESTILO_NOVO() ? `<div class="pnov stk">${novo}</div>` : velho}
+  return `<div class="pnov stk">${novo}</div>
   ${baixos.length ? `<div class="note" style="background:var(--red-bg,#fdecea);color:var(--red,#b42318)"><i class=ico-alert></i><b>Repor no armazém:</b> ${baixos.map(a => `${esc(a.nome)} (${numTxt((Q.principal || {})[a.codigo] || 0)} / mín. ${numTxt(Number(a.minimo)||0)})`).join(" · ")}</div>` : ""}
   ${negs.length ? `<div class="note">Stock negativo — falta registar uma carga ou corrigir com um ajuste: ${esc(negs.join(" · "))}</div>` : ""}
   <h3>Stock por local</h3>
@@ -4371,7 +4310,7 @@ function viewPlano(){
     <h3>Por planear · ${esc(tecM.nome)}</h3>${(l => l.length ? `<div class="ag-livre">${l.slice(0, 60).map(o => agChip(o, AG_SEL)).join("")}${l.length > 60 ? `<div class="ag-z">+ ${l.length - 60}</div>` : ""}</div>` : `<div class="list">${emptyBox("Está tudo planeado.")}</div>`)(livresDe(tecM.id))}
   </div>`;
   const livres = tecs.map(t => { const l = agPool(t.id).filter(o => !dias.includes(o.agendaDia)).sort((a, b) => agIdade(b) - agIdade(a)); return l.length ? `<div class="ag-livre"><div class="ag-z">${esc(t.nome)} · ${l.length}</div>${l.slice(0, 40).map(o => agChip(o, AG_SEL)).join("")}${l.length > 40 ? `<div class="ag-z">+ ${l.length - 40}</div>` : ""}</div>` : ""; }).join("");
-  if(ESTILO_NOVO()){
+  {
     const tl = tecs.map(t => [t, livresDe(t.id)]).filter(([, l]) => l.length);
     const tSel = (tl.find(([t]) => t.id === AG_TEC) || tl[0] || [])[0];
     const lSel = tSel ? livresDe(tSel.id) : [];
@@ -4386,13 +4325,6 @@ function viewPlano(){
   <div class="ag-desk"><section class="psec" style="margin-top:6px"><h3>Por planear</h3>${tl.length ? `<div class="mvg gtip">${tl.map(([t, l]) => `<button class="mvb tile ${tSel && t.id === tSel.id ? "on" : ""}" onclick="agTec('${t.id}')"><span><b>${esc(t.nome)}</b><small>${l.length}</small></span></button>`).join("")}</div>
     <div class="ag-livre">${lSel.slice(0, 80).map(o => agChip(o, AG_SEL)).join("")}${lSel.length > 80 ? `<div class="ag-z">+ ${lSel.length - 80}</div>` : ""}</div>` : `<div class="list">${emptyBox("Está tudo planeado.")}</div>`}</section></div></div>`;
   }
-  return `<h2>Planeamento <span class="pill" style="font-size:12px">em teste</span></h2>
-  <div class="actions" style="margin:4px 0 10px;flex-wrap:wrap"><button class="btn sm" onclick="agSemana(-1)">‹</button><b style="align-self:center">Semana de ${fmtDate(dias[0])} a ${fmtDate(dias[4])}</b><button class="btn sm" onclick="agSemana(1)">›</button><span class="sp"></span><button class="btn sm" onclick="agLimpar()">Limpar semana</button><button class="btn sm dark" onclick="agSugerir()">Sugerir plano</button></div>
-  <div class="stats">${statCard(naSemana.length, "Planeadas esta semana", "")}${statCard(fechadas, "Fechadas", "")}${statCard(adiadas, "Adiadas 2+ vezes", "")}${statCard(porPlanear, "Por planear", "")}</div>
-  ${sel ? `<div class="note ag-barra"><span>Selecionada: <b>${esc(agCod(sel))} ${esc(sel.titulo || "")}</b> — toque num dia para a mudar${sel.agendaMotivo ? `<br><small>Último motivo: ${esc(sel.agendaMotivo)}</small>` : ""}</span><span><button class="btn sm" onclick="openOt('${sel.id}')">Abrir</button>${sel.agendaDia ? `<button class="btn sm" onclick="agTirar('${sel.id}')">Tirar do plano</button>` : ""}<button class="btn sm" onclick="agSel('')">Cancelar</button></span></div>` : `<p class="muted" style="font-size:13px;margin:6px 0">Plano: 3 por dia, das mais antigas para as mais recentes, uma zona por dia. Toque numa ocorrência e depois no dia (ou arraste, no computador). Laranja = mais de 30 dias · vermelho = urgente.</p>`}
-  ${mob}
-  <div class="ag-scroll"><div class="ag-grid"><div></div>${dias.map((d, i) => `<div class="ag-h${d === today() ? " ag-hoje" : ""}">${DS[i]} ${d.slice(8)}/${d.slice(5, 7)}</div>`).join("")}${linhas}</div></div>
-  <div class="ag-desk"><h3>Por planear</h3>${livres || `<div class="list">${emptyBox("Está tudo planeado.")}</div>`}</div>`;
 }
 function meuDiaBloco(){
   if(IS_ADMIN || !VE_PLANO()) return "";
