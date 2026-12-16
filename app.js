@@ -49,9 +49,9 @@ const COLS = {
   condominos: ["id","condoId","fracao","nome","telefone","email","notas"],
   equipamentos: ["id","condoId","nome","tipo","local","marca","modelo","serie","empresa","notas"],
   planos: ["id","titulo","condoId","equipId","zona","tecnico","periodo","inicio","ultima","checklist"],
-  ordens: ["id","titulo","condoId","equipId","zona","tecnico","tipo","prioridade","estado","data","solicitante","descricao","checklist","pecas","fotos","notas","tempo","planId","criada","criadaEm","criadoPor","deFolha","atribuida","atribuidaEm","atribuidoPor","concluida","concluidaEm","concluidoPor","deslocacoes","soMaterial","empresa","contactada","refExterna","extra","origemStock","dias","falta","jaTratada","orcDe","orcEnviado","orcValor","orcEmpresa","orcNota","agendaDia","agendaOrdem","agendaAdiada","agendaMotivo","semCusto","acompNota"],
+  ordens: ["id","titulo","condoId","equipId","zona","tecnico","tipo","prioridade","estado","data","solicitante","descricao","checklist","pecas","fotos","notas","tempo","planId","criada","criadaEm","criadoPor","deFolha","atribuida","atribuidaEm","atribuidoPor","concluida","concluidaEm","concluidoPor","deslocacoes","soMaterial","empresa","contactada","refExterna","extra","origemStock","dias","falta","jaTratada","orcDe","orcEnviado","orcValor","orcEmpresa","orcNota","agendaDia","agendaOrdem","agendaAdiada","agendaMotivo","semCusto","acompNota","focNao"],
 };
-const NULLABLE = new Set(["origemStock","equipId","tecnico","planId","data","inicio","ultima","criada","criadaEm","criadoPor","atribuida","atribuidaEm","atribuidoPor","concluida","concluidaEm","concluidoPor","contactada","orcEnviado","orcValor","orcDe","orcEmpresa","agendaDia","agendaOrdem","agendaMotivo"]);
+const NULLABLE = new Set(["focNao","acompNota","origemStock","equipId","tecnico","planId","data","inicio","ultima","criada","criadaEm","criadoPor","atribuida","atribuidaEm","atribuidoPor","concluida","concluidaEm","concluidoPor","contactada","orcEnviado","orcValor","orcDe","orcEmpresa","agendaDia","agendaOrdem","agendaMotivo"]);
 const snake = k => k.replace(/[A-Z]/g, m => "_" + m.toLowerCase());
 const camel = k => k.replace(/_([a-z])/g, (_, c) => c.toUpperCase());
 function toRow(table, o){ const r = {}; for(const k of COLS[table]){ if(!(k in o)) continue; let v = o[k]; if(NULLABLE.has(k) && (v === "" || v === undefined)) v = null; if(k === "periodo" || k === "tempo" || k === "agendaAdiada") v = Number(v) || 0; if(k === "deslocacoes") v = (v === "" || v === undefined) ? 1 : (Number(v) || 0); if(k === "soMaterial" || k === "jaTratada" || k === "deFolha" || k === "semCusto") v = v === true; r[snake(k)] = v; } return r; }
@@ -2238,20 +2238,22 @@ async function focCarregar(){
   for(const h of data){ if(!h.condoId || !(h.descricao || "").trim()) continue; const th = focToks(h.descricao); if(!th.size) continue;
     for(const o of Object.values(S.ots)){
       if(condoOf(o) !== h.condoId || !["aberta","curso"].includes(o.estado) || isExt(o) || (o.criada && o.criada > h.dia)) continue;
-      if(nao.has(h.id + "|" + o.id)) continue;
+      if(nao.has(h.id + "|" + o.id) || (Array.isArray(o.focNao) && o.focNao.includes(h.id))) continue;
       const to = focToks(o.titulo + " " + (o.descricao || "")); const comum = [...th].filter(x => to.has(x));
       if(comum.length) out.push({ h, o, sc: comum.length + (o.tecnico === h.tecnico ? 0.5 : 0) }); } }
   // por ocorrência fica só a hora que melhor corresponde
   const melhor = {}; for(const x of out){ const k = x.o.id; if(!melhor[k] || x.sc > melhor[k].sc) melhor[k] = x; }
   FOC = Object.values(melhor).sort((a, b) => b.sc - a.sc || a.h.dia.localeCompare(b.h.dia)); render();
 }
+// só as que ainda estão abertas e não foram marcadas "não é esta" (vale em todos os aparelhos)
+const focVivas = () => (FOC || []).filter(x => { const o = S.ots[x.o.id]; return o && ["aberta","curso"].includes(o.estado) && !(Array.isArray(o.focNao) && o.focNao.includes(x.h.id)); });
 function folhaOcBanner(){
   if(!VE_STOCK()) return ""; if(FOC === null){ setTimeout(focCarregar, 800); return ""; }
-  if(!FOC.length) return "";
-  return `<div class="note" style="display:flex;gap:10px;align-items:center;justify-content:space-between"><span><b>${FOC.length}</b> ocorrência${FOC.length===1?"":"s"} abertas pode${FOC.length===1?"":"m"} já estar feita${FOC.length===1?"":"s"} — as horas da folha de ${esc([...new Set(FOC.map(x => nm(x.h.tecnico)))].join(", "))} falam disso.</span> <button class="btn sm" onclick="openFolhaOc()">Ver</button></div>`;
+  const V = focVivas(); if(!V.length) return "";
+  return `<div class="note" style="display:flex;gap:10px;align-items:center;justify-content:space-between"><span><b>${V.length}</b> ocorrência${V.length===1?"":"s"} aberta${V.length===1?"":"s"} pode${V.length===1?"":"m"} já estar feita${V.length===1?"":"s"} — as horas da folha de ${esc([...new Set(V.map(x => nm(x.h.tecnico)))].join(", "))} falam disso.</span> <button class="btn sm" onclick="openFolhaOc()">Ver</button></div>`;
 }
 function openFolhaOc(){
-  const l = FOC || [];
+  const l = focVivas();
   openSheet("Horas da folha × ocorrências abertas", l.length ? `<div class="note">Cada linha junta uma hora da folha com uma ocorrência aberta do mesmo prédio que fala do mesmo assunto. Se foi esse o trabalho, carregue em <b>Fechar</b>: a ocorrência fecha com a data da folha e sem valores (as horas já são pagas pela folha).</div>
     ${l.map(x => { const o = x.o, h = x.h; return `<div class="panel" id="foc_${o.id}">
       <div style="font-size:13px;color:var(--muted)">${esc(cName(condoOf(o)))}</div>
@@ -2266,7 +2268,8 @@ function focFechar(id){
   FOC = FOC.filter(y => y.o.id !== id); const el = document.getElementById("foc_" + id); if(el) el.remove(); toast("Ocorrência " + numOt(o) + " fechada.");
 }
 function focNaoE(id){
-  const x = (FOC || []).find(y => y.o.id === id); if(!x) return; const n = focNao(); n.add(x.h.id + "|" + id); try{ localStorage.setItem("focNao", JSON.stringify([...n])); }catch(e){}
+  const x = (FOC || []).find(y => y.o.id === id); if(!x) return; const o = S.ots[id];
+  if(o) updOt(id, { focNao: [...(Array.isArray(o.focNao) ? o.focNao : []), x.h.id] }, true);
   FOC = FOC.filter(y => y.o.id !== id); const el = document.getElementById("foc_" + id); if(el) el.remove();
 }
 function copiaBanner(){
