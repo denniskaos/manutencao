@@ -785,3 +785,11 @@ create policy fotos_ler on storage.objects for SELECT to authenticated using ((b
 -- ---------- tempo real ----------
 
 alter publication supabase_realtime add table public.perfis, public.condominios, public.equipamentos, public.planos, public.ordens, public.notificacoes, public.materiais, public.condominos, public.stock_locais, public.stock_artigos, public.stock_mov, public.horas;
+
+
+-- ---------- depois de repor os dados ----------
+-- Correr DEPOIS de repor as ordens a partir da cópia, para a
+-- numeração das ordens continuar a partir da última (senão a
+-- próxima ordem nova pode repetir um número e dar erro).
+
+select setval('public.ordens_numero_seq', coalesce((select max(numero) from public.ordens), 0) + 1, false);
