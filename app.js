@@ -805,7 +805,7 @@ function viewInicio(){
   const late = sortOts(ots.filter(o => ativa(o) && o.tecnico && o.data && o.data < t));
   const due = !PREV_ON ? [] : plans.filter(p => planStatus(p)[3] <= 7 && !openOtForPlan(p.id)).sort((a,b) => planNext(a).localeCompare(planNext(b)));
   const tecs = tecnicos().filter(x => x.papel === "tec");
-  return `<h2>Painel <span style="display:flex;gap:8px;align-items:center"><button class="btn sm" onclick="openResumos()"><i class=ico-clip></i>Resumos</button><button class="btn sm" onclick="openSaidaDireta()"><i class=ico-box></i>Entrega de material</button><span class="hoje-data"><i class=ico-cal></i>${dataLonga(t)}</span></span></h2>${installBanner()}${pushBanner()}${copiaBanner()}${meteoAviso()}
+  return `<h2>Painel <span style="display:flex;gap:8px;align-items:center"><button class="btn sm" onclick="openResumos()"><i class=ico-clip></i>Resumos</button><button class="btn sm" onclick="openSaidaDireta()"><i class=ico-box></i>Entrega de material</button><span class="hoje-data"><i class=ico-cal></i>${dataLonga(t)}</span></span></h2>${installBanner()}${pushBanner()}${copiaBanner()}${folhaOcBanner()}${meteoAviso()}
   <div class="actions" style="margin:4px 0 14px"><button class="btn dark" onclick="editOt()">+ Nova ocorrência</button><button class="btn" onclick="openBatchPrint()"><i class=ico-print></i>Imprimir relatórios da semana</button><button class="btn" onclick="openPendPrint()"><i class=ico-print></i>Imprimir em aberto por técnico</button></div>
   <div class="stats">
     ${statCard(porAtribuir.length, "Por atribuir", "techF='-';otFilter='ativas';go('ordens')", true)}
@@ -2200,6 +2200,54 @@ function meteoAviso(){
   if(calor) return caixa("🥵", `Calor ${qd(calor)}: máxima de ${Math.round(calor.tMax)}°.`, dica("calor"));
   if(prox.slice(0, 3).every(d => d.prob < 30)) return caixa("☀️", "Sem chuva nos próximos dias.", dica("seco"));
   return "";
+}
+/* ---------- horas da folha (ex.: Meireles) que podem corresponder a ocorrências abertas ---------- */
+let FOC = null, FOC_A = false;
+const FOC_GR = [["luz","luzes","lamp","ilumi","foco","electr","eletr","quadr","disju","tomad","interr","sensor"],["sanea","entup","esgot","inund","ralo","cano","caleir","algero","sifão","sifao"],["fuga","agua","infil","humid","pingo"],["bomba","hidro","press"],["porta","portã","porto","fecha","mola","trinc","chave","fechad"],["campa","video","intercom","porteiro"],["telha","telhad","cobert"],["eleva"],["rega","jardi","relva"],["pint","parede","reboc","fissur"],["garag"],["contad"]];
+const FOC_STOP = new Set(["manut","verif","frent","entra","predi","edifi","andar","casa","junto","fazer","feito","porque","para","esta","este","dentro","fora","lado","nova","novo","geral","verificacao","verificação"].map(x => x.slice(0, 5)));
+const focNorm = t => String(t || "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+const focToks = t => { const w = focNorm(t).split(/[^a-z0-9]+/).filter(x => x.length >= 3);
+  const r = new Set(); for(const x of w){ const g = FOC_GR.findIndex(gr => gr.some(k => x.startsWith(focNorm(k)))); if(g >= 0) r.add("g" + g); else if(x.length >= 5 && !FOC_STOP.has(x.slice(0, 5))) r.add(x.slice(0, 5)); } return r; };
+function focNao(){ try{ return new Set(JSON.parse(localStorage.getItem("focNao") || "[]")); }catch(e){ return new Set(); } }
+async function focCarregar(){
+  if(FOC_A || !VE_STOCK()) return; FOC_A = true;
+  const tecs = Object.values(S.equipa).filter(u => u.soRegistaMaterial && u.ativo !== false).map(u => u.id); if(!tecs.length){ FOC = []; return; }
+  const ini = addDays(today(), -45);
+  let data = []; try{ const r = await sb.from("horas").select("*").in("tecnico", tecs).gte("dia", ini); data = (r.data || []).map(fromRow); }catch(e){ FOC = []; return; }
+  const nao = focNao(); const out = [];
+  for(const h of data){ if(!h.condoId || !(h.descricao || "").trim()) continue; const th = focToks(h.descricao); if(!th.size) continue;
+    for(const o of Object.values(S.ots)){
+      if(condoOf(o) !== h.condoId || !["aberta","curso"].includes(o.estado) || isExt(o) || (o.criada && o.criada > h.dia)) continue;
+      if(nao.has(h.id + "|" + o.id)) continue;
+      const to = focToks(o.titulo + " " + (o.descricao || "")); const comum = [...th].filter(x => to.has(x));
+      if(comum.length) out.push({ h, o, sc: comum.length + (o.tecnico === h.tecnico ? 0.5 : 0) }); } }
+  // por ocorrência fica só a hora que melhor corresponde
+  const melhor = {}; for(const x of out){ const k = x.o.id; if(!melhor[k] || x.sc > melhor[k].sc) melhor[k] = x; }
+  FOC = Object.values(melhor).sort((a, b) => b.sc - a.sc || a.h.dia.localeCompare(b.h.dia)); render();
+}
+function folhaOcBanner(){
+  if(!VE_STOCK()) return ""; if(FOC === null){ setTimeout(focCarregar, 800); return ""; }
+  if(!FOC.length) return "";
+  return `<div class="note" style="display:flex;gap:10px;align-items:center;justify-content:space-between"><span><b>${FOC.length}</b> ocorrência${FOC.length===1?"":"s"} abertas pode${FOC.length===1?"":"m"} já estar feita${FOC.length===1?"":"s"} — as horas da folha de ${esc([...new Set(FOC.map(x => nm(x.h.tecnico)))].join(", "))} falam disso.</span> <button class="btn sm" onclick="openFolhaOc()">Ver</button></div>`;
+}
+function openFolhaOc(){
+  const l = FOC || [];
+  openSheet("Horas da folha × ocorrências abertas", l.length ? `<div class="note">Cada linha junta uma hora da folha com uma ocorrência aberta do mesmo prédio que fala do mesmo assunto. Se foi esse o trabalho, carregue em <b>Fechar</b>: a ocorrência fecha com a data da folha e sem valores (as horas já são pagas pela folha).</div>
+    ${l.map(x => { const o = x.o, h = x.h; return `<div class="panel" id="foc_${o.id}">
+      <div style="font-size:13px;color:var(--muted)">${esc(cName(condoOf(o)))}</div>
+      <div style="margin:4px 0"><b>Folha de ${esc(nm(h.tecnico))}, ${fmtDate(h.dia)}:</b> ${esc(h.descricao)} <span class="mono">(${fmtTempo(h.minutos)})</span></div>
+      <div><b>Ocorrência ${esc(numOt(o))}:</b> ${esc(o.titulo)}${o.descricao ? ` — <span style="color:var(--muted)">${esc(String(o.descricao).slice(0, 140))}</span>` : ""} <span style="font-size:12px;color:var(--muted)">(${esc(ESTADOS[o.estado])}${o.tecnico ? ", " + esc(nm(o.tecnico)) : ""})</span></div>
+      <div style="display:flex;gap:8px;margin-top:8px"><button class="btn sm pri" onclick="focFechar('${o.id}')">Fechar</button><button class="btn sm" onclick="focNaoE('${o.id}')">Não é esta</button><button class="btn sm" onclick="closeSheet();openOt('${o.id}')">Abrir</button></div></div>`; }).join("")}` : `<div class="note">Não há horas da folha que correspondam a ocorrências abertas.</div>`);
+}
+function focFechar(id){
+  const x = (FOC || []).find(y => y.o.id === id); if(!x) return; const o = S.ots[id]; if(!o) return;
+  const nota = "Feito por " + nm(x.h.tecnico) + " a " + fmtDate(x.h.dia) + " (folha de horas): " + x.h.descricao;
+  updOt(id, { estado: "concluida", concluida: x.h.dia, concluidaEm: nowIso(), concluidoPor: ME, jaTratada: true, notas: ((o.notas || "").trim() ? o.notas.trim() + "\n" : "") + nota }); readNotifsForOrder(id);
+  FOC = FOC.filter(y => y.o.id !== id); const el = document.getElementById("foc_" + id); if(el) el.remove(); toast("Ocorrência " + numOt(o) + " fechada.");
+}
+function focNaoE(id){
+  const x = (FOC || []).find(y => y.o.id === id); if(!x) return; const n = focNao(); n.add(x.h.id + "|" + id); try{ localStorage.setItem("focNao", JSON.stringify([...n])); }catch(e){}
+  FOC = FOC.filter(y => y.o.id !== id); const el = document.getElementById("foc_" + id); if(el) el.remove();
 }
 function copiaBanner(){
   if(!VE_STOCK()) return "";
@@ -4373,7 +4421,7 @@ function agNaoGuardar(id){
   closeSheet(); toast("Passou para " + fmtDate(dia) + ".");
 }
 
-Object.assign(window, { setSemCusto, setAcomp, openEqSec, openPainelCondo, openTile, updOt, ctPrintLoc, openLocStock, openStockTudo, openMovs, mvSet, mvMais, openRegContagem, rcSet, rcRever, rcGuardar, openContagem, ctTog, ctSet, printContagem, rqVoltar, openLotacao, guardarLotacao, mrSemana, openMinhaReq, printMinhaReq, openRequisicao, entregarRequisicao, printRequisicao, rqMudar, rqSemana, rqSet, cdmPor, agTec, agSugerir, agLimpar, agSemana, agSel, agPor, agCelula, agTirar, agDrop, agNaoAbrir, agNaoGuardar, condoSync, condoAbrir, avalAbrir, pedirOrc, setOrc, orcAprovar, orcRecusarAbrir, orcRecusar, fhModo, fhTog, fhDia, fhApagarSel, ftProcurar, jtAbrir, fecharTratada, openFecharTratadas, ftDesenhar, ftUma, ftTodas, ftFechar, markNotifsRead, batchUma, batchGrupo, batchTodas, go, tarefaRapida, setFolhaVer, printSemana, printPeriodo, fecharFolha, abrirFolha, openHora, hTot, guardarHora, apagarHora, openFolha, printFolha, openDeclaracao, printDeclaracao, setFolhaHoras, fhMover, mpkAbrir, mpkLista, mpkEscolher, geoInfo, geoAqui, guardarAqui, detetarPredio, mudarLocalMeteo, procLocalMeteo, escolherLocalMeteo, usarLocalizacaoMeteo, togAlmoco, mudarForn, procCondoF, sugMat, verPredio, openResumos, svcTab, setSoRegMat, poeServico, cdmVoltar, naoTerminado, setFalta, horaDia, limparHoras, tirarDia, maisDia, twDiasMud, onTempo, ajudaNotificacoes, origemEntrega, verAcessos, abrirAcessos, escolherCondo, setOculto, openDesativar, desativarPassar, setZonaResp, passarZona, atribuirPorZona, armMat, togMat, onGrpSel, mudarGrupo, empresaTexto, empresaGuardar, empresaLogo, openEntrega, apagarEntrega, confirmarApagarEntrega, guiaPronta, render, renderListOnly, openSheet, closeSheet, armDelete, filterCondoSel, onCondoChange,
+Object.assign(window, { openFolhaOc, focFechar, focNaoE, setSemCusto, setAcomp, openEqSec, openPainelCondo, openTile, updOt, ctPrintLoc, openLocStock, openStockTudo, openMovs, mvSet, mvMais, openRegContagem, rcSet, rcRever, rcGuardar, openContagem, ctTog, ctSet, printContagem, rqVoltar, openLotacao, guardarLotacao, mrSemana, openMinhaReq, printMinhaReq, openRequisicao, entregarRequisicao, printRequisicao, rqMudar, rqSemana, rqSet, cdmPor, agTec, agSugerir, agLimpar, agSemana, agSel, agPor, agCelula, agTirar, agDrop, agNaoAbrir, agNaoGuardar, condoSync, condoAbrir, avalAbrir, pedirOrc, setOrc, orcAprovar, orcRecusarAbrir, orcRecusar, fhModo, fhTog, fhDia, fhApagarSel, ftProcurar, jtAbrir, fecharTratada, openFecharTratadas, ftDesenhar, ftUma, ftTodas, ftFechar, markNotifsRead, batchUma, batchGrupo, batchTodas, go, tarefaRapida, setFolhaVer, printSemana, printPeriodo, fecharFolha, abrirFolha, openHora, hTot, guardarHora, apagarHora, openFolha, printFolha, openDeclaracao, printDeclaracao, setFolhaHoras, fhMover, mpkAbrir, mpkLista, mpkEscolher, geoInfo, geoAqui, guardarAqui, detetarPredio, mudarLocalMeteo, procLocalMeteo, escolherLocalMeteo, usarLocalizacaoMeteo, togAlmoco, mudarForn, procCondoF, sugMat, verPredio, openResumos, svcTab, setSoRegMat, poeServico, cdmVoltar, naoTerminado, setFalta, horaDia, limparHoras, tirarDia, maisDia, twDiasMud, onTempo, ajudaNotificacoes, origemEntrega, verAcessos, abrirAcessos, escolherCondo, setOculto, openDesativar, desativarPassar, setZonaResp, passarZona, atribuirPorZona, armMat, togMat, onGrpSel, mudarGrupo, empresaTexto, empresaGuardar, empresaLogo, openEntrega, apagarEntrega, confirmarApagarEntrega, guiaPronta, render, renderListOnly, openSheet, closeSheet, armDelete, filterCondoSel, onCondoChange,
   doLogin, logout, enablePush, openPerfil, savePerfil, changePw, newUser, createUser, openPessoa, savePessoa, resetPw, setAtivo, copyText,
   exportJSON, exportCSV, openNotifs, editCondo, saveCondo, delCondo, openCondo, editEquip, saveEquip, delEquip, openEquip,
   editPlan, savePlan, openPlan, genFromPlan, editOt, saveOt, assignOt, setEstado, toggleCk, addPart, rmPart, onNotes, onTempo,
