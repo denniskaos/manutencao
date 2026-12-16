@@ -1817,6 +1817,9 @@ function preTempoVisita(id){
 function visitaSaiu(x){
   const fechou = Object.values(S.ots).some(o => condoOf(o) === x.cid && o.estado === "concluida" && o.concluida === today() && o.concluidoPor === ME);
   if(fechou) return;
+  // paragem dentro da hora de almoço (12h00–14h30) sem ocorrências dele no prédio: é o almoço, não se pergunta
+  const dentroAlmoco = x.ent >= "12:00" && x.sai <= "14:30";
+  if(dentroAlmoco && !Object.values(S.ots).some(o => o.tecnico === ME && ativa(o) && condoOf(o) === x.cid)) return;
   x.perg = true; x.id = x.id || newId();
   sb.from("visitas").upsert({ id: x.id, tecnico: ME, condo_id: x.cid, dia: today(), entrada: x.ent, saida: x.sai, resposta: "", nota: "" }).then(() => {}, () => {});
   setTimeout(perguntaVisita, 300);
@@ -4064,6 +4067,7 @@ function autoDetetar(){
 }
 async function ensinarPosicao(cid){
   const c = S.condos[cid]; if(!POS_AQUI || !c || c.geoFonte === "local" || POS_AQUI.ac > 60) return;
+  { const h = horaAgora(); if(h >= "12:00" && h < "14:30") return; }   // à hora de almoço o técnico pode estar a registar do restaurante
   if(temGeo(c) && distM(POS_AQUI.la, POS_AQUI.lo, c.lat, c.lon) > 2000) return; // longe demais da morada: provavelmente não está no prédio
   // se este ponto já é a posição de outro prédio com outro código postal, o técnico não está aqui (ex.: registou vários prédios do mesmo sítio)
   { const cp = x => ((x.morada || "").match(/\d{4}\s*-\s*\d{3}/) || [""])[0].replace(/\s/g, "");
