@@ -572,15 +572,15 @@ textarea.falta{outline:2px solid #c8102e;outline-offset:2px}
 .hoje-data{display:inline-flex;align-items:center;gap:6px;font-size:13px;font-weight:600;color:var(--head);background:var(--card,#fff);border:1px solid var(--line);border-radius:999px;padding:4px 12px;vertical-align:middle;margin-left:6px;white-space:nowrap}
 .hoje-data i{color:var(--accent);margin-right:0}
 /* Natal (tema e mensagem) */
-html.natal header{background:
-  radial-gradient(circle at 8% 30%,rgba(255,255,255,.55) 0 1.2px,transparent 1.6px),
-  radial-gradient(circle at 23% 70%,rgba(255,255,255,.45) 0 1px,transparent 1.4px),
-  radial-gradient(circle at 37% 25%,rgba(255,255,255,.5) 0 1.4px,transparent 1.8px),
-  radial-gradient(circle at 52% 65%,rgba(255,255,255,.4) 0 1px,transparent 1.4px),
-  radial-gradient(circle at 66% 35%,rgba(255,255,255,.5) 0 1.2px,transparent 1.6px),
-  radial-gradient(circle at 81% 72%,rgba(255,255,255,.45) 0 1px,transparent 1.4px),
-  radial-gradient(circle at 93% 28%,rgba(255,255,255,.5) 0 1.3px,transparent 1.7px),
-  var(--head)}
+html.natal header::before{content:"";position:absolute;inset:0;pointer-events:none;z-index:-1;opacity:.75;
+  background:
+   radial-gradient(circle at 15% 20%,#fff 0 1.3px,transparent 1.8px) 0 0/140px 60px,
+   radial-gradient(circle at 60% 70%,#fff 0 1px,transparent 1.5px) 0 0/140px 60px,
+   radial-gradient(circle at 85% 35%,#fff 0 1.6px,transparent 2px) 0 0/190px 80px,
+   radial-gradient(circle at 35% 55%,#fff 0 1px,transparent 1.4px) 0 0/190px 80px;
+  animation:neve 7s linear infinite}
+@keyframes neve{from{background-position:0 0,0 0,0 0,0 0}to{background-position:20px 60px,-10px 60px,15px 80px,-20px 80px}}
+@media (prefers-reduced-motion:reduce){html.natal header::before{animation:none}}
 html.natal header::after{content:"";position:absolute;left:0;right:0;bottom:-4px;height:8px;pointer-events:none;
   background:radial-gradient(circle,#e23b3b 0 2.6px,transparent 3px) 0 50%/36px 8px repeat-x,
              radial-gradient(circle,#f2b632 0 2.6px,transparent 3px) 12px 50%/36px 8px repeat-x,
@@ -610,7 +610,7 @@ header h1 .gorro{position:absolute;left:-7px;top:-12px;width:24px;height:18px;tr
 <nav><div class="in" id="nav"></div><div class="navver" id="navver"></div></nav>
 <div class="scrim" id="scrim"><div class="sheet" id="sheet"></div></div>
 <div class="toast" id="toast"></div>
-<script src="config.js?v=254"></script>
-<script type="module" src="app.js?v=254"></script>
+<script src="config.js?v=255"></script>
+<script type="module" src="app.js?v=255"></script>
 </body>
 </html>
