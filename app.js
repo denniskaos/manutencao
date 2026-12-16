@@ -3999,6 +3999,10 @@ function autoDetetar(){
 async function ensinarPosicao(cid){
   const c = S.condos[cid]; if(!POS_AQUI || !c || c.geoFonte === "local" || POS_AQUI.ac > 60) return;
   if(temGeo(c) && distM(POS_AQUI.la, POS_AQUI.lo, c.lat, c.lon) > 2000) return; // longe demais da morada: provavelmente não está no prédio
+  // se este ponto já é a posição de outro prédio com outro código postal, o técnico não está aqui (ex.: registou vários prédios do mesmo sítio)
+  { const cp = x => ((x.morada || "").match(/\d{4}\s*-\s*\d{3}/) || [""])[0].replace(/\s/g, "");
+    const meu = cp(c);
+    if(Object.values(S.condos).some(o => o.id !== cid && o.geoFonte === "local" && temGeo(o) && distM(POS_AQUI.la, POS_AQUI.lo, o.lat, o.lon) < 150 && (!meu || cp(o) !== meu))) return; }
   try{ await sb.rpc("guardar_posicao_condo", { cid, la: POS_AQUI.la, lo: POS_AQUI.lo }); flushPush(); S.condos[cid] = { ...c, lat: +POS_AQUI.la.toFixed(5), lon: +POS_AQUI.lo.toFixed(5), geoFonte: "local" }; }catch(_){}
 }
 function openTrabalho(cid){
