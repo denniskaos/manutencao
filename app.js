@@ -554,6 +554,7 @@ const ICONS = {
   condos:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 21V5a1 1 0 0 1 1-1h9a1 1 0 0 1 1 1v16M15 9h4a1 1 0 0 1 1 1v11M2 21h20M8 8h3M8 12h3M8 16h3"/></svg>',
   stock:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 8l9-5 9 5v8l-9 5-9-5z"/><path d="M3 8l9 5 9-5M12 13v8"/></svg>',
   folha:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>',
+  minhas:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="7.5" r="3.5"/><path d="M5 20.5c.8-3.6 3.6-5.5 7-5.5s6.2 1.9 7 5.5"/></svg>',
   equipa:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20a6.5 6.5 0 0 1 13 0M16 4.5a3.5 3.5 0 0 1 0 7M18 14.5a6.5 6.5 0 0 1 3.5 5.5"/></svg>'
 };
 // atalho só para o Daniel: folha de horas do Jorge Meireles
@@ -569,8 +570,10 @@ function atalhoMeireles(){
   const e = Object.entries(S.equipa || {}).find(([, x]) => /^jorge meireles/i.test((x.nome || "").trim()) && x.ativo !== false);
   return e ? e[0] : "";
 }
+// administrativo com ordens em aberto atribuídas a si (ex.: Nelson, elevadores): separador próprio para não as procurar no meio das dos técnicos
+const minhasAdm = () => IS_ADMIN && Object.values(S.ots || {}).some(o => o.tecnico === ME && ativa(o));
 const tabsFor = () => IS_ADMIN
-  ? [["inicio","Início"],["ordens","Ordens"],...(PREV_ON ? [["prev","Preventiva"]] : []),["condos","Condomínios"],...(VE_STOCK() ? [["stock","Stock"]] : []),...(VE_PLANO() ? [["plano","Plano"]] : []),["equipa","Equipa"]]
+  ? [["inicio","Início"],["ordens","Ordens"],...(minhasAdm() ? [["minhas","As minhas"]] : []),...(PREV_ON ? [["prev","Preventiva"]] : []),["condos","Condomínios"],...(VE_STOCK() ? [["stock","Stock"]] : []),...(VE_PLANO() ? [["plano","Plano"]] : []),["equipa","Equipa"]]
   : [["inicio","Hoje"],["ordens","As minhas"],["condos","Condomínios"]];
 function go(t){
   if(t !== "inicio" && !tabHist){ try{ history.pushState({ tab: 1 }, ""); tabHist = true; }catch(e){} }
@@ -991,6 +994,19 @@ function viewOrdens(){
     <div id="lst">${list.length ? otCards(list, { grupos: true, semTec: true }) : `<div class="list">${emptyBox(any ? "Nenhuma ordem corresponde ao filtro." : "Ainda não tem ordens atribuídas.")}</div>`}</div></div>`;
   }
   return viewOrdensNovo({ f, tf, fo, base, nTrab, nEntrB, nEntr, list, chips, any });
+}
+
+// "As minhas" do administrativo: só as ordens atribuídas a si, como na lista do técnico
+function viewMinhasAdm(){
+  const est = [["ativas","Pendentes"],["atraso","Em atraso"],["curso","Em curso"],["concluida","Feitas"],["todas","Todas"]];
+  if(!est.some(([k]) => k === otFilter)) otFilter = "ativas";
+  const mine = sortOts(Object.values(S.ots).filter(o => o.tecnico === ME)); const cf = o => !condoF || condoOf(o) === condoF;
+  const cnt = k => mine.filter(FEST[k]).filter(cf).length;
+  const list = mine.filter(FEST[otFilter]).filter(cf).filter(o => !q || hit([numOt(o), o.numero, o.titulo, cName(condoOf(o)), whereTxt(o), o.solicitante, o.descricao, o.notas, o.empresa].join(" "), q));
+  return `<div class="pnov tecn"><h2>As minhas ordens <button class="btn pri sm" onclick="editOt()">+ Nova</button></h2>
+    <input class="search" placeholder="Procurar prédio ou ocorrência…" value="${esc(q)}" oninput="q=this.value;renderListOnly()">
+    <div class="fchips">${est.map(([k, l]) => fChip(otFilter === k, `otFilter='${k}';listMax=50;render()`, l, cnt(k), k === "atraso")).join("")}${condoChip()}</div>
+    <div id="lst">${list.length ? otCards(list, { grupos: true, semTec: true }) : `<div class="list">${emptyBox("Nenhuma ordem corresponde ao filtro.")}</div>`}</div></div>`;
 }
 
 // Ordens (escritório): pesquisa, uma fila de estados e uma fila de filtros; lista em cartões no telemóvel, tabela no computador
@@ -1535,7 +1551,8 @@ function render(){
   if(!IS_ADMIN && tab === "equipa") tab = "inicio";
   if(tab === "stock" && !VE_STOCK()) tab = "inicio";
   if(tab === "plano" && !(IS_ADMIN && VE_PLANO())) tab = "inicio";
-  const v = {inicio:viewInicio, ordens:viewOrdens, prev:viewPrev, condos:viewCondos, equipa:viewEquipa, stock:viewStock, plano:viewPlano}[tab];
+  if(tab === "minhas" && !minhasAdm()) tab = IS_ADMIN ? "ordens" : "inicio";
+  const v = {inicio:viewInicio, ordens:viewOrdens, minhas:viewMinhasAdm, prev:viewPrev, condos:viewCondos, equipa:viewEquipa, stock:viewStock, plano:viewPlano}[tab];
   const active = document.activeElement && document.activeElement.tagName === "INPUT" && document.activeElement.classList.contains("search");
   $("#app").innerHTML = v();
   if(active){ const s = $("input.search"); if(s){ s.focus(); s.setSelectionRange(s.value.length, s.value.length); } }
@@ -1543,7 +1560,7 @@ function render(){
 }
 function renderListOnly(){
   const tmp = document.createElement("div");
-  tmp.innerHTML = (tab === "ordens" ? viewOrdens() : tab === "prev" ? viewPrev() : viewCondos());
+  tmp.innerHTML = (tab === "ordens" ? viewOrdens() : tab === "minhas" ? viewMinhasAdm() : tab === "prev" ? viewPrev() : viewCondos());
   const nl = tmp.querySelector("#lst"); if(nl) $("#lst").innerHTML = nl.innerHTML;
 }
 
