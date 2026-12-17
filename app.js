@@ -347,7 +347,7 @@ async function enablePush(){
     const reg = await Promise.race([navigator.serviceWorker.ready, new Promise((_, j) => setTimeout(() => j(new Error("a aplicação ainda não terminou de carregar — feche-a, volte a abrir e tente de novo")), 10000))]);
     let s = await reg.pushManager.getSubscription();
     if(!s) s = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64ToBytes(CFG.VAPID_PUBLIC_KEY) });
-    await saveSub(s); pushOn = true; render(); toast("Notificações ativadas neste telemóvel.");
+    await saveSub(s); pushOn = true; render(); if(document.querySelector("#sheet .pf-hero")) openPerfil(); toast("Notificações ativadas neste telemóvel.");
   }catch(e){ console.error(e); toast("Não foi possível ativar as notificações: " + e.message); }
 }
 function ajudaNotificacoes(caso){
@@ -784,7 +784,7 @@ function viewInicio(){
     const prox = mine.filter(o => ativa(o) && o.data && o.data > t);
     const mes = mine.filter(o => o.estado === "concluida" && (o.concluida||"").slice(0,7) === t.slice(0,7)).length;
     const first = ((S.equipa[ME]||{}).nome||"").split(" ")[0];
-    return `<div class="pnov tecn"><h2>Olá${first?", "+esc(first):""} <span class="hoje-data"><i class=ico-cal></i>${dataLonga(t)}</span></h2>${meteoAviso()}${installBanner()}${pushBanner()}${(S.equipa[ME]||{}).assinatura ? "" : `<div class="note" style="display:flex;gap:10px;align-items:center;justify-content:space-between"><span>Guarde a sua assinatura para ela sair nos relatórios.</span><button class="btn sm pri" onclick="openPerfil()">Assinar</button></div>`}
+    return `<div class="pnov tecn"><h2>Olá${first?", "+esc(first):""} <span class="hoje-data"><i class=ico-cal></i>${dataLonga(t)}</span></h2>${meteoAviso()}${installBanner()}${pushBanner()}${(S.equipa[ME]||{}).assinatura ? "" : `<div class="note" style="display:flex;gap:10px;align-items:center;justify-content:space-between"><span>Guarde a sua assinatura para ela sair nos relatórios.</span><button class="btn sm pri" onclick="openPerfilAss()">Assinar</button></div>`}
     <button class="btn pri tbig" onclick="openTrabalho()">+ Registar trabalho</button>
     <div class="stats">
       ${statCard(hoje.length, "Hoje / em atraso", "otFilter='ativas';go('ordens')", true)}
@@ -803,7 +803,7 @@ function viewInicio(){
     const prox = mine.filter(o => ativa(o) && o.data && o.data > t);
     const mes = mine.filter(o => o.estado === "concluida" && (o.concluida||"").slice(0,7) === t.slice(0,7)).length;
     const first = ((S.equipa[ME]||{}).nome||"").split(" ")[0];
-    return `<h2>Olá${first?", "+esc(first):""} <span class="hoje-data"><i class=ico-cal></i>${dataLonga(t)}</span></h2>${meteoAviso()}${installBanner()}${pushBanner()}${(S.equipa[ME]||{}).assinatura ? "" : `<div class="note" style="display:flex;gap:10px;align-items:center;justify-content:space-between"><span>Guarde a sua assinatura para ela sair nos relatórios.</span><button class="btn sm pri" onclick="openPerfil()">Assinar</button></div>`}
+    return `<h2>Olá${first?", "+esc(first):""} <span class="hoje-data"><i class=ico-cal></i>${dataLonga(t)}</span></h2>${meteoAviso()}${installBanner()}${pushBanner()}${(S.equipa[ME]||{}).assinatura ? "" : `<div class="note" style="display:flex;gap:10px;align-items:center;justify-content:space-between"><span>Guarde a sua assinatura para ela sair nos relatórios.</span><button class="btn sm pri" onclick="openPerfilAss()">Assinar</button></div>`}
     ${visitaBloco()}
     ${meuDiaBloco()}
     ${folhaBloco()}
@@ -1453,25 +1453,58 @@ function onCondoChange(){ { const w = $("#f_cdm_w"), c = $("#f_cdm"); if(w && c)
 /* ---------- perfil próprio ---------- */
 function openPerfil(){
   const me = S.equipa[ME] || {};
+  const ini = String(me.nome || me.email || "?").trim().split(/\s+/).filter(Boolean);
+  const iniciais = ((ini[0] || "?")[0] + (ini.length > 1 ? ini[ini.length - 1][0] : "")).toUpperCase();
+  const row = (ic, cor, tit, sub, fim, onc, cls) => `<${onc ? "button" : "div"} class="pf-row ${cls || ""}"${onc ? ` onclick="${onc}"` : ""}><span class="ic ${cor}"><i class=${ic}></i></span><span class=t>${tit}${sub ? `<span>${sub}</span>` : ""}</span>${fim || ""}${onc && !cls ? `<span class=chev>›</span>` : ""}</${onc ? "button" : "div"}>`;
+  const dado = (rot, v) => `<span>${rot}</span><b>${v ? esc(v) : `<em>Por preencher</em>`}</b>`;
   openSheet("O meu perfil", `
+    <div class=pf-hero><div class=pf-av>${esc(iniciais)}</div><div class=pf-who><b>${esc(me.nome || "")}</b><div class=m>${esc(me.email || "")}</div><span class="badge ${IS_ADMIN ? "b-amber" : "b-blue"}">${IS_ADMIN ? "Administrativo" : "Técnico"}</span></div></div>
+    <h3>Os meus dados</h3>
+    <div class=pf-list>
+      ${row("ico-user", "c-grey", dado("Nome", me.nome), "", "", "openPerfilDados('p_nome')")}
+      ${row("ico-phone", "c-green", dado("Telemóvel (WhatsApp)", me.telefone), "", "", "openPerfilDados('p_tel')")}
+    </div>
+    <h3>Este telemóvel</h3>
+    <div class=pf-list>
+      ${row("ico-bell", "c-amber", "<b>Notificações</b>", pushOn ? "Recebe avisos de ordens novas" : "Desativadas neste telemóvel", pushOn ? `<span class=pf-ok>Ativas</span>` : `<span class="btn sm pri" onclick="event.stopPropagation();enablePush()">Ativar</span>`)}
+    </div>
+    <h3>Relatórios</h3>
+    <div class=pf-list>
+      ${row("ico-sign", "c-blue", "<b>Assinatura</b>", me.assinatura ? "Nos relatórios impressos" : "Ainda não tem assinatura", me.assinatura ? `<img class=pf-sig src="${esc(me.assinatura)}" alt="">` : `<span class=pf-warn>Assinar</span>`, "openPerfilAss()")}
+    </div>
+    <h3>Segurança</h3>
+    <div class=pf-list>
+      ${row("ico-lock", "c-grey", "<b>Mudar palavra-passe</b>", "", "", "openPerfilPw()")}
+      ${row("ico-swap", "c-red", "<b>Terminar sessão</b>", "", "", "logout()", "red")}
+    </div>
+    ${VERSAO ? `<div class=pf-ver>Versão ${esc(VERSAO)}</div>` : ""}`);
+}
+const perfilTit = t => `<button class=pf-back onclick="openPerfil()" aria-label="Voltar ao perfil">‹</button>${t}`;
+function openPerfilDados(foco){
+  const me = S.equipa[ME] || {};
+  openSheet(perfilTit("Os meus dados"), `
     <label class="f"><span>Nome</span><input id="p_nome" value="${esc(me.nome)}"></label>
     <label class="f"><span>Telemóvel (WhatsApp)</span><input id="p_tel" type="tel" inputmode="tel" value="${esc(me.telefone)}" placeholder="9xx xxx xxx"></label>
-    <div class="actions"><span class="sp"></span><button class="btn pri" onclick="savePerfil()">Guardar</button></div>
-    <h3>Notificações</h3>
-    <div class="panel" style="font-size:14px">${pushOn ? "<i class=ico-check></i>Ativas neste telemóvel." : `Desativadas neste telemóvel. <button class="btn sm pri" onclick="enablePush()">Ativar</button>`}</div>
-    <h3>Assinatura</h3>
-    <div class="panel">
+    <div class="actions"><button class="btn" onclick="openPerfil()">Cancelar</button><span class="sp"></span><button class="btn pri" onclick="savePerfil()">Guardar</button></div>`);
+  if(foco) setTimeout(() => { const i = document.getElementById(foco); if(i) i.focus(); }, 60);
+}
+function openPerfilAss(){
+  const me = S.equipa[ME] || {};
+  openSheet(perfilTit("Assinatura"), `
+    ${me.assinatura ? `<div class=pf-card><h5>Assinatura atual</h5><div class=pf-sigbig><img src="${esc(me.assinatura)}" alt=""></div></div>` : ""}
+    <div class=pf-card><h5>${me.assinatura ? "Nova assinatura" : "Assinar"}</h5>
       <div style="font-size:13px;color:var(--muted);margin-bottom:8px">Assine com o dedo (ou com o rato) dentro do quadro. A assinatura é colocada nos relatórios impressos das suas ordens.</div>
-      ${me.assinatura ? `<div style="margin-bottom:8px"><span style="font-size:13px;color:var(--muted)">Assinatura atual:</span><br><img src="${esc(me.assinatura)}" alt="" style="max-height:70px;max-width:100%;background:#fff;border:1px solid var(--line);border-radius:8px;padding:4px"></div>` : ""}
-      <canvas id="sigPad" style="width:100%;height:170px;background:#fff;border:1px dashed #b9b2a4;border-radius:10px;touch-action:none;display:block"></canvas>
-      <div class="actions" style="margin-top:8px"><button class="btn" onclick="sigClear()">Limpar</button>${me.assinatura?`<button class="btn danger" onclick="sigRemove()">Apagar assinatura</button>`:""}<span class="sp"></span><button class="btn pri" onclick="sigSave()">Guardar assinatura</button></div>
+      <canvas id="sigPad" style="width:100%;height:190px;background:#fff;border:1px dashed #b9b2a4;border-radius:10px;touch-action:none;display:block"></canvas>
+      <div class="actions" style="margin-top:10px"><button class="btn" onclick="sigClear()">Limpar</button><span class="sp"></span><button class="btn pri" onclick="sigSave()">Guardar assinatura</button></div>
     </div>
-    <h3>Palavra-passe</h3>
-    <label class="f"><span>Nova palavra-passe</span><input id="p_pw" type="password" autocomplete="new-password" placeholder="Pelo menos 6 caracteres"></label>
-    <div class="actions"><span class="sp"></span><button class="btn" onclick="changePw()">Mudar palavra-passe</button></div>
-    <h3>Sessão</h3>
-    <div class="actions"><span style="font-size:13px;color:var(--muted)">${esc(me.email||"")}</span><span class="sp"></span><button class="btn danger" onclick="logout()">Terminar sessão</button></div>`);
+    ${me.assinatura ? `<button class="btn danger pf-wide" onclick="armDelete(this, sigRemove)">Apagar assinatura</button>` : ""}`);
   setTimeout(sigInit, 50);
+}
+function openPerfilPw(){
+  openSheet(perfilTit("Palavra-passe"), `
+    <label class="f"><span>Nova palavra-passe</span><input id="p_pw" type="password" autocomplete="new-password" placeholder="Pelo menos 6 caracteres"></label>
+    <div class="actions"><button class="btn" onclick="openPerfil()">Cancelar</button><span class="sp"></span><button class="btn pri" onclick="changePw()">Mudar palavra-passe</button></div>`);
+  setTimeout(() => { const i = document.getElementById("p_pw"); if(i) i.focus(); }, 60);
 }
 /* ---------- assinatura ---------- */
 let sigDrawn = false;
@@ -1535,12 +1568,12 @@ async function savePerfil(){
   if(telefone && waNum(telefone).length < 11){ toast("Número inválido."); return; }
   const { error } = await sb.from("perfis").update({ nome, telefone }).eq("id", ME);
   if(error) return writeErr(error);
-  S.equipa[ME] = { ...me, nome, telefone }; closeSheet(); render(); toast("Perfil guardado.");
+  S.equipa[ME] = { ...me, nome, telefone }; render(); openPerfil(); toast("Perfil guardado.");
 }
 async function changePw(){
   const pw = $("#p_pw").value; if(pw.length < 6){ toast("Use pelo menos 6 caracteres."); return; }
   const { error } = await sb.auth.updateUser({ password: pw });
-  if(error) toast("Não foi possível mudar: " + error.message); else { $("#p_pw").value = ""; toast("Palavra-passe alterada."); }
+  if(error) toast("Não foi possível mudar: " + error.message); else { openPerfil(); toast("Palavra-passe alterada."); }
 }
 
 /* ---------- gestão da equipa (administrativos) ---------- */
@@ -4458,7 +4491,7 @@ function agNaoGuardar(id){
 }
 
 Object.assign(window, { openFolhaOc, focFechar, focNaoE, setSemCusto, setAcomp, openEqSec, openPainelCondo, openTile, updOt, ctPrintLoc, openLocStock, openStockTudo, openMovs, mvSet, mvMais, openRegContagem, rcSet, rcRever, rcGuardar, openContagem, ctTog, ctSet, printContagem, rqVoltar, openLotacao, guardarLotacao, mrSemana, openMinhaReq, printMinhaReq, openRequisicao, entregarRequisicao, printRequisicao, rqMudar, rqSemana, rqSet, cdmPor, agTec, agSugerir, agLimpar, agSemana, agSel, agPor, agCelula, agTirar, agDrop, agNaoAbrir, agNaoGuardar, agMarcar, agMarcarTipo, agMarcarGuardar, agMarcarTirar, condoSync, condoAbrir, avalAbrir, pedirOrc, setOrc, orcAprovar, orcRecusarAbrir, orcRecusar, fhModo, fhTog, fhDia, fhApagarSel, ftProcurar, jtAbrir, fecharTratada, openFecharTratadas, ftDesenhar, ftUma, ftTodas, ftFechar, markNotifsRead, batchUma, batchGrupo, batchTodas, go, tarefaRapida, setFolhaVer, printSemana, printPeriodo, fecharFolha, abrirFolha, openHora, hTot, guardarHora, apagarHora, openFolha, printFolha, openDeclaracao, printDeclaracao, setFolhaHoras, fhMover, mpkAbrir, mpkLista, mpkEscolher, geoInfo, geoAqui, guardarAqui, detetarPredio, mudarLocalMeteo, procLocalMeteo, escolherLocalMeteo, usarLocalizacaoMeteo, togAlmoco, mudarForn, procCondoF, sugMat, verPredio, openResumos, svcTab, setSoRegMat, poeServico, cdmVoltar, naoTerminado, setFalta, horaDia, limparHoras, tirarDia, maisDia, twDiasMud, onTempo, ajudaNotificacoes, origemEntrega, verAcessos, abrirAcessos, escolherCondo, setOculto, openDesativar, desativarPassar, setZonaResp, passarZona, atribuirPorZona, armMat, togMat, onGrpSel, mudarGrupo, empresaTexto, empresaGuardar, empresaLogo, openEntrega, apagarEntrega, confirmarApagarEntrega, guiaPronta, render, renderListOnly, openSheet, closeSheet, armDelete, filterCondoSel, onCondoChange,
-  doLogin, logout, enablePush, openPerfil, savePerfil, changePw, newUser, createUser, openPessoa, savePessoa, resetPw, setAtivo, copyText,
+  doLogin, logout, enablePush, openPerfil, openPerfilDados, openPerfilAss, openPerfilPw, savePerfil, changePw, newUser, createUser, openPessoa, savePessoa, resetPw, setAtivo, copyText,
   exportJSON, exportCSV, openNotifs, editCondo, saveCondo, delCondo, openCondo, editEquip, saveEquip, delEquip, openEquip,
   editPlan, savePlan, openPlan, genFromPlan, editOt, saveOt, assignOt, setEstado, toggleCk, addPart, rmPart, onNotes, onTempo,
   addFotos, rmFoto, viewFoto, openOt, showReport, shareReport, printOt, del, toast, onPartSel, addMat, rmMat, setPreco, setPartPrice, setTarifa, setDesloc, setSoMaterial, editCdm, saveCdm, openBatchPrint, doBatchPrint, gecondExcel, perdaPredio, perdaCopia, perdaApagar, respVisita, perguntaVisita, setWeek, batchCount, openPendPrint, doPendPrint, pendCount, setExt, saveClose, instalarApp, openTrabalho, addTwLine, drawTwLines, saveTrabalho, openSaidaDireta, saveSaidaDireta, openMeteo, loadMeteo, backupCompleto, prevToggle, genPlans, grpToggle, assignMany, setExtra, setTarTec, openMov, addMovLine, saveMov, drawMovLines, delMov, setCarTec, setVePlano, openStockArt, saveStockArt, stockExport, sigClear, sigSave, sigRemove });
