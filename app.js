@@ -423,10 +423,8 @@ const fornLinha = x => (x && (x.fo || (x.c && (S.mat[x.c] || {}).fornecedor))) |
 // sugestões de fornecedor (compras anteriores + fichas do material) e de quem levou (equipa + entregas anteriores)
 const fornNomes = () => { const m = new Map(); for(const f of [...S.stk.mov.map(x => x.fornecedor), ...Object.values(S.mat).map(x => x.fornecedor)]){ const t = (f || "").trim(); if(t && !m.has(t.toLowerCase())) m.set(t.toLowerCase(), t); } return [...m.values()].sort((a, b) => a.localeCompare(b, "pt")); };
 const dlFornMov = () => `<datalist id="dl_forn">${fornNomes().map(f => `<option value="${esc(f)}">`).join("")}</datalist>`;
-const quemNomes = () => { const m = new Map(); const add = n => { const t = (n || "").trim(); if(t && !m.has(t.toLowerCase())) m.set(t.toLowerCase(), t); };
-  tecnicos().map(p => p.nome).sort((a, b) => (a || "").localeCompare(b || "", "pt")).forEach(add);
-  Object.values(S.ots).filter(o => o.origemStock || /levantado no escritório por/.test(o.descricao || "")).map(entregaQuem).sort((a, b) => a.localeCompare(b, "pt")).forEach(add);
-  return [...m.values()]; };
+// quem levou: só os técnicos (os administrativos não); uma pessoa de fora escreve-se pela opção "Pessoa externa"
+const quemNomes = () => tecnicos().filter(p => p.papel === "tec").map(p => p.nome).filter(Boolean).sort((a, b) => a.localeCompare(b, "pt"));
 const dlQuem = () => `<datalist id="dl_quem">${quemNomes().map(f => `<option value="${esc(f)}">`).join("")}</datalist>`;
 const dlForn = () => document.getElementById("dl_mforn") ? "" : `<datalist id="dl_mforn">${[...new Set(Object.values(S.mat).map(m => m.fornecedor).filter(Boolean))].sort().map(f => `<option value="${esc(f)}">`).join("")}</datalist>`;
 // Escolha de material sem a lista nativa do Android (que ocupa o ecrã todo):
@@ -4512,7 +4510,7 @@ function openSaidaDireta(editId){
       <input id="mv_qtd" type="number" min="0" step="any" placeholder="Qtd" onkeydown="if(event.key==='Enter')addMovLine('saida')"><button class="btn sm" onclick="addMovLine('saida')">Adicionar</button></div></div>
     ${VE_STOCK() ? `<label class="f"><span>Sai de</span><select id="mv_origem" onchange="origemEntrega(this.value)">${locaisList().filter(l => l.ativo !== false).map(l => `<option value="${l.id}" ${l.id === ((ed && ed.origemStock) || "principal") ? "selected" : ""}>${esc(l.nome)}</option>`).join("")}</select></label>` : ""}
     <div class="grid2"><label class="f"><span>Data</span><input type="date" id="mv_data" value="${ed ? esc(ed.data || today()) : today()}"></label>
-    <label class="f"><span id="mv_quem_l">${ed && ed.origemStock && ed.origemStock !== "principal" ? "Técnico *" : "Quem levou *"}</span><input id="mv_quem" list="dl_quem" placeholder="Nome de quem levantou o material" value="${ed ? esc(entregaQuem(ed)) : ""}">${dlQuem()}</label></div>
+    <label class="f"><span id="mv_quem_l">${ed && ed.origemStock && ed.origemStock !== "principal" ? "Técnico *" : "Quem levou *"}</span><input id="mv_quem" list="dl_quem" data-ext="1" placeholder="Nome de quem levantou o material" value="${ed ? esc(entregaQuem(ed)) : ""}">${dlQuem()}</label></div>
     <label class="f"><span>Observações</span><input id="mv_obs" placeholder="Opcional" value="${ed ? esc((ed.notas || "").replace(/\n?\[Corrigida por[^\]]*\]/g, "").trim()) : ""}"></label>
     ${VE_STOCK() && !ed ? `<div class="note" style="font-size:13px">Para material levantado no escritório. Sai do <b>armazém principal</b> e fica registada uma ordem concluída de <b>entrega de material</b> neste prédio, que entra nos relatórios e no resumo semanal só com o valor do material (sem horas nem deslocação).</div>` : ""}
     <div class="actions"><span class="sp"></span><button class="btn" onclick="closeSheet()">Cancelar</button><button class="btn pri" onclick="saveSaidaDireta(${ed ? `'${esc(editId)}'` : ""})">${ed ? "Guardar correção" : "Registar saída"}</button></div>`);
@@ -4971,7 +4969,7 @@ function openSaidaDiretaNovo(editId){
     ${ed ? `<div class="note" style="font-size:13px;margin-top:0">Pode corrigir até ${esc(entregaLimite(ed))}. Depois disso fica só para consulta.</div>` : ""}
     ${condoPicker(ed ? condoOf(ed) : "")}
     <div class="ft"><div class="box"><small>Sai de</small>${VE_STOCK() ? `<select id="mv_origem" onchange="origemEntrega(this.value);drawMovLines()">${locaisList().filter(l => l.ativo !== false).map(l => `<option value="${l.id}" ${l.id === orig ? "selected" : ""}>${esc(l.nome)}</option>`).join("")}</select>` : `<b>Escritório</b>`}</div><span class="arr">→</span>
-      <div class="box"><small id="mv_quem_l">${ed && car ? "Técnico *" : "Quem levou *"}</small><input id="mv_quem" list="dl_quem" placeholder="Escolher nome" value="${ed ? esc(entregaQuem(ed)) : ""}">${dlQuem()}</div></div>
+      <div class="box"><small id="mv_quem_l">${ed && car ? "Técnico *" : "Quem levou *"}</small><input id="mv_quem" list="dl_quem" data-ext="1" placeholder="Escolher nome" value="${ed ? esc(entregaQuem(ed)) : ""}">${dlQuem()}</div></div>
     ${dChips("mv_data", ed ? ed.data || today() : today(), { max: today() })}
     <h3 class="sech">Material</h3>
     ${matPicker("mv_art", "mvJuntar()", true, { semOutro: true })}
@@ -5315,14 +5313,18 @@ function spkTodos(){
   for(const i of document.querySelectorAll("#sheet input[list]:not([data-pk])")){
     const dl = document.getElementById(i.getAttribute("list")); i.dataset.pk = "1";
     const vals = dl ? [...dl.options].map(o => o.value).filter(Boolean) : []; i.removeAttribute("list"); i.autocomplete = "off";
-    const mostrar = () => { spkFechar(); const q = i.value.trim(); const L = vals.filter(v => !q || hit(v, q)).slice(0, 30); if(!L.length || (L.length === 1 && L[0] === i.value)) return;
+    const mostrar = () => { spkFechar(); if(i.dataset.extOn) return; const q = i.value.trim(); const L = vals.filter(v => !q || hit(v, q)).slice(0, 30); const ext = i.dataset.ext && !vals.includes(i.value);
+      if(!ext && (!L.length || (L.length === 1 && L[0] === i.value))) return;
       const p = document.createElement("div"); p.className = "spkp"; p.__s = i;
-      p.innerHTML = L.map(v => `<button type="button" data-v="${esc(v)}"><span>${esc(v)}</span></button>`).join("");
+      p.innerHTML = L.map(v => `<button type="button" class="${v === i.value ? "on" : ""}" data-v="${esc(v)}"><span>${esc(v)}</span></button>`).join("")
+        + (ext ? `<button type="button" class="spkx" data-x="1"><span>＋ Pessoa externa (escrever)</span></button>` : "");
       p.onmousedown = e => e.preventDefault();
-      p.onclick = e => { e.stopPropagation(); const x = e.target.closest("button[data-v]"); if(!x) return; i.value = x.dataset.v; spkFechar(); i.dispatchEvent(new Event("change", { bubbles: true })); };
+      p.onclick = e => { e.stopPropagation(); const x = e.target.closest("button[data-v],button[data-x]"); if(!x) return; spkFechar();
+        if(x.dataset.x){ i.value = ""; i.dataset.extOn = "1"; i.placeholder = "Nome da pessoa externa"; i.focus(); return; }
+        i.value = x.dataset.v; i.dispatchEvent(new Event("change", { bubbles: true })); };
       document.body.appendChild(p); SPK_AB = p; spkPos(p, i); };
     i.addEventListener("focus", mostrar); i.addEventListener("input", mostrar); i.addEventListener("click", e => e.stopPropagation());
-    i.addEventListener("blur", () => setTimeout(() => { if(SPK_AB && SPK_AB.__s === i) spkFechar(); }, 300));
+    i.addEventListener("blur", () => setTimeout(() => { if(document.activeElement !== i) delete i.dataset.extOn; if(SPK_AB && SPK_AB.__s === i) spkFechar(); }, 300));
   }
   // caixas de data (De/Até, dia…): no PC e no Android abrem o calendário da app em vez do do navegador
   if(!isIOS) for(const i of document.querySelectorAll('#sheet input[type="date"]:not(.dcin):not([data-pk]), #app input[type="date"]:not([data-pk])')){
