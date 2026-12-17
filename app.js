@@ -294,10 +294,13 @@ let refreshing = false, ultimoRefresh = 0;
 async function refreshQuiet(){
   if(refreshing || mode !== "ok") return; refreshing = true; ultimoRefresh = Date.now();
   try{
-    const [{ data: ots }, { data: notifs }] = await Promise.all([
+    const [{ data: ots }, { data: notifs }, { data: condos }] = await Promise.all([
       sb.from("ordens").select("*").range(0, 9999),
       sb.from("notificacoes").select("*").order("id", { ascending: false }).limit(80),
+      // prédios: apanha a localização guardada por um técnico ("Estou aqui") mesmo que a ligação em tempo real tenha falhado
+      sb.from("condominios").select("*").range(0, 9999),
     ]);
+    if(condos && condos.length) S.condos = Object.fromEntries(condos.map(r => [r.id, fromRow(r)]));
     if(ots) S.ots = Object.fromEntries(ots.map(r => [r.id, fromRow(r)])); if(ots && ots.length) S.diasCol = ots.some(r => "dias" in r); if(ots && ots.length){ S.faltaCol = ots.some(r => "falta" in r); S.folhaCol = ots.some(r => "de_folha" in r); }
     if(notifs) S.notifs = notifs.map(fromRow);
     // o próprio perfil pode ter mudado no escritório (ex.: folha de horas ligada) — apanha sem ter de sair da app
