@@ -4895,7 +4895,7 @@ const casoNormal = s => { s = String(s || ""); if(!/[A-ZÁÉÍÓÚ]/.test(s) || 
 function dChips(id, v, opt = {}){
   const t = today(); const ops = opt.ops || (opt.futuro ? [[t, "Hoje"], [addDays(t, 1), "Amanhã"]] : [[t, "Hoje"], [addDays(t, -1), "Ontem"]]);
   const on = ops.some(x => x[0] === v);
-  return `<div class="fchips" id="${id}_dc">${ops.map(([d, l]) => `<button type="button" class="fc${v === d ? " on" : ""}" data-d="${d}" onclick="dcSet('${id}','${d}')">${esc(l)}</button>`).join("")}<button type="button" class="fc dd${!on && v ? " on" : ""}" data-d="" onclick="dcOutra('${id}')">${!on && v ? esc(fmtCurta(v)) : "Outra data"}</button><input type="date" class="dcin" id="${id}" value="${esc(v || "")}"${opt.min ? ` min="${opt.min}"` : ""}${opt.max ? ` max="${opt.max}"` : ""} tabindex="-1" aria-hidden="true" onchange="dcMud('${id}');${opt.onch || ""}"></div>
+  return `<div class="fchips" id="${id}_dc">${ops.map(([d, l]) => `<button type="button" class="fc${v === d ? " on" : ""}" data-d="${d}" onclick="dcSet('${id}','${d}')">${esc(l)}</button>`).join("")}<button type="button" class="fc dd${!on && v ? " on" : ""}" data-d="" onclick="event.stopPropagation();dcOutra('${id}',this)">${!on && v ? esc(fmtCurta(v)) : "Outra data"}</button><input type="date" class="dcin" id="${id}" value="${esc(v || "")}"${opt.min ? ` min="${opt.min}"` : ""}${opt.max ? ` max="${opt.max}"` : ""} tabindex="-1" aria-hidden="true" onchange="dcMud('${id}');${opt.onch || ""}"></div>
     <div class="dcvis" id="${id}_vis" hidden></div>`;
 }
 function dcMud(id){
@@ -4904,10 +4904,29 @@ function dcMud(id){
   const dd = w.querySelector("button[data-d='']"); if(dd){ dd.classList.toggle("on", !achou && !!v); dd.textContent = !achou && v ? fmtCurta(v) : "Outra data"; }
 }
 function dcSet(id, d){ const i = document.getElementById(id); if(!i) return; i.value = d; i.dispatchEvent(new Event("change")); }
-// "Outra data": abre o calendário do aparelho sem mostrar a caixa de data; se o navegador não deixar, mostra-a com o estilo da app
-function dcOutra(id){ const i = document.getElementById(id); if(!i) return;
-  try{ if(!i.showPicker) throw 0; i.showPicker(); }
-  catch(_){ const w = document.getElementById(id + "_vis"); if(w && !w.contains(i)){ i.classList.add("vis"); w.appendChild(i); w.hidden = false; } i.focus(); } }
+// "Outra data": calendário da própria app (o do navegador no PC às vezes nem abre e destoa)
+let DC_MES = "";
+function dcOutra(id, btn){ const i = document.getElementById(id); if(i) dcAbrir(i, btn || document.querySelector(`#${id}_dc button[data-d='']`)); }
+function dcAbrir(i, anc){
+  const era = SPK_AB && SPK_AB.__s === i; spkFechar(); if(era) return;
+  DC_MES = (i.value || today()).slice(0, 7);
+  const p = document.createElement("div"); p.className = "spkp dcal"; p.__s = i; p.__b = anc || i;
+  p.onclick = e => { e.stopPropagation(); const x = e.target.closest("button[data-m],button[data-v]"); if(!x) return;
+    if(x.dataset.m){ DC_MES = x.dataset.m; dcDesenha(p); return; }
+    spkFechar(); i.value = x.dataset.v; i.dispatchEvent(new Event("input", { bubbles: true })); i.dispatchEvent(new Event("change", { bubbles: true })); };
+  document.body.appendChild(p); SPK_AB = p; dcDesenha(p); }
+function dcDesenha(p){ const i = p.__s, [y, m] = DC_MES.split("-").map(Number);
+  const pad = n => String(n).padStart(2, "0"), ym = (yy, mm) => mm < 1 ? `${yy - 1}-12` : mm > 12 ? `${yy + 1}-01` : `${yy}-${pad(mm)}`;
+  const min = i.getAttribute("min") || "", max = i.getAttribute("max") || "", t = today();
+  const nomes = ["janeiro","fevereiro","março","abril","maio","junho","julho","agosto","setembro","outubro","novembro","dezembro"];
+  const ini = (new Date(y, m - 1, 1).getDay() + 6) % 7, dias = new Date(y, m, 0).getDate();
+  let g = ""; for(let k = 0; k < ini; k++) g += "<i></i>";
+  for(let d = 1; d <= dias; d++){ const v = `${y}-${pad(m)}-${pad(d)}`; const off = (min && v < min) || (max && v > max);
+    g += `<button type="button" data-v="${v}" class="${v === i.value ? "on " : ""}${v === t ? "hj" : ""}"${off ? " disabled" : ""}>${d}</button>`; }
+  const ant = ym(y, m - 1), seg = ym(y, m + 1);
+  p.innerHTML = `<div class="dch"><button type="button" data-m="${ant}" aria-label="Mês anterior"${min && ant < min.slice(0, 7) ? " disabled" : ""}>‹</button><b>${nomes[m - 1]} ${y}</b><button type="button" data-m="${seg}" aria-label="Mês seguinte"${max && seg > max.slice(0, 7) ? " disabled" : ""}>›</button></div>
+    <div class="dcg">${["S","T","Q","Q","S","S","D"].map(x => `<span>${x}</span>`).join("")}${g}</div>`;
+  spkPos(p, p.__b || i); }
 // quantidade com − / +
 const qtyIn = (attrs, v, base, txt) => `<span class="qty${Number(v) ? "" : " z"}"><button type="button" onclick="qStep(this,-1)" aria-label="Menos">−</button><input ${txt ? 'type="text"' : 'type="number" step="any"'} inputmode="decimal" ${attrs} value="${esc(String(v ?? ""))}"${base != null ? ` data-base="${base}"` : ""}><button type="button" onclick="qStep(this,1)" aria-label="Mais">+</button></span>`;
 function qStep(b, d){
@@ -5305,6 +5324,13 @@ function spkTodos(){
     i.addEventListener("focus", mostrar); i.addEventListener("input", mostrar); i.addEventListener("click", e => e.stopPropagation());
     i.addEventListener("blur", () => setTimeout(() => { if(SPK_AB && SPK_AB.__s === i) spkFechar(); }, 300));
   }
+  // caixas de data (De/Até, dia…): no PC e no Android abrem o calendário da app em vez do do navegador
+  if(!isIOS) for(const i of document.querySelectorAll('#sheet input[type="date"]:not(.dcin):not([data-pk]), #app input[type="date"]:not([data-pk])')){
+    if(tab === "equipa" && !i.closest("#sheet")) continue; i.dataset.pk = "1";
+    i.addEventListener("mousedown", e => e.preventDefault());
+    i.addEventListener("click", e => { e.preventDefault(); e.stopPropagation(); if(!i.disabled && !i.readOnly) dcAbrir(i, i); });
+    i.addEventListener("keydown", e => { if(e.key === " " || e.key === "Enter"){ e.preventDefault(); dcAbrir(i, i); } });
+  }
   if(isIOS) return;
   // todas as listas das janelas e da página (menos a Equipa, que fica como está, e as escondidas)
   for(const s of document.querySelectorAll("#sheet select:not([data-pk]), #app select:not([data-pk])")){
@@ -5325,7 +5351,7 @@ function spkTodos(){
   for(const s of document.querySelectorAll("select[data-pk]")) if(s.__pkb) spkSync(s);
 }
 function spkPos(p, b){
-  const r = b.getBoundingClientRect(); const W = Math.min(Math.max(r.width + 24, 240), innerWidth - 16); p.style.width = W + "px";
+  const r = b.getBoundingClientRect(); const W = Math.min(p.classList.contains("dcal") ? 300 : Math.max(r.width + 24, 240), innerWidth - 16); p.style.width = W + "px";
   p.style.left = Math.max(8, Math.min(r.left - 12, innerWidth - W - 8)) + "px";
   const vv = window.visualViewport, H = vv ? Math.min(innerHeight, vv.height + vv.offsetTop) : innerHeight;
   const abaixo = H - r.bottom - 12, h = Math.min(p.scrollHeight, 340);
@@ -5420,7 +5446,7 @@ function dadosPanelNovo(){
     <div class="mini">O Supabase suspende projetos gratuitos sem uso durante uma semana — em férias, abra a app pelo menos uma vez por semana.</div>`;
 }
 
-Object.assign(window, { pTog, dcSet, dcOutra, dcMud, qStep, chipPick, zVer, mvJuntar, mvQ, mvQset, mvPreco, ftFiltro, rqResumo, rqVer, bSemana, notifsTodasLidas, rcConta, hAgora, openCondoFiltro, cf2Lista, openOrdensMais, openPrintMenu, otSecToggle, agLimparArm, openOt, openFolhaOc, focFechar, focNaoE, setSemCusto, setAcomp, openEqSec, openPainelCondo, openTile, updOt, ctPrintLoc, openLocStock, openStockTudo, openMovs, mvSet, mvMais, openRegContagem, rcSet, rcRever, rcGuardar, openContagem, ctTog, ctSet, printContagem, rqVoltar, openLotacao, guardarLotacao, mrSemana, openMinhaReq, printMinhaReq, openRequisicao, entregarRequisicao, printRequisicao, rqMudar, rqSemana, rqSet, cdmPor, agTec, agSugerir, agLimpar, agSemana, agSel, agPor, agCelula, agTirar, agDrop, agNaoAbrir, agNaoGuardar, agMarcar, agMarcarTipo, agMarcarGuardar, agMarcarTirar, condoSync, condoAbrir, avalAbrir, pedirOrc, setOrc, orcAprovar, orcRecusarAbrir, orcRecusar, fhModo, fhTog, fhDia, fhApagarSel, ftProcurar, jtAbrir, fecharTratada, openFecharTratadas, ftDesenhar, ftUma, ftTodas, ftFechar, markNotifsRead, batchUma, batchGrupo, batchTodas, go, tarefaRapida, setFolhaVer, printSemana, printPeriodo, fecharFolha, abrirFolha, openHora, hTot, guardarHora, apagarHora, openFolha, printFolha, openDeclaracao, printDeclaracao, setFolhaHoras, fhMover, mpkAbrir, mpkLista, mpkEscolher, geoInfo, geoAqui, guardarAqui, detetarPredio, mudarLocalMeteo, procLocalMeteo, escolherLocalMeteo, usarLocalizacaoMeteo, togAlmoco, mudarForn, procCondoF, sugMat, verPredio, openResumos, svcTab, setSoRegMat, poeServico, cdmVoltar, naoTerminado, setFalta, horaDia, limparHoras, tirarDia, maisDia, twDiasMud, onTempo, ajudaNotificacoes, origemEntrega, verAcessos, abrirAcessos, escolherCondo, setOculto, openDesativar, desativarPassar, setZonaResp, passarZona, atribuirPorZona, armMat, togMat, onGrpSel, mudarGrupo, empresaTexto, empresaGuardar, empresaLogo, openEntrega, apagarEntrega, confirmarApagarEntrega, guiaPronta, render, renderListOnly, openSheet, closeSheet, armDelete, filterCondoSel, onCondoChange,
+Object.assign(window, { pTog, dcSet, dcOutra, dcAbrir, dcMud, qStep, chipPick, zVer, mvJuntar, mvQ, mvQset, mvPreco, ftFiltro, rqResumo, rqVer, bSemana, notifsTodasLidas, rcConta, hAgora, openCondoFiltro, cf2Lista, openOrdensMais, openPrintMenu, otSecToggle, agLimparArm, openOt, openFolhaOc, focFechar, focNaoE, setSemCusto, setAcomp, openEqSec, openPainelCondo, openTile, updOt, ctPrintLoc, openLocStock, openStockTudo, openMovs, mvSet, mvMais, openRegContagem, rcSet, rcRever, rcGuardar, openContagem, ctTog, ctSet, printContagem, rqVoltar, openLotacao, guardarLotacao, mrSemana, openMinhaReq, printMinhaReq, openRequisicao, entregarRequisicao, printRequisicao, rqMudar, rqSemana, rqSet, cdmPor, agTec, agSugerir, agLimpar, agSemana, agSel, agPor, agCelula, agTirar, agDrop, agNaoAbrir, agNaoGuardar, agMarcar, agMarcarTipo, agMarcarGuardar, agMarcarTirar, condoSync, condoAbrir, avalAbrir, pedirOrc, setOrc, orcAprovar, orcRecusarAbrir, orcRecusar, fhModo, fhTog, fhDia, fhApagarSel, ftProcurar, jtAbrir, fecharTratada, openFecharTratadas, ftDesenhar, ftUma, ftTodas, ftFechar, markNotifsRead, batchUma, batchGrupo, batchTodas, go, tarefaRapida, setFolhaVer, printSemana, printPeriodo, fecharFolha, abrirFolha, openHora, hTot, guardarHora, apagarHora, openFolha, printFolha, openDeclaracao, printDeclaracao, setFolhaHoras, fhMover, mpkAbrir, mpkLista, mpkEscolher, geoInfo, geoAqui, guardarAqui, detetarPredio, mudarLocalMeteo, procLocalMeteo, escolherLocalMeteo, usarLocalizacaoMeteo, togAlmoco, mudarForn, procCondoF, sugMat, verPredio, openResumos, svcTab, setSoRegMat, poeServico, cdmVoltar, naoTerminado, setFalta, horaDia, limparHoras, tirarDia, maisDia, twDiasMud, onTempo, ajudaNotificacoes, origemEntrega, verAcessos, abrirAcessos, escolherCondo, setOculto, openDesativar, desativarPassar, setZonaResp, passarZona, atribuirPorZona, armMat, togMat, onGrpSel, mudarGrupo, empresaTexto, empresaGuardar, empresaLogo, openEntrega, apagarEntrega, confirmarApagarEntrega, guiaPronta, render, renderListOnly, openSheet, closeSheet, armDelete, filterCondoSel, onCondoChange,
   doLogin, logout, enablePush, openPerfil, openPerfilDados, openPerfilAss, openPerfilPw, savePerfil, changePw, newUser, createUser, openPessoa, savePessoa, resetPw, setAtivo, copyText,
   exportJSON, exportCSV, openNotifs, editCondo, saveCondo, delCondo, openCondo, editEquip, saveEquip, delEquip, openEquip,
   editPlan, savePlan, openPlan, genFromPlan, editOt, saveOt, assignOt, setEstado, toggleCk, addPart, rmPart, onNotes, onTempo,
