@@ -361,7 +361,7 @@ function ajudaNotificacoes(caso){
     semsuporte: `<p style="margin-top:0">Este navegador não permite notificações. Acontece quando a app é aberta a partir de um link no WhatsApp, Facebook ou outra aplicação.</p>${passosChrome}`,
     bloqueadas: `<p style="margin-top:0">As notificações desta app foram bloqueadas neste telemóvel. Para as desbloquear:</p><ol style="line-height:1.7;padding-left:20px"><li>Mantenha o dedo no ícone da app (ou, no Chrome, toque no <b>cadeado</b> ao lado do endereço).</li><li>Escolha <b>Informações da app</b> / <b>Definições do site</b> → <b>Notificações</b>.</li><li>Escolha <b>Permitir</b>, volte à app e carregue em <b>Ativar</b>.</li></ol>`,
     semresposta: `<p style="margin-top:0">O telemóvel não mostrou o pedido de autorização (ou foi fechado sem resposta).</p><p>Se a app estiver aberta dentro de outra aplicação ou num navegador sem notificações, faça assim:</p>${passosChrome}<p style="font-size:13px;color:var(--muted)">Se já estiver no Chrome, veja se apareceu um <b>sino riscado</b> na barra do endereço: toque nele e escolha <b>Permitir</b>.</p>`
-  }[caso];
+  }[["semsuporte", "bloqueadas", "semresposta"].includes(caso) ? caso : "semresposta"];
   openSheet("Ativar notificações", txt + `<div class="actions"><span class="sp"></span><button class="btn" onclick="closeSheet()">Fechar</button></div>`);
 }
 function showInstallHelp(){
@@ -1227,6 +1227,8 @@ let czSel = "";
 function openPainelCondo(k){
   if(k === "zr") grpOpen.add("zr");
   const titulo = { cdm: "Listas de condóminos", loc: "Localização dos prédios", zr: "Responsáveis por zona" }[k];
+  if(DESIGN_NOVO()){ const seg = `<div class="seg" style="margin-bottom:12px">${[["cdm", "Condóminos"], ["loc", "Localização"], ["zr", "Zonas"]].map(([x, l]) => `<button class="${x === k ? "on" : ""}" onclick="openPainelCondo('${x}')">${l}</button>`).join("")}</div>`;
+    return openSheet("Por completar", seg + (k === "cdm" ? cdmPanel() : k === "loc" ? locPanel() : zonasPanel()), () => openPainelCondo(k)); }
   openSheet(titulo, k === "cdm" ? cdmPanel() : k === "loc" ? locPanel() : zonasPanel(), () => openPainelCondo(k));
 }
 function viewCondosNovo(){
@@ -2093,6 +2095,7 @@ function geoParar(){ if(geoWatch !== null){ try{ navigator.geolocation.clearWatc
 document.addEventListener("visibilitychange", () => { if(mode !== "ok") return; if(document.visibilityState === "visible"){ geoProc = 0; geoIniciar(); setTimeout(perguntaVisita, 1500); } else geoParar(); });
 async function fhMover(d){ fhIni = addDays(fhIni || segDe(today()), d); await carregarHoras(fhTec || ME, fhIni, addDays(fhIni, 6)); if(fhTec && $("#fhAdm")) openFolha(fhTec); else render(); }
 function openHora(id, tec){
+  if(DESIGN_NOVO()) return openHoraNovo(id, tec);
   const h = id ? S.horas[id] : null; tec = tec || (h && h.tecnico) || ME;
   const dia = h ? h.dia : (window.__fhUltDia || today());
   openSheet(h ? "Corrigir horas" : "Registar horas" + (tec !== ME ? " — " + esc(nm(tec)) : ""), `
@@ -2166,7 +2169,15 @@ async function openFolha(tec, ini){
     ${l.length ? `<div class="fh-cards">${cartoes}</div>
       <div class="fh-tab"><table class="fh"><tr><th>Dia</th><th>Prédio / tarefa</th><th>Entrada</th><th>Saída</th><th>Total</th><th>Descrição do serviço</th></tr>${l.map(h => `<tr onclick="${FH_MODO ? `fhTog('${h.id}')` : `openHora('${h.id}')`}" style="cursor:pointer"${FH_SEL.has(h.id) ? ` class="sel"` : ""}><td class="m">${FH_MODO ? fhCk(FH_SEL.has(h.id)) : ""}${diaCurto(h.dia)}</td><td>${esc(localH(h))}</td><td class="m">${esc(h.entrada)}</td><td class="m">${esc(h.saida)}</td><td class="m">${hm(h.minutos)}</td><td>${esc(h.descricao)}</td></tr>`).join("")}<tr class="tt"><td colspan="4">Total da semana</td><td class="m">${hm(tot)}</td><td></td></tr></table></div>`
       : `<div class="list">${emptyBox("Sem horas registadas nesta semana.")}</div>`}
-    <div class="fh-acoes">
+    ${DESIGN_NOVO() ? `<div class="fh-acoes">
+      ${FH_MODO ? `<div class="fh-selbar"><span><b>${[...FH_SEL].filter(id => l.some(h => h.id === id)).length}</b> selecionados</span><span class="sp"></span><button class="btn" onclick="fhModo(false)">Cancelar</button><button class="btn danger" ${FH_SEL.size ? "" : "disabled"} onclick="armDelete(this, () => fhApagarSel())">Apagar selecionados</button></div>`
+        : `<button class="btn pri" style="width:100%;justify-content:center" onclick="openHora(null,'${tec}')">+ Registar horas</button>`}</div>
+      ${FH_MODO ? "" : secAb("ico-print", "c-blue", "Imprimir", VE_STOCK() ? "semana, outro período ou declaração" : "semana ou outro período", `<div class="pf-list">
+        <button type="button" class="pf-row" onclick="printSemana('${tec}')"><span class=t><b>Esta semana</b><span>${fmtDate(fhIni).slice(0, 5)} a ${fmtDate(fim).slice(0, 5)}</span></span><span class="chev">›</span></button>
+        ${VE_STOCK() ? `<button type="button" class="pf-row" onclick="openDeclaracao('${tec}')"><span class=t><b>Declaração</b><span>para assinar</span></span><span class="chev">›</span></button>` : ""}</div>
+        <div class="grid2" style="margin-top:10px"><label class="f" style="margin:0"><span>De</span><input id="fp_de" type="date" value="${esc(fhIni)}"></label><label class="f" style="margin:0"><span>Até</span><input id="fp_ate" type="date" value="${esc(fim)}"></label></div>
+        <button class="btn" style="width:100%;justify-content:center;margin-top:8px" onclick="printPeriodo('${tec}')"><i class=ico-print></i>Imprimir outro período</button>`)}
+      ${VE_STOCK() && l.length && !FH_MODO ? `<button type="button" class="cdel" style="color:var(--muted);padding-top:0" onclick="fhModo(true)">Selecionar vários para apagar</button>` : ""}` : `<div class="fh-acoes">
       ${VE_STOCK() ? `<button class="btn pri" onclick="openDeclaracao('${tec}')"><i class=ico-print></i>Declaração</button>` : ""}
       ${FH_MODO ? `<div class="fh-selbar"><span><b>${[...FH_SEL].filter(id => l.some(h => h.id === id)).length}</b> selecionados</span><span class="sp"></span><button class="btn" onclick="fhModo(false)">Cancelar</button><button class="btn danger" ${FH_SEL.size ? "" : "disabled"} onclick="armDelete(this, () => fhApagarSel())">Apagar selecionados</button></div>`
         : `<div class="duo"><button class="btn" onclick="printSemana('${tec}')"><i class=ico-print></i>Imprimir semana</button><button class="btn" onclick="openHora(null,'${tec}')">+ Registar horas</button></div>
@@ -2174,7 +2185,7 @@ async function openFolha(tec, ini){
     </div>
     <details class="fh-outro"><summary>Imprimir outro período</summary>
       <div class="grid2" style="margin-top:8px"><label class="f" style="margin:0"><span>De</span><input id="fp_de" type="date" value="${esc(fhIni)}"></label><label class="f" style="margin:0"><span>Até</span><input id="fp_ate" type="date" value="${esc(fim)}"></label></div>
-      <button class="btn" style="width:100%;justify-content:center;margin-top:8px" onclick="printPeriodo('${tec}')"><i class=ico-print></i>Imprimir folha</button></details>`);
+      <button class="btn" style="width:100%;justify-content:center;margin-top:8px" onclick="printPeriodo('${tec}')"><i class=ico-print></i>Imprimir folha</button></details>`}`);
 }
 function printSemana(tec){ const i = fhIni || segDe(today()); return printFolha(tec, i, addDays(i, 6)); }
 function printPeriodo(tec){ return printFolha(tec, val("fp_de"), val("fp_ate")); }
@@ -2518,6 +2529,7 @@ function autoReadNotifs(){
 }
 function readNotifsForOrder(id){ markNotifsRead(S.notifs.filter(n => !n.lida && n.ordemId === id).map(n => n.id)); }
 function openNotifs(){
+  if(DESIGN_NOVO()) return openNotifsNovo();
   const L = S.notifs;
   openSheet("Notificações", L.length ? `<div class="list">${L.map(n => `<div class="item" onclick="${n.ordemId && S.ots[n.ordemId] ? `openOt('${esc(n.ordemId)}')` : n.condoId && S.condos[n.condoId] ? `markNotifsRead([${Number(n.id)}]);openCondo('${esc(n.condoId)}')` : ""}"><div class="bar ${n.lida?"":(n.tipo==="concl"?"green":"amber")}"></div><div class="main"><div class="t" style="${n.lida?"font-weight:500":""}">${esc(n.titulo)}</div><div class="s">${esc(n.corpo)}</div></div><div class="r">${n.lida?"":'<span class="badge b-amber">Nova</span>'}<span>${fmtDT(n.criadaEm)}</span></div></div>`).join("")}</div>`
     : emptyBox(IS_ADMIN ? "Ainda sem notificações. Vai ser avisado quando um técnico concluir uma ordem ou registar uma ocorrência." : "Ainda sem notificações. Vai ser avisado quando lhe atribuírem uma ordem."));
@@ -2530,6 +2542,7 @@ function openNotifs(){
 /* ---------- condomínios ---------- */
 function editCondo(id){
   if(!IS_ADMIN) return;
+  if(DESIGN_NOVO()) return editCondoNovo(id);
   const c = id ? S.condos[id] : {};
   openSheet(id ? "Editar condomínio" : "Novo condomínio", `
     <div class="grid2"><label class="f"><span>Código</span><input id="c_cod" value="${esc(c.codigo)}" placeholder="Ex.: FR02"></label><label class="f"><span>NIF</span><input id="c_nif" inputmode="numeric" value="${esc(c.nif)}"></label></div>
@@ -2630,6 +2643,7 @@ function delCondo(id){
   del("condos", id); closeSheet(); toast("Condomínio eliminado.");
 }
 function cdmItem(x, lab){
+  if(DESIGN_NOVO()) return cdmItemNovo(x, lab);
   return `<div class="item" onclick="editCdm('${x.id}')" style="cursor:pointer"><div class="bar"></div><div class="main">
         <div class="t">${lab?`<span class="mono" style="color:var(--accent);margin-right:6px">${esc(lab)}</span>`:""}${esc(x.nome)}</div>
         ${x.telefone && !splitTels(x.telefone).length ? `<div class="s mono">${esc(x.telefone)}</div>` : ""}${x.email?`<div class="s">${esc(x.email)}</div>`:""}${x.notas?`<div class="s" style="white-space:pre-wrap">${esc(x.notas)}</div>`:""}
@@ -2651,15 +2665,31 @@ function openCondo(id, startSub){
     const cdms = Object.values(S.cdm).filter(x => x.condoId === id).sort((a,b) => (a.fracao ? 0 : 1) - (b.fracao ? 0 : 1) || (a.fracao||"").localeCompare(b.fracao||"", "pt", {numeric:true}) || a.nome.localeCompare(b.nome, "pt"));
     if(sub === "cdm"){
       const list = cdms.filter(x => !cq || hit([x.fracao, x.nome, x.telefone, x.email, x.notas].join(" "), cq));
-      content = `${cdms.length > 8 ? `<input class="search" placeholder="Procurar condómino, fração ou telefone…" value="${esc(cq)}" oninput="condoCq(this.value)">` : ""}
+      const LC = DESIGN_NOVO() ? "pf-list" : "list";
+      content = `${cdms.length > 8 || (DESIGN_NOVO() && cdms.length) ? `<input class="search" placeholder="Procurar condómino, fração ou telefone…" value="${esc(cq)}" oninput="condoCq(this.value)">` : ""}
       <div id="cdmWrap">${(() => { const GR = /^(Ent\.\s*[^·]+?|Cave|Garagem|Garagens|Lojas?)\s*·\s*/i; const gk = x => { const m = (x.fracao || "").match(GR); return m ? m[1].replace(/^Ent\.\s*/i, "Entrada ") : ""; };
         const grupos = [...new Set(list.map(gk))].sort((p, q) => (/^Entrada/.test(p) ? 0 : 1) - (/^Entrada/.test(q) ? 0 : 1) || p.localeCompare(q, "pt", { numeric: true })); if(grupos.length < 2 || !grupos.every(Boolean)) return "";
-        return grupos.map(g => { const l = list.filter(x => gk(x) === g); return `<details class="panel" style="padding:8px 12px;margin-bottom:8px"${cq ? " open" : ""}><summary style="cursor:pointer;font-weight:600">${esc(g)} ${(nf => `<span class="badge">${nf} ${nf === 1 ? "fração" : "frações"}</span>`)(new Set(l.map(x => (x.fracao || "").replace(GR, "").split(" - ")[0])).size)}</summary><div class="list" style="margin-top:8px">${l.map(x => cdmItem(x, (x.fracao || "").replace(GR, ""))).join("")}</div></details>`; }).join(""); })() || `<div class="list" id="cdmList">${list.length ? list.map(x => cdmItem(x, x.fracao)).join("") : emptyBox(cdms.length ? "Nenhum condómino encontrado." : "Ainda sem condóminos registados. Carregue em + Condómino para acrescentar.")}</div>`}</div>
-      <div class="actions" style="margin-top:10px"><button class="btn" onclick="editCdm(null,'${id}')">+ Condómino</button></div>`;
+        return grupos.map(g => { const l = list.filter(x => gk(x) === g); return `<details class="panel" style="padding:8px 12px;margin-bottom:8px"${cq ? " open" : ""}><summary style="cursor:pointer;font-weight:600">${esc(g)} ${(nf => `<span class="badge">${nf} ${nf === 1 ? "fração" : "frações"}</span>`)(new Set(l.map(x => (x.fracao || "").replace(GR, "").split(" - ")[0])).size)}</summary><div class="${LC}" style="margin-top:8px">${l.map(x => cdmItem(x, (x.fracao || "").replace(GR, ""))).join("")}</div></details>`; }).join(""); })() || `<div class="${LC}" id="cdmList">${list.length ? list.map(x => cdmItem(x, x.fracao)).join("") : emptyBox(cdms.length ? "Nenhum condómino encontrado." : "Ainda sem condóminos registados. Carregue em + Condómino para acrescentar.")}</div>`}</div>
+      ${DESIGN_NOVO() ? `<button class="btn" style="width:100%;justify-content:center;margin-top:10px" onclick="editCdm(null,'${id}')">+ Novo condómino</button>` : `<div class="actions" style="margin-top:10px"><button class="btn" onclick="editCdm(null,'${id}')">+ Condómino</button></div>`}`;
     }
     if(sub === "equip") content = `<div class="list">${eqs.length ? eqs.map(e => `<div class="item" onclick="openEquip('${e.id}')"><div class="bar"></div><div class="main"><div class="t">${esc(e.nome)}</div><div class="s">${esc([e.tipo, e.local].filter(Boolean).join(" · "))}</div></div></div>`).join("") : emptyBox("Sem equipamentos registados.")}</div>${IS_ADMIN?`<div class="actions" style="margin-top:10px"><button class="btn" onclick="editEquip(null,'${id}')">+ Equipamento</button></div>`:""}`;
     const maps = (temGeo(c) || c.morada) ? `<a href="https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(temGeo(c) ? c.lat + "," + c.lon : c.morada)}" target="_blank" rel="noopener" style="color:var(--blue);font-size:13px;margin-left:6px">mapa ↗</a>` : "";
     const geoLinha = c.geoFonte === "local" ? `<div class="geol ok"><i class=ico-pin></i>Localização do prédio guardada${IS_ADMIN ? " · para corrigir, use Editar" : ""}</div>` : `<div class="geol"><button class="btn" onclick="guardarAqui('${id}')"><i class=ico-pin></i>Estou aqui — guardar localização</button><span>Carregue quando estiver no prédio.</span></div>`;
+    const N = DESIGN_NOVO();
+    if(N) return `<div class="panel" style="padding:14px"><div style="display:flex;justify-content:space-between;gap:10px;align-items:flex-start"><div style="min-width:0">
+        <small class="mono" style="color:var(--muted)">${esc([c.codigo, c.fracoes ? c.fracoes + " frações" : "", c.nif ? "NIF " + c.nif : ""].filter(Boolean).join(" · "))}</small>
+        <div style="font-weight:700;font-size:18px;margin-top:2px">${esc(c.nome)}</div><div style="color:var(--muted);font-size:14px">${esc(casoNormal(moradaCurta(c)) || "Sem morada")}</div></div>
+        ${IS_ADMIN ? `<button class="btn sm" onclick="editCondo('${id}')">Editar</button>` : ""}</div>
+        ${c.admin || c.contacto ? `<div style="font-size:13.5px;margin-top:8px;color:var(--muted)">${esc([c.admin, c.contacto].filter(Boolean).join(" · "))}</div>` : ""}
+        ${c.notas ? `<div class="note" style="margin:10px 0 0;white-space:pre-wrap;font-size:13.5px"><b>Acessos:</b> ${esc(c.notas)}</div>` : ""}
+        <div style="display:flex;gap:8px;margin-top:12px">${rotaUrl(c) ? `<a class="btn pri" style="flex:1;justify-content:center" href="${rotaUrl(c)}" target="_blank" rel="noopener"><i class=ico-pin></i>Como chegar</a>` : ""}${c.geoFonte === "local" ? `<span class="btn" style="flex:1;justify-content:center;color:var(--green);pointer-events:none"><i class=ico-check></i>Local guardado</span>` : `<button class="btn" style="flex:1;justify-content:center" onclick="guardarAqui('${id}')"><i class=ico-pin></i>Estou aqui</button>`}</div></div>
+      <button class="btn pri bigbtn" style="background:var(--head);border-color:var(--head);margin-bottom:12px" onclick="${IS_ADMIN ? `editOt(null,'${id}')` : `openTrabalho('${id}')`}">+ ${IS_ADMIN ? "Nova ordem neste prédio" : "Novo trabalho neste prédio"}</button>
+      <div class="seg" style="margin-bottom:10px">
+        <button class="${sub==="ordens"?"on":""}" onclick="condoSub('ordens')">Ordens${pend.length?` (${pend.length})`:""}</button>
+        ${IS_ADMIN && PREV_ON?`<button class="${sub==="prev"?"on":""}" onclick="condoSub('prev')">Preventiva (${plans.length})</button>`:""}
+        <button class="${sub==="cdm"?"on":""}" onclick="condoSub('cdm')">Condóminos (${cdms.length})</button>
+        ${eqs.length ? `<button class="${sub==="equip"?"on":""}" onclick="condoSub('equip')">Equip. (${eqs.length})</button>` : ""}</div>
+      ${content}`;
     return `<div class="panel"><dl class="kv">
       ${c.codigo?`<dt>Código</dt><dd class="mono">${esc(c.codigo)}</dd>`:""}
       <dt>Morada</dt><dd>${esc(c.morada||"—")}</dd>
@@ -2815,6 +2845,7 @@ function genFromPlan(pid){
 
 /* ---------- ordens de trabalho ---------- */
 function editOt(id, condoId, equipId){
+  if(DESIGN_NOVO()) return editOtNovo(id, condoId, equipId);
   const o = id ? S.ots[id] : {tipo:"corretiva", prioridade:"media", data: today(), condoId: condoId || condoF || "", equipId: equipId||"", tecnico: IS_ADMIN ? (techF && techF !== "-" ? techF : "") : ME};
   if(id && !canEditOt(o)) return;
   if(id && isEntrega(o)) return openSaidaDireta(id);
@@ -2878,9 +2909,10 @@ function svcPanel(o, id, locked){
 }
 // escritório: fechar de uma vez várias ordens antigas que já estavam resolvidas
 let FT_SEL = new Set(), FT_Q = "";
-function ftLista(){ return Object.values(S.ots).filter(o => ativa(o) && !isExt(o) && !isEntrega(o)).filter(o => !FT_Q || hit([numOt(o), o.numero, o.titulo, cName(condoOf(o)), o.descricao, nm(o.tecnico)].join(" "), FT_Q)).sort((a, b) => (dataOt(a) || "").localeCompare(dataOt(b) || "") || (a.numero || 0) - (b.numero || 0)); }
+function ftLista(){ const velho = addDays(today(), -183); return ftBase().filter(o => !FT_F || (FT_F === "6m" ? (dataOt(o) || "") <= velho : (o.tecnico || "-") === FT_F)); }
+function ftBase(){ return Object.values(S.ots).filter(o => ativa(o) && !isExt(o) && !isEntrega(o)).filter(o => !FT_Q || hit([numOt(o), o.numero, o.titulo, cName(condoOf(o)), o.descricao, nm(o.tecnico)].join(" "), FT_Q)).sort((a, b) => (dataOt(a) || "").localeCompare(dataOt(b) || "") || (a.numero || 0) - (b.numero || 0)); }
 function openFecharTratadas(){
-  if(!IS_ADMIN) return; FT_SEL = new Set(); FT_Q = "";
+  if(!IS_ADMIN) return; if(DESIGN_NOVO()) return openFecharTratadasNovo(); FT_SEL = new Set(); FT_Q = ""; FT_F = "";
   openSheet("Fechar ordens já tratadas", `<div class="note" style="margin-top:0">Marque as ordens que já estavam resolvidas e ninguém fechou. Ficam concluídas mas <b>não entram</b> nos relatórios nem nos resumos das semanas. As mais antigas aparecem primeiro.</div>
     <input id="ft_q" placeholder="Procurar por nº, prédio, técnico ou descrição…" oninput="ftProcurar(this.value)" autocomplete="off" style="margin:8px 0">
     <div id="ft_lista" class="bsel" style="max-height:52vh"></div>
@@ -2889,6 +2921,7 @@ function openFecharTratadas(){
   ftDesenhar();
 }
 function ftDesenhar(){
+  if($("#ft_ch")) return ftDesenharNovo();
   const L = ftLista(), box = $("#ft_lista"); if(!box) return;
   box.innerHTML = !L.length ? `<div style="padding:12px;color:var(--muted)">Nenhuma ordem por fechar${FT_Q ? " com esta procura" : ""}.</div>`
     : `<div class="bsel-top"><b>${L.length} por fechar</b><span class="sp"></span><button type="button" class="btn sm" onclick="ftTodas(true)">Marcar todas</button><button type="button" class="btn sm" onclick="ftTodas(false)">Nenhuma</button></div>`
@@ -3092,7 +3125,8 @@ function openResumos(k){
     const rows = Object.entries(m).sort((a, b) => b[1].e - a[1].e);
     cars = `<h3>Material aplicado por local <span class="muted" style="text-transform:none;letter-spacing:0">(só para si)</span></h3><div class="panel">${rows.map(([l, v]) => `<div class="srow"><span>${esc(locNome(l))}</span><span class="mono">${String(v.q).replace(".", ",")} un · ${eur(v.e)}</span></div>`).join("") || '<div class="muted">Sem material aplicado neste período.</div>'}</div>`;
   }
-  const lin = (rows, f, clique) => rows.length ? rows.map(([k, n]) => `<div class="srow" ${clique ? `style="cursor:pointer" onclick="${clique(k)}"` : ""}><span>${f(k)}</span><span class="mono">${n}</span></div>`).join("") : '<div class="muted">Sem dados neste período.</div>';
+  const comBar = DESIGN_NOVO();
+  const lin = (rows, f, clique) => rows.length ? rows.map(([k, n]) => `<div class="srow" ${clique ? `style="cursor:pointer" onclick="${clique(k)}"` : ""}><span>${f(k)}${comBar && clique ? ' <span style="color:var(--muted)">›</span>' : ""}</span><span class="mono">${n}</span></div>${comBar ? `<div class="rbar"><i style="width:${Math.round(n / rows[0][1] * 100)}%"></i></div>` : ""}`).join("") : '<div class="muted">Sem dados neste período.</div>';
   openSheet("Resumos", `
     <div class="seg" style="margin-bottom:12px">${[["mes","Este mês"],["ant","Mês passado"],["90","90 dias"],["ano","Ano"]].map(([k, l]) => `<button class="${resPer === k ? "on" : ""}" onclick="openResumos('${k}')">${l}</button>`).join("")}</div>
     <div class="stats">
@@ -3493,6 +3527,7 @@ function reportText(id){
   return L.join("\n");
 }
 function showReport(id){
+  if(DESIGN_NOVO()) return showReportNovo(id);
   const txt = reportText(id);
   openSheet("Relatório", `<pre class="rep" id="rep">${esc(txt)}</pre>
     <div class="actions"><button class="btn" onclick="openOt('${id}')">Voltar</button><span class="sp"></span>${isExt(S.ots[id]) ? "" : `<button class="btn" onclick="printOt('${id}')"><i class=ico-print></i>Imprimir</button>`}${navigator.share?`<button class="btn" onclick="shareReport('${id}')">Partilhar</button>`:""}<button class="btn pri" onclick="copyText(${esc(JSON.stringify(txt))})">Copiar texto</button></div>
@@ -3675,7 +3710,8 @@ let B_FORA = new Set();
 const batchSel = () => batchList().filter(o => !B_FORA.has(o.id));
 function batchCount(){
   const todas = batchList(), n = todas.filter(o => !B_FORA.has(o.id)).length;
-  const el = $("#b_count"); if(el) el.textContent = !todas.length ? "Nenhuma ordem concluída neste período" : n === todas.length ? `${n} ${n===1?"ordem concluída":"ordens concluídas"} neste período — todas selecionadas` : `${n} de ${todas.length} ordens selecionadas para imprimir`;
+  if($("#b_per")){ $("#b_per").textContent = `Concluídas de ${fmtDate(val("b_de"))} a ${fmtDate(val("b_ate"))}`; const c = $("#b_count"); if(c) c.textContent = !todas.length ? "Nenhuma ordem concluída" : n === todas.length ? `${n} ${n === 1 ? "ordem" : "ordens"} — todas escolhidas` : `${n} de ${todas.length} ordens escolhidas`; const bb = $("#b_btn"); if(bb){ bb.disabled = !n; bb.innerHTML = `<i class=ico-print></i>Imprimir${n ? " " + n : ""}`; } }
+  else { const el = $("#b_count"); if(el) el.textContent = !todas.length ? "Nenhuma ordem concluída neste período" : n === todas.length ? `${n} ${n===1?"ordem concluída":"ordens concluídas"} neste período — todas selecionadas` : `${n} de ${todas.length} ordens selecionadas para imprimir`; }
   const b = $("#b_btn"); if(b) b.disabled = !n;
   const box = $("#b_lista"); if(!box) return;
   if(!todas.length){ box.innerHTML = ""; return; }
@@ -3689,7 +3725,7 @@ function batchGrupo(t, on){ for(const o of batchList()) if((o.tecnico || "") ===
 function batchTodas(on){ for(const o of batchList()) on ? B_FORA.delete(o.id) : B_FORA.add(o.id); batchCount(); }
 function setWeek(off){ const [a,b] = weekRange(off); $("#b_de").value = a; $("#b_ate").value = b; batchCount(); }
 function openBatchPrint(){
-  if(!IS_ADMIN) return; B_FORA = new Set();
+  if(!IS_ADMIN) return; if(DESIGN_NOVO()) return openBatchPrintNovo(); B_FORA = new Set();
   const [de, ate] = weekRange(-1);
   openSheet("Imprimir relatórios por período", `
     <div class="chips"><button class="chip" onclick="setWeek(-1)">Semana passada</button><button class="chip" onclick="setWeek(0)">Esta semana</button></div>
@@ -3863,9 +3899,10 @@ function pendList(){
   return Object.values(S.ots).filter(o => !isExt(o) && ativa(o) && (!so || o.estado === so) && (!tec || pendKey(o) === tec))
     .sort((a,b) => pendKey(a).localeCompare(pendKey(b), "pt") || (a.data||a.criada||"").localeCompare(b.data||b.criada||"") || (a.numero||0) - (b.numero||0));
 }
-function pendCount(){ const n = pendList().length; const el = $("#p_count"); if(el) el.textContent = n ? `${n} ${n===1?"ordem por fechar":"ordens por fechar"}` : "Não há ordens por fechar com estes filtros"; const b = $("#p_btn"); if(b) b.disabled = !n; }
+function pendCount(){ const n = pendList().length; const el = $("#p_count"); if(el) el.textContent = n ? `${n} ${n===1?"ordem por fechar":"ordens por fechar"}` : "Não há ordens por fechar com estes filtros"; const b = $("#p_btn"); if(b){ b.disabled = !n; if($("#p_est_cs")) b.innerHTML = `<i class=ico-print></i>Imprimir${n ? " " + n : ""}`; } }
 function openPendPrint(tec){
   if(!IS_ADMIN) return;
+  if(DESIGN_NOVO()) return openPendPrintNovo(tec);
   const abertas = Object.values(S.ots).filter(o => !isExt(o) && ativa(o));
   const cnt = {}; for(const o of abertas){ const k = pendKey(o); cnt[k] = (cnt[k] || 0) + 1; }
   const nomes = Object.keys(cnt).sort((a,b) => a.localeCompare(b, "pt"));
@@ -3995,7 +4032,8 @@ function drawMovs(){
   const MN = ["janeiro","fevereiro","março","abril","maio","junho","julho","agosto","setembro","outubro","novembro","dezembro"];
   const mesNome = m => MN[Number(m.slice(5, 7)) - 1] + " " + m.slice(0, 4);
   const eds = [...new Set(base.filter(m => m.condoId).map(m => m.condoId))].sort((a, b) => cName(a).localeCompare(cName(b), "pt", { numeric: true }));
-  const sel = (campo, cur, opts, todos) => `<select class="mvsel" onchange="mvSet('${campo}', this.value)"><option value="">${todos}</option>${opts.map(([v, t]) => `<option value="${esc(v)}" ${v === cur ? "selected" : ""}>${esc(t)}</option>`).join("")}</select>`;
+  const N = DESIGN_NOVO();
+  const sel = (campo, cur, opts, todos) => `<select class="${N ? "fc" + (cur ? " on" : "") : "mvsel"}" onchange="mvSet('${campo}', this.value)"><option value="">${todos}</option>${opts.map(([v, t]) => `<option value="${esc(v)}" ${v === cur ? "selected" : ""}>${esc(t)}</option>`).join("")}</select>`;
   let tot = "";
   if(lst.length){
     const un = lst.reduce((a, m) => a + Number(m.qtd || 0), 0);
@@ -4005,8 +4043,8 @@ function drawMovs(){
   }
   const vis = lst.slice(0, mvN);
   openSheet(`${esc(grp[1])} <span class="mono" style="font-weight:500;color:var(--muted)">${lst.length}</span>`, `
-    <div class="mvf">${sel("art", mvArt, stkArtigos().map(a => [a.codigo, a.nome]), "Todos os artigos")}${sel("loc", mvLoc, locaisList().map(l => [l.id, l.nome]), "Todos os locais")}${eds.length ? sel("ed", mvEd, eds.map(c => [c, cName(c)]), "Todos os prédios") : ""}
-      <select class="mvsel" onchange="mvSet('mes', this.value)"><option value="*" ${mvMes === "*" ? "selected" : ""}>Todos os meses</option>${meses.map(m => `<option value="${m}" ${m === mvMes ? "selected" : ""}>${mesNome(m)}</option>`).join("")}</select></div>
+    <div class="${N ? "fchips" : "mvf"}">${sel("art", mvArt, stkArtigos().map(a => [a.codigo, a.nome]), "Todos os artigos")}${sel("loc", mvLoc, locaisList().map(l => [l.id, l.nome]), "Todos os locais")}${eds.length ? sel("ed", mvEd, eds.map(c => [c, cName(c)]), "Todos os prédios") : ""}
+      <select class="${N ? "fc" + (mvMes && mvMes !== "*" ? " on" : "") : "mvsel"}" onchange="mvSet('mes', this.value)"><option value="*" ${mvMes === "*" ? "selected" : ""}>Todos os meses</option>${meses.map(m => `<option value="${m}" ${m === mvMes ? "selected" : ""}>${mesNome(m)}</option>`).join("")}</select></div>
     ${tot ? `<div class="mvtot">${tot}</div>` : ""}
     <div>${vis.map(movLinha).join("") || emptyBox("Sem movimentos com estes filtros.")}</div>
     ${lst.length > vis.length ? `<div class="actions" style="justify-content:center"><button class="btn sm" onclick="mvMais()">Mostrar mais (${lst.length - vis.length})</button></div>` : ""}`, drawMovs);
@@ -4055,6 +4093,7 @@ async function setCarTec(loc, tec){
 /* ---------- formulário de movimento ---------- */
 let movLines = [];
 function openMov(tipo, codigo){
+  if(DESIGN_NOVO()) return openMovNovo(tipo, codigo); MV_NOVO = false;
   const locs = locaisList(); const arm = locs.filter(l => l.tipo === "armazem"), car = locs.filter(l => l.tipo === "carrinha");
   const opts = (list, sel) => list.map(l => `<option value="${l.id}" ${l.id===sel?"selected":""}>${esc(l.nome)}</option>`).join("");
   movLines = [];
@@ -4077,7 +4116,7 @@ function openMov(tipo, codigo){
     <div class="actions"><span class="sp"></span><button class="btn" onclick="closeSheet()">Cancelar</button><button class="btn pri" onclick="saveMov('${tipo}')">Guardar</button></div>`);
   drawMovLines();
 }
-function drawMovLines(){ const el = $("#mv_lines"); if(!el) return; el.innerHTML = movLines.map((x, i) => `<div class="part"><span class="n">${esc((S.mat[x.c] || {}).nome || x.c)}</span><span class="mono">× ${numTxt(x.q)}${x.p != null ? " · " + eur(x.p) + "/un" : ""}</span><button class="btn sm" onclick="movLines.splice(${i},1);drawMovLines()">✕</button></div>`).join("") || '<span style="color:var(--muted);font-size:14px">Escolha o artigo, a quantidade e carregue em Adicionar.</span>'; }
+function drawMovLines(){ const el = $("#mv_lines"); if(!el) return; if(MV_NOVO) return drawMovLinesNovo(el); el.innerHTML = movLines.map((x, i) => `<div class="part"><span class="n">${esc((S.mat[x.c] || {}).nome || x.c)}</span><span class="mono">× ${numTxt(x.q)}${x.p != null ? " · " + eur(x.p) + "/un" : ""}</span><button class="btn sm" onclick="movLines.splice(${i},1);drawMovLines()">✕</button></div>`).join("") || '<span style="color:var(--muted);font-size:14px">Escolha o artigo, a quantidade e carregue em Adicionar.</span>'; }
 function addMovLine(tipo){
   const c = val("mv_art"), q = parseFloat(String(val("mv_qtd")).replace(",", "."));
   if(!c){ toast("Escolha o material."); return; }
@@ -4126,6 +4165,7 @@ function rqLinhas(car, ini){
 }
 function openRequisicao(ini, car){
   if(!VE_STOCK()) return;
+  if(DESIGN_NOVO()) return openRequisicaoNovo(ini, car);
   const cars = locaisList().filter(l => l.tipo === "carrinha");
   if(!ini && !car) rqEnt = {};
   rqIni = ini || rqIni || addDays(segDe(today()), -7); rqCar = car || rqCar || (cars[0] || {}).id || "";
@@ -4150,6 +4190,7 @@ function openRequisicao(ini, car){
       ${L.some(x => x.pedir > 0) && !feito.length ? `<button class="btn pri" onclick="armDelete(this,()=>entregarRequisicao())">Registar entrega na carrinha</button>` : ""}</div>`);
 }
 function openLotacao(car){
+  if(DESIGN_NOVO()) return openLotacaoNovo(car);
   const loc = S.stk.locais[car] || {}; const lot = loc.lotacao || {};
   openSheet("Lotação — " + esc(loc.nome || car), `<div style="font-size:13px;color:var(--muted);margin-bottom:8px">Quantidade de cada material que esta carrinha tem de ter todas as semanas. A requisição repõe até este número. Deixe vazio o que não leva.</div>
     <div class="panel"><div class="parts">${stkArtigos().map(a => `<div class="part"><span class="n">${esc(a.nome)}</span><input class="lotq" data-c="${esc(a.codigo)}" type="number" min="0" step="1" value="${lot[a.codigo] ?? ""}" style="width:70px;text-align:center"></div>`).join("")}</div></div>
@@ -4232,18 +4273,21 @@ function openLocStock(id){
   openSheet(`${esc(l.nome)} <span class="mono" style="font-weight:500;color:var(--muted)">${numTxt(linhas.reduce((s, x) => s + x.v, 0))} un.</span>`, `
     ${l.tipo === "carrinha" ? `<div class="part" style="gap:8px;margin-bottom:8px"><span class="n">Técnico <span class="mono" style="color:var(--muted);font-size:12px">${esc(l.matricula || "")}</span></span><select onchange="setCarTec('${l.id}', this.value)" style="max-width:60%;border:1px solid var(--line);border-radius:8px;padding:6px;background:#fff"><option value="">— Sem técnico —</option>${pessoasAgrupadas(l.tecnico)}</select></div>
       <div style="font-size:12.5px;color:var(--muted);margin:-4px 0 8px">O material das ordens concluídas sai da carrinha do técnico atribuído.</div>` : ""}
+    ${DESIGN_NOVO() ? `<div class="fchips"><button type="button" class="fc on" onclick="zVer(0,this,'.lsz')">Com stock</button><button type="button" class="fc" onclick="zVer(1,this,'.lsz')">Todos <small>${linhas.length}</small></button></div>` : ""}
     <table class="stk rc"><thead><tr><th>Material</th><th>Tem</th>${temLot ? "<th>Lotação</th><th>Falta</th>" : ""}${id === "principal" ? "<th>Mín.</th>" : ""}</tr></thead><tbody>
     ${linhas.map(x => { const falta = x.lot != null ? Math.max(0, x.lot - x.v) : 0; const red = x.v < 0 || (x.min != null && x.v < x.min);
-      return `<tr onclick="openStockArt('${esc(x.a.codigo)}')" style="cursor:pointer"><td>${esc(x.a.nome)}</td><td class="mono" style="font-weight:700;${red ? "color:#b42318" : x.v ? "" : "color:#bbb;font-weight:400"}">${numTxt(x.v)}</td>${temLot ? `<td class="mono" style="color:var(--muted)">${x.lot != null ? numTxt(x.lot) : ""}</td><td class="mono" style="${falta ? "color:var(--amber);font-weight:700" : "color:#bbb"}">${falta ? numTxt(falta) : ""}</td>` : ""}${id === "principal" ? `<td class="mono" style="color:var(--muted)">${numTxt(x.min)}</td>` : ""}</tr>`; }).join("")}
+      const z = DESIGN_NOVO() && !x.v && !falta && !red;
+      return `<tr onclick="openStockArt('${esc(x.a.codigo)}')" style="cursor:pointer${z ? ";display:none" : ""}"${z ? ' class="lsz"' : ""}><td>${esc(x.a.nome)}</td><td class="mono" style="font-weight:700;${red ? "color:#b42318" : x.v ? "" : "color:#bbb;font-weight:400"}">${numTxt(x.v)}</td>${temLot ? `<td class="mono" style="color:var(--muted)">${x.lot != null ? numTxt(x.lot) : ""}</td><td class="mono" style="${falta ? "color:var(--amber);font-weight:700" + (DESIGN_NOVO() ? ";background:var(--amber-bg)" : "") : "color:#bbb"}">${falta ? numTxt(falta) : ""}</td>` : ""}${id === "principal" ? `<td class="mono" style="color:var(--muted)">${numTxt(x.min)}</td>` : ""}</tr>`; }).join("")}
     </tbody></table>
     <div class="actions"><button class="btn" onclick="openRegContagem('${id}')"><i class=ico-check></i>Registar contagem</button><button class="btn" onclick="ctPrintLoc('${id}')"><i class=ico-print></i>Folha de contagem</button></div>`);
 }
 function openStockTudo(){
   const Q = stockQty(); const locs = locaisList(); const arts = stkArtigos(); const shown = locs; const stkLoc = "";
   const tot = c => locs.reduce((s, l) => s + ((Q[l.id] || {})[c] || 0), 0);
-  openSheet("Stock — todos os locais", `  <div style="overflow-x:auto"><table class="stk"><thead><tr><th style="text-align:left">Artigo</th>${shown.map(l => `<th title="${esc(l.nome)}">${esc(locCurto(l))}</th>`).join("")}${stkLoc ? "" : "<th>Total</th>"}<th>Mín.</th></tr></thead><tbody>
-    ${arts.map(a => { const arm = (Q.principal || {})[a.codigo] || 0; const low = arm < (Number(a.minimo) || 0);
-      return `<tr onclick="openStockArt('${esc(a.codigo)}')" style="cursor:pointer"><td style="text-align:left">${esc(a.nome)}<div class="mono" style="font-size:11px;color:var(--muted)">${esc(a.codigo)}</div></td>${shown.map(l => { const v = (Q[l.id] || {})[a.codigo] || 0; return `<td class="mono" style="${v < 0 ? "color:#b42318;font-weight:700" : l.id === "principal" && low ? "color:#b42318;font-weight:700" : v ? "" : "color:#bbb"}">${numTxt(v)}</td>`; }).join("")}${stkLoc ? "" : `<td class="mono" style="font-weight:700">${numTxt(tot(a.codigo))}</td>`}<td class="mono" style="color:var(--muted)">${numTxt(Number(a.minimo) || 0)}</td></tr>`; }).join("")}
+  const N = DESIGN_NOVO();
+  openSheet("Stock — todos os locais", `${N ? `<div class="fchips"><button type="button" class="fc on" onclick="zVer(0,this,'.lsz')">Com stock</button><button type="button" class="fc" onclick="zVer(1,this,'.lsz')">Todos <small>${arts.length}</small></button></div>` : ""}  <div style="overflow-x:auto"><table class="stk"><thead><tr><th style="text-align:left">Artigo</th>${shown.map(l => `<th title="${esc(l.nome)}">${esc(locCurto(l))}</th>`).join("")}${stkLoc ? "" : "<th>Total</th>"}<th>Mín.</th></tr></thead><tbody>
+    ${arts.map(a => { const arm = (Q.principal || {})[a.codigo] || 0; const low = arm < (Number(a.minimo) || 0); const z = N && !low && locs.every(l => !((Q[l.id] || {})[a.codigo] || 0));
+      return `<tr onclick="openStockArt('${esc(a.codigo)}')" style="cursor:pointer${z ? ";display:none" : ""}"${z ? ' class="lsz"' : ""}><td style="text-align:left">${esc(a.nome)}<div class="mono" style="font-size:11px;color:var(--muted)">${esc(a.codigo)}</div></td>${shown.map(l => { const v = (Q[l.id] || {})[a.codigo] || 0; return `<td class="mono" style="${v < 0 ? "color:#b42318;font-weight:700" : l.id === "principal" && low ? "color:#b42318;font-weight:700" : v ? "" : "color:#bbb"}">${numTxt(v)}</td>`; }).join("")}${stkLoc ? "" : `<td class="mono" style="font-weight:700">${numTxt(tot(a.codigo))}</td>`}<td class="mono" style="color:var(--muted)">${numTxt(Number(a.minimo) || 0)}</td></tr>`; }).join("")}
   </tbody></table></div>
 `);
 }
@@ -4287,6 +4331,7 @@ function rcDifs(){
 }
 function openRegContagem(loc){
   if(!VE_STOCK()) return;
+  if(DESIGN_NOVO()) return openRegContagemNovo(loc);
   if(loc && loc !== rcLoc){ rcLoc = loc; rcVal = {}; }
   if(!rcData) rcData = today();
   const Q = (stockQty()[rcLoc]) || {};
@@ -4306,6 +4351,7 @@ function rcSet(c, v, app){
   rcVal[c] = v.trim(); const el = document.getElementById("rcd_" + c); if(!el) return;
   if(rcVal[c] === "" || isNaN(Number(rcVal[c].replace(",", ".")))){ el.textContent = ""; return; }
   const d = Math.round((Number(rcVal[c].replace(",", ".")) - app) * 100) / 100;
+  if(el.classList.contains("dif")){ el.textContent = d === 0 ? "certo" : (d > 0 ? "+" : "") + numTxt(d); el.className = "dif " + (d === 0 ? "z" : d > 0 ? "p" : "n"); return; }
   el.textContent = (d > 0 ? "+" : "") + numTxt(d); el.style.color = d === 0 ? "var(--muted)" : d > 0 ? "var(--green)" : "#b42318";
 }
 function rcRever(){
@@ -4376,6 +4422,7 @@ async function ensinarPosicao(cid){
   try{ await sb.rpc("guardar_posicao_condo", { cid, la: POS_AQUI.la, lo: POS_AQUI.lo }); flushPush(); S.condos[cid] = { ...c, lat: +POS_AQUI.la.toFixed(5), lon: +POS_AQUI.lo.toFixed(5), geoFonte: "local" }; }catch(_){}
 }
 function openTrabalho(cid){
+  if(DESIGN_NOVO()) return openTrabalhoNovo(cid);
   twLines = []; twFotos = [];
   const smMe = !IS_ADMIN && !!(S.equipa[ME] || {}).soRegistaMaterial;   // só regista material
   const temExtra = !Object.keys(S.ots).length || Object.values(S.ots).some(o => "extra" in o);
@@ -4442,6 +4489,7 @@ async function saveTrabalho(concluir){
 // Cria uma ordem concluída "Entrega de material" (só material) atribuída a quem regista;
 // sem carrinha associada, o material sai do armazém principal e entra nos relatórios do prédio.
 function openSaidaDireta(editId){
+  if(DESIGN_NOVO()) return openSaidaDiretaNovo(editId); MV_NOVO = false;
   const ed = editId ? S.ots[editId] : null;
   if(ed && !entregaAberta(ed)){ toast("Passaram mais de 24 horas — esta entrega já só pode ser consultada."); return; }
   movLines = ed ? (ed.pecas || []).map(p => ({ c: p.c, q: Number(p.q) })) : [];
@@ -4502,9 +4550,10 @@ function openStockArt(c){
       <div class="part" style="border-top:1px solid var(--line);padding-top:6px;font-weight:700"><span class="n">Total</span><span class="mono">${numTxt(locs.reduce((s, l) => s + ((Q[l.id] || {})[c] || 0), 0))}</span></div></div></div>
     <div class="grid2"><label class="f"><span>Stock mínimo no armazém</span><input id="sa_min" inputmode="decimal" value="${numTxt(Number(a.minimo) || 0)}"></label>
     <label class="f"><span>Custo médio (€)</span><input id="sa_custo" inputmode="decimal" value="${a.custo !== "" && a.custo != null ? String(Math.round(Number(a.custo) * 100) / 100).replace(".", ",") : ""}"></label></div>
-    <div class="actions"><button class="btn" onclick="closeSheet();openMov('compra','${esc(c)}')">+ Compra</button><button class="btn" onclick="closeSheet();openMov('carga','${esc(c)}')"><i class=ico-van></i>Carga</button><span class="sp"></span><button class="btn pri" onclick="saveStockArt('${esc(c)}')">Guardar</button></div>
+    ${DESIGN_NOVO() ? "" : `<div class="actions"><button class="btn" onclick="closeSheet();openMov('compra','${esc(c)}')">+ Compra</button><button class="btn" onclick="closeSheet();openMov('carga','${esc(c)}')"><i class=ico-van></i>Carga</button><span class="sp"></span><button class="btn pri" onclick="saveStockArt('${esc(c)}')">Guardar</button></div>`}
     ${(() => { const v = vendasPeriodo("tudo", c); return v.q ? `<div class="panel"><div class="parts"><div class="part"><span class="n">Aplicado em obra</span><span class="mono">${numTxt(v.q)}</span></div><div class="part"><span class="n">Total vendido</span><span class="mono">${eur(v.venda)}</span></div><div class="part"><span class="n">Custo estimado</span><span class="mono">${eur(v.custo)}</span></div><div class="part" style="font-weight:700"><span class="n">Margem estimada</span><span class="mono">${eur(v.margem)}</span></div></div></div>` : ""; })()}
-    ${Object.keys(porPredio).length ? `<h3>Aplicado por prédio (pela app)</h3><div class="panel"><div class="parts">${Object.entries(porPredio).sort((x, y) => y[1] - x[1]).map(([k, v]) => `<div class="part"><span class="n">${esc(cName(k))}</span><span class="mono">${numTxt(v)}</span></div>`).join("")}</div></div>` : ""}`);
+    ${Object.keys(porPredio).length ? `<h3>Aplicado por prédio (pela app)</h3><div class="panel"><div class="parts">${Object.entries(porPredio).sort((x, y) => y[1] - x[1]).map(([k, v]) => `<div class="part"><span class="n">${esc(cName(k))}</span><span class="mono">${numTxt(v)}</span></div>`).join("")}</div></div>` : ""}
+    ${DESIGN_NOVO() ? `<div class="ofoot"><button class="btn" onclick="closeSheet();openMov('compra','${esc(c)}')">+ Compra</button><button class="btn" onclick="closeSheet();openMov('carga','${esc(c)}')"><i class=ico-van></i>Carga</button><button class="btn pri" onclick="saveStockArt('${esc(c)}')">Guardar</button></div>` : ""}`);
 }
 async function saveStockArt(c){
   const minimo = parsePrice(val("sa_min")); const custo = val("sa_custo") ? parsePrice(val("sa_custo")) : null;
@@ -4769,6 +4818,7 @@ const agDiaCurto = d => diaCurto(d);
 const agPodeMarcar = o => !IS_ADMIN && VE_PLANO() && o && o.tecnico === ME && ativa(o) && !isExt(o) && !isEntrega(o);
 function agMarcar(id){
   if(IS_ADMIN || !VE_PLANO()) return;
+  if(DESIGN_NOVO()) return agMarcarNovo(id);
   const o = id ? S.ots[id] : null;
   const minhas = Object.values(S.ots).filter(agPodeMarcar).sort((a, b) => (a.agendaDia || "9").localeCompare(b.agendaDia || "9") || agIdade(b) - agIdade(a));
   const dia = o && o.agendaDia && o.agendaDia >= today() ? o.agendaDia : agProxUtil(today());
@@ -4806,6 +4856,7 @@ function agMarcarGuardar(){
 }
 function agMarcarTirar(id){ updOt(id, { agendaDia: "", agendaOrdem: "", agendaFixa: false }, true); closeSheet(); render(); toast("Saiu do plano."); }
 function agNaoAbrir(id){
+  if(DESIGN_NOVO()) return agNaoAbrirNovo(id);
   const o = S.ots[id]; if(!o) return;
   openSheet("Não consegui fazer", `<p style="margin-top:0"><b>${esc(agCod(o))} · ${esc(o.titulo || "")}</b></p>
     <div class="f"><span>Porquê?</span>${AG_MOTIVOS.map((m, i) => `<label class="fatchk" style="display:flex;gap:8px;margin:6px 0"><input type="radio" name="ag_mot" value="${esc(m)}" ${i === 0 ? "checked" : ""}> ${esc(m)}</label>`).join("")}</div>
@@ -4822,7 +4873,405 @@ function agNaoGuardar(id){
   closeSheet(); toast("Passou para " + fmtDate(dia) + ".");
 }
 
-Object.assign(window, { openCondoFiltro, cf2Lista, openOrdensMais, openPrintMenu, otSecToggle, agLimparArm, openOt, openFolhaOc, focFechar, focNaoE, setSemCusto, setAcomp, openEqSec, openPainelCondo, openTile, updOt, ctPrintLoc, openLocStock, openStockTudo, openMovs, mvSet, mvMais, openRegContagem, rcSet, rcRever, rcGuardar, openContagem, ctTog, ctSet, printContagem, rqVoltar, openLotacao, guardarLotacao, mrSemana, openMinhaReq, printMinhaReq, openRequisicao, entregarRequisicao, printRequisicao, rqMudar, rqSemana, rqSet, cdmPor, agTec, agSugerir, agLimpar, agSemana, agSel, agPor, agCelula, agTirar, agDrop, agNaoAbrir, agNaoGuardar, agMarcar, agMarcarTipo, agMarcarGuardar, agMarcarTirar, condoSync, condoAbrir, avalAbrir, pedirOrc, setOrc, orcAprovar, orcRecusarAbrir, orcRecusar, fhModo, fhTog, fhDia, fhApagarSel, ftProcurar, jtAbrir, fecharTratada, openFecharTratadas, ftDesenhar, ftUma, ftTodas, ftFechar, markNotifsRead, batchUma, batchGrupo, batchTodas, go, tarefaRapida, setFolhaVer, printSemana, printPeriodo, fecharFolha, abrirFolha, openHora, hTot, guardarHora, apagarHora, openFolha, printFolha, openDeclaracao, printDeclaracao, setFolhaHoras, fhMover, mpkAbrir, mpkLista, mpkEscolher, geoInfo, geoAqui, guardarAqui, detetarPredio, mudarLocalMeteo, procLocalMeteo, escolherLocalMeteo, usarLocalizacaoMeteo, togAlmoco, mudarForn, procCondoF, sugMat, verPredio, openResumos, svcTab, setSoRegMat, poeServico, cdmVoltar, naoTerminado, setFalta, horaDia, limparHoras, tirarDia, maisDia, twDiasMud, onTempo, ajudaNotificacoes, origemEntrega, verAcessos, abrirAcessos, escolherCondo, setOculto, openDesativar, desativarPassar, setZonaResp, passarZona, atribuirPorZona, armMat, togMat, onGrpSel, mudarGrupo, empresaTexto, empresaGuardar, empresaLogo, openEntrega, apagarEntrega, confirmarApagarEntrega, guiaPronta, render, renderListOnly, openSheet, closeSheet, armDelete, filterCondoSel, onCondoChange,
+/* =====================================================================
+   v264 — submenus redesenhados. Como o resto do design novo: o Daniel vê já,
+   os outros a partir das 23h de 17/12 (DESIGN_NOVO). As versões antigas ficam.
+   ===================================================================== */
+// texto todo em maiúsculas (vem assim do Gecond) passa a letra normal
+const casoNormal = s => { s = String(s || ""); if(!/[A-ZÁÉÍÓÚ]/.test(s) || s !== s.toUpperCase()) return s;
+  return s.toLowerCase().replace(/(^|[\s,(\-\/])([a-záéíóúâêôãõç])/g, (m, a, b) => a + b.toUpperCase()).replace(/\b(De|Da|Do|Das|Dos|E|Em|A|O|Na|No)\b/g, (m, w, i) => i ? w.toLowerCase() : w); };
+// botões de data (Hoje / Ontem / Outra data); o valor fica no campo de data escondido com este id
+function dChips(id, v, opt = {}){
+  const t = today(); const ops = opt.ops || (opt.futuro ? [[t, "Hoje"], [addDays(t, 1), "Amanhã"]] : [[t, "Hoje"], [addDays(t, -1), "Ontem"]]);
+  const on = ops.some(x => x[0] === v);
+  return `<div class="fchips" id="${id}_dc">${ops.map(([d, l]) => `<button type="button" class="fc${v === d ? " on" : ""}" data-d="${d}" onclick="dcSet('${id}','${d}')">${esc(l)}</button>`).join("")}<button type="button" class="fc dd${!on && v ? " on" : ""}" data-d="" onclick="dcOutra('${id}')">${!on && v ? esc(fmtCurta(v)) : "Outra data"}</button></div>
+    <input type="date" id="${id}" value="${esc(v || "")}"${opt.min ? ` min="${opt.min}"` : ""}${opt.max ? ` max="${opt.max}"` : ""} style="display:none;margin:-2px 0 12px;max-width:220px" onchange="dcMud('${id}');${opt.onch || ""}">`;
+}
+function dcMud(id){
+  const i = document.getElementById(id), w = document.getElementById(id + "_dc"); if(!i || !w) return; const v = i.value; let achou = false;
+  for(const b of w.querySelectorAll("button[data-d]")){ if(b.dataset.d){ const s = b.dataset.d === v; b.classList.toggle("on", s); if(s) achou = true; } }
+  const dd = w.querySelector("button[data-d='']"); if(dd){ dd.classList.toggle("on", !achou && !!v); dd.textContent = !achou && v ? fmtCurta(v) : "Outra data"; }
+}
+function dcSet(id, d){ const i = document.getElementById(id); if(!i) return; i.value = d; i.style.display = "none"; i.dispatchEvent(new Event("change")); }
+function dcOutra(id){ const i = document.getElementById(id); if(!i) return; i.style.display = ""; i.focus(); try{ i.showPicker && i.showPicker(); }catch(_){} }
+// quantidade com − / +
+const qtyIn = (attrs, v, base, txt) => `<span class="qty${Number(v) ? "" : " z"}"><button type="button" onclick="qStep(this,-1)" aria-label="Menos">−</button><input ${txt ? 'type="text"' : 'type="number" step="any"'} inputmode="decimal" ${attrs} value="${esc(String(v ?? ""))}"${base != null ? ` data-base="${base}"` : ""}><button type="button" onclick="qStep(this,1)" aria-label="Mais">+</button></span>`;
+function qStep(b, d){
+  const i = b.parentNode.querySelector("input"); if(!i || i.disabled) return;
+  let v = i.value === "" ? Number(i.dataset.base || 0) : Number(String(i.value).replace(",", ".")) || 0;
+  v = Math.max(0, Math.round((v + d) * 100) / 100);
+  if(i.getAttribute("max") != null && i.getAttribute("max") !== "" && v > Number(i.getAttribute("max"))){ v = Number(i.getAttribute("max")); toast("Não pode passar a lotação da carrinha."); }
+  i.value = String(v).replace(".", i.type === "text" ? "," : "."); i.parentNode.classList.toggle("z", !v); i.dispatchEvent(new Event("input", { bubbles: true }));
+}
+// botões de escolha (urgência, tipo, estado…) que escrevem num campo escondido
+const chipSel = (hid, ops, sel, onch) => `<div class="fchips fcwrap" id="${hid}_cs">${ops.map(([k, l]) => `<button type="button" class="fc${k === sel ? " on" : ""}" onclick="chipPick('${hid}','${esc(k)}',this)">${esc(l)}</button>`).join("")}</div><input type="hidden" id="${hid}" value="${esc(sel)}"${onch ? ` onchange="${onch}"` : ""}>`;
+function chipPick(hid, k, b){ const i = document.getElementById(hid); if(!i) return; i.value = k; for(const x of b.parentNode.children) x.classList.toggle("on", x === b); i.dispatchEvent(new Event("change")); }
+function zVer(on, btn, sel){ for(const x of btn.parentNode.children) x.classList.toggle("on", x === btn); document.querySelectorAll(sel).forEach(r => { r.style.display = on ? "" : "none"; }); }
+const secAb = (ic, cor, t, sub, corpo, aberto, subId) => `<details class="osec"${aberto ? " open" : ""}><summary><span class="ic ${cor}"><i class=${ic}></i></span><span class=t><b>${t}</b>${sub != null ? `<small${subId ? ` id="${subId}"` : ""}>${sub}</small>` : ""}</span></summary><div class="in">${corpo}</div></details>`;
+
+/* ---------- 1–4: entrega de material, compra, carga, devolução, transferência, ajuste ---------- */
+let MV_NOVO = false, MV_TIPO = "";
+const mvLocAtual = () => val("mv_origem") || val("mv_orig") || val("mv_loc") || val("mv_dest") || "principal";
+function mvJuntar(){
+  const s = document.getElementById("mv_art"); const c = s ? s.value : ""; if(!c || c === "__outro") return;
+  const x = movLines.find(l => l.c === c); if(x) x.q = Math.round((Number(x.q) + 1) * 100) / 100; else movLines.push({ c, q: 1, p: null });
+  s.value = ""; setTimeout(mpkSync); drawMovLines();
+}
+function mvQ(i, d){ const x = movLines[i]; if(!x) return; const q = Math.round((Number(x.q) + d) * 100) / 100; if(q <= 0) movLines.splice(i, 1); else x.q = q; drawMovLines(); }
+function mvQset(i, v){ const x = movLines[i]; if(!x) return; const q = parseFloat(String(v).replace(",", ".")); if(!(q > 0)) movLines.splice(i, 1); else x.q = q; drawMovLines(); }
+function mvPreco(i, v){ const x = movLines[i]; if(!x) return; if(!String(v).trim()){ x.p = null; return; } const p = parsePrice(v); if(p === null){ toast("Preço inválido."); return; } x.p = p; }
+function drawMovLinesNovo(el){
+  const temQ = VE_STOCK() && S.stk && S.stk.ok; const Q = temQ ? stockQty() : null; const loc = mvLocAtual(); const L = S.stk && S.stk.locais ? S.stk.locais[loc] : null;
+  el.innerHTML = movLines.length ? `<div class="pf-list">${movLines.map((x, i) => { const m = S.mat[x.c] || {};
+    const st = Q ? `${numTxt((Q[loc] || {})[x.c] || 0)} ${MV_TIPO === "compra" ? "já" : ""} em ${esc(L ? locCurto(L) : loc)}` : "";
+    return `<div class="pf-row"><span class=t><b style="white-space:normal">${esc(m.nome || x.c)}</b><span>${esc(x.c)}${st ? " · " + st : ""}</span>${MV_TIPO === "compra" ? `<input inputmode="decimal" placeholder="€/un (opcional)" value="${x.p != null ? String(x.p).replace(".", ",") : ""}" onchange="mvPreco(${i},this.value)" style="margin-top:6px;max-width:150px;padding:6px 8px;font-size:16px">` : ""}</span>
+      <span class="qty"><button type="button" onclick="mvQ(${i},-1)" aria-label="Menos">−</button><input type="number" step="any" inputmode="decimal" value="${x.q}" onchange="mvQset(${i},this.value)"><button type="button" onclick="mvQ(${i},1)" aria-label="Mais">+</button></span></div>`; }).join("")}</div>`
+    : `<div class="mini" style="margin-top:6px">Escolha o material acima: entra logo na lista com 1 unidade. Depois acerte com − / +.</div>`;
+  const b = $("#mv_btn"); if(b){ const n = movLines.length; b.textContent = b.dataset.l + (n ? ` · ${n} ${n === 1 ? "artigo" : "artigos"}` : ""); }
+}
+function openSaidaDiretaNovo(editId){
+  const ed = editId ? S.ots[editId] : null;
+  if(ed && !entregaAberta(ed)){ toast("Passaram mais de 24 horas — esta entrega já só pode ser consultada."); return; }
+  movLines = ed ? (ed.pecas || []).map(p => ({ c: p.c, q: Number(p.q) })) : []; MV_NOVO = true; MV_TIPO = "saida";
+  const orig = (ed && ed.origemStock) || "principal"; const car = orig !== "principal" && orig !== "c5arm";
+  openSheet(ed ? "Corrigir entrega nº " + (numOt(ed) || "") : "Entrega de material", `
+    ${ed ? `<div class="note" style="font-size:13px;margin-top:0">Pode corrigir até ${esc(entregaLimite(ed))}. Depois disso fica só para consulta.</div>` : ""}
+    ${condoPicker(ed ? condoOf(ed) : "")}
+    <div class="ft"><div class="box"><small>Sai de</small>${VE_STOCK() ? `<select id="mv_origem" onchange="origemEntrega(this.value);drawMovLines()">${locaisList().filter(l => l.ativo !== false).map(l => `<option value="${l.id}" ${l.id === orig ? "selected" : ""}>${esc(l.nome)}</option>`).join("")}</select>` : `<b>Escritório</b>`}</div><span class="arr">→</span>
+      <div class="box"><small id="mv_quem_l">${ed && car ? "Técnico *" : "Quem levou *"}</small><input id="mv_quem" placeholder="Nome de quem levou" value="${ed ? esc(entregaQuem(ed)) : ""}"></div></div>
+    ${dChips("mv_data", ed ? ed.data || today() : today(), { max: today() })}
+    <h3 class="sech">Material</h3>
+    ${matPicker("mv_art", "mvJuntar()", true, { semOutro: true })}
+    <div id="mv_lines" style="margin-top:8px"></div>
+    ${VE_STOCK() && !ed ? `<div class="mini" style="margin-top:8px">Fica como ordem concluída de entrega de material neste prédio (só o valor do material, sem horas nem deslocação).</div>` : ""}
+    <label class="f" style="margin-top:10px"><span>Observações</span><input id="mv_obs" placeholder="Opcional" value="${ed ? esc((ed.notas || "").replace(/\n?\[Corrigida por[^\]]*\]/g, "").trim()) : ""}"></label>
+    <div class="ofoot"><button class="btn" onclick="closeSheet()">Cancelar</button><button class="btn pri" id="mv_btn" data-l="${ed ? "Guardar correção" : "Registar saída"}" onclick="saveSaidaDireta(${ed ? `'${esc(editId)}'` : ""})">${ed ? "Guardar correção" : "Registar saída"}</button></div>`);
+  drawMovLines();
+}
+function openMovNovo(tipo, codigo){
+  const locs = locaisList(); const arm = locs.filter(l => l.tipo === "armazem"), car = locs.filter(l => l.tipo === "carrinha");
+  const opts = (list, sel) => list.map(l => `<option value="${l.id}" ${l.id === sel ? "selected" : ""}>${esc(l.nome)}</option>`).join("");
+  movLines = codigo && S.mat[codigo] ? [{ c: codigo, q: 1, p: null }] : []; MV_NOVO = true; MV_TIPO = tipo;
+  const box = (lab, inner) => `<div class="box"><small>${lab}</small>${inner}</div>`;
+  const ft = (a, b) => `<div class="ft">${a}<span class="arr">→</span>${b}</div>`;
+  let topo = "";
+  if(tipo === "compra") topo = ft(box("Fornecedor", `<input id="mv_forn" list="dl_forn" placeholder="Opcional"><datalist id="dl_forn">${[...new Set(S.stk.mov.map(m => m.fornecedor).filter(Boolean))].map(f => `<option value="${esc(f)}">`).join("")}</datalist>`), box("Entra em", `<select id="mv_dest" onchange="drawMovLines()">${opts(arm, "principal")}</select>`))
+    + `<label class="f"><span>Documento / fatura</span><input id="mv_doc" placeholder="Opcional"></label>`;
+  if(tipo === "carga") topo = ft(box("Sai de", `<select id="mv_orig" onchange="drawMovLines()">${opts(arm, "principal")}</select>`), box("Para a carrinha", `<select id="mv_dest" onchange="if(this.value==='car5')document.getElementById('mv_orig').value='c5arm'; else if(document.getElementById('mv_orig').value==='c5arm')document.getElementById('mv_orig').value='principal';drawMovLines()">${opts(car)}</select>`))
+    + `<div class="mini" style="margin-top:-4px">A Carrinha 5 abastece-se a partir do Armazém C5.</div>`;
+  if(tipo === "devolucao") topo = ft(box("Da carrinha", `<select id="mv_orig" onchange="drawMovLines()">${opts(car)}</select>`), box("Volta para", `<select id="mv_dest">${opts(arm, "principal")}</select>`));
+  if(tipo === "transferencia") topo = ft(box("De", `<select id="mv_orig" onchange="drawMovLines()">${opts(locs, "principal")}</select>`), box("Para", `<select id="mv_dest">${opts(locs, "c5arm")}</select>`));
+  if(tipo === "ajuste") topo = `<div class="ft">${box("Local", `<select id="mv_loc" onchange="drawMovLines()">${opts(locs, "principal")}</select>`)}${box("Ajuste", `<select id="mv_sinal"><option value="+">+ Acrescentar</option><option value="-">− Retirar</option></select>`)}</div>`;
+  const tit = { compra: "Compra / entrada", carga: "Carga para carrinha", devolucao: "Devolução ao armazém", transferencia: "Transferência", ajuste: "Ajuste de stock" }[tipo];
+  const lab = { compra: "Registar compra", carga: "Registar carga", devolucao: "Registar devolução", transferencia: "Registar transferência", ajuste: "Registar ajuste" }[tipo];
+  openSheet(tit, `${topo}
+    ${dChips("mv_data", today())}
+    <h3 class="sech">Artigos</h3>
+    ${matPicker("mv_art", "mvJuntar()", true, { semOutro: true })}
+    <div id="mv_lines" style="margin-top:8px"></div>
+    <label class="f" style="margin-top:10px"><span>Observações</span><input id="mv_obs" placeholder="${tipo === "ajuste" ? "Motivo (ex.: contagem, partido) *" : "Opcional"}"></label>
+    <div class="ofoot"><button class="btn" onclick="closeSheet()">Cancelar</button><button class="btn pri" id="mv_btn" data-l="${lab}" onclick="saveMov('${tipo}')">${lab}</button></div>`);
+  drawMovLines();
+}
+
+/* ---------- 5–7: fechar ordens já tratadas ---------- */
+let FT_F = "";
+function ftFiltro(v){ FT_F = v || ""; ftDesenhar(); }
+function openFecharTratadasNovo(){
+  FT_SEL = new Set(); FT_Q = ""; FT_F = "";
+  openSheet("Fechar ordens já tratadas", `
+    <input id="ft_q" class="search" placeholder="Procurar nº, prédio, técnico…" oninput="ftProcurar(this.value)" autocomplete="off">
+    <div id="ft_ch"></div><div id="ft_lista"></div>
+    <div class="mini" style="margin-top:10px">Ficam concluídas mas <b>não entram</b> nos relatórios nem nos resumos das semanas.</div>
+    <label class="f"><span>Quando foram feitas? (opcional)</span><input type="date" id="ft_dia" max="${today()}"></label>
+    <div class="ofoot"><button class="btn" id="ft_tod" onclick="ftTodas(this.dataset.on==='1')" data-on="1">Marcar todas</button><button class="btn pri" id="ft_btn" onclick="ftFechar()" disabled>Fechar</button></div>`);
+  ftDesenhar();
+}
+function ftDesenharNovo(){
+  const base = ftBase(), L = ftLista(); const velho = addDays(today(), -183);
+  const n6 = base.filter(o => (dataOt(o) || "") <= velho).length;
+  const tecs = {}; for(const o of base){ const k = o.tecnico || "-"; tecs[k] = (tecs[k] || 0) + 1; }
+  const tecOn = FT_F && FT_F !== "6m";
+  $("#ft_ch").innerHTML = `<div class="fchips"><button type="button" class="fc${!FT_F ? " on" : ""}" onclick="ftFiltro('')">Todas <small>${base.length}</small></button><button type="button" class="fc${FT_F === "6m" ? " on" : ""}" onclick="ftFiltro('6m')">Mais de 6 meses <small>${n6}</small></button>
+    <select class="fc${tecOn ? " on" : ""}" onchange="ftFiltro(this.value)"><option value="">Técnico</option>${Object.entries(tecs).sort((a, b) => (a[0] === "-" ? "~" : nm(a[0])).localeCompare(b[0] === "-" ? "~" : nm(b[0]), "pt")).map(([k, n]) => `<option value="${k}" ${FT_F === k ? "selected" : ""}>${esc(k === "-" ? "Por atribuir" : nm(k))} (${n})</option>`).join("")}</select></div>`;
+  const box = $("#ft_lista");
+  box.innerHTML = !L.length ? `<div class="pf-list"><div class="pf-row"><span class=t><span>Nenhuma ordem por fechar${FT_Q || FT_F ? " com estes filtros" : ""}.</span></span></div></div>`
+    : `<div class="pf-list">${L.map(o => { const on = FT_SEL.has(o.id); return `<button type="button" class="pf-row wrap" onclick="ftUma('${o.id}', ${!on})"><span class="ck${on ? " on" : ""}">${on ? "✓" : ""}</span><span class=t><b><span class="ocn">${esc(numOt(o))}</span>${esc(o.titulo || "")}</b><span>${esc(cName(condoOf(o)))} · ${esc(o.tecnico ? nm(o.tecnico) : "Por atribuir")} · ${esc(fmtCurta(dataOt(o)))}</span></span></button>`; }).join("")}</div>`;
+  const todas = L.length && L.every(o => FT_SEL.has(o.id)); const t = $("#ft_tod"); if(t){ t.textContent = todas ? "Nenhuma" : "Marcar todas"; t.dataset.on = todas ? "0" : "1"; t.disabled = !L.length; }
+  const b = $("#ft_btn"); if(b){ b.disabled = !FT_SEL.size; b.textContent = FT_SEL.size ? `Fechar ${FT_SEL.size} ${FT_SEL.size === 1 ? "ordem" : "ordens"}` : "Fechar"; }
+}
+
+/* ---------- 8–9 e 24: requisição semanal e lotação ---------- */
+function openRequisicaoNovo(ini, car){
+  const cars = locaisList().filter(l => l.tipo === "carrinha");
+  if(!ini && !car) rqEnt = {};
+  rqIni = ini || rqIni || addDays(segDe(today()), -7); rqCar = car || rqCar || (cars[0] || {}).id || "";
+  const fim = addDays(rqIni, 6); const feito = rqJaEntregue(rqCar, rqIni);
+  const loc = S.stk.locais[rqCar] || {}; const tec = loc.tecnico ? nm(loc.tecnico) : "";
+  const L = rqLinhas(rqCar, rqIni); const temLot = L.some(x => x.lot != null);
+  for(const x of L) if(rqEnt[x.c] == null) rqEnt[x.c] = x.pedir;
+  const Q = stockQty(); const orig = rqOrigem(rqCar); const oc = esc(locCurto(S.stk.locais[orig] || { nome: orig, tipo: "" }));
+  const nPed = L.filter(x => (rqEnt[x.c] || 0) > 0).length;
+  openSheet("Requisição de material", `
+    <div class="ft"><div class="box"><small>Carrinha</small><select onchange="rqMudar(this.value)">${cars.map(l => `<option value="${l.id}" ${l.id === rqCar ? "selected" : ""}>${esc(l.nome)}</option>`).join("")}</select></div>
+      <div class="box" style="flex:0 0 auto"><small>Semana</small><span style="display:flex;align-items:center;gap:6px"><button class="btn sm" onclick="rqSemana(-7)" aria-label="Semana anterior">‹</button><b style="width:auto">${fmtDate(rqIni).slice(0, 5)} a ${fmtDate(fim).slice(0, 5)}</b><button class="btn sm" onclick="rqSemana(7)" aria-label="Semana seguinte">›</button></span></div></div>
+    <div class="mini">Nº <b class="mono">${esc(rqNum(rqIni, rqCar))}</b>${tec ? " · " + esc(tec) : ""} · sai de ${esc(locNome(orig))}. ${temLot ? "Repõe até à lotação da carrinha, nunca mais." : "Sem lotação definida: propõe o que gastou."}</div>
+    ${feito.length ? secAb("ico-check", "c-green", "Já entregue esta semana", `${esc(fmtCurta(feito[0].data))} · ${feito.length} ${feito.length === 1 ? "artigo" : "artigos"}`, `<div class="pf-list">${feito.map(m => `<div class="pf-row"><span class=t><b>${esc((S.mat[m.codigo] || {}).nome || m.codigo)}</b></span><span class="mono">${numTxt(m.qtd)}</span></div>`).join("")}</div>`) : ""}
+    ${L.length ? `<div class="sum3" id="rq_sum"></div>
+    <div class="fchips"><button type="button" class="fc on" id="rq_c1" onclick="rqVer(0,this)">A entregar <small id="rq_n1">${nPed}</small></button><button type="button" class="fc" onclick="rqVer(1,this)">Todos <small>${L.length}</small></button></div>
+    <div class="pf-list" id="rq_lista">${L.map(x => { const disp = (Q[orig] || {})[x.c] || 0; const max = x.lot != null ? Math.max(0, x.lot - x.tem) : ""; const ent = rqEnt[x.c] || 0;
+      return `<div class="pf-row" data-c="${esc(x.c)}"${ent > 0 ? "" : ' style="display:none"'}><span class=t><b style="white-space:normal">${esc(x.nome)}</b><span>${x.lot != null ? `tem ${numTxt(x.tem)} de ${numTxt(x.lot)}` : `tem ${numTxt(x.tem)}`}${x.gasto ? ` · gastou ${numTxt(x.gasto)}` : ""} · <span class="rqd" data-d="${disp}" style="${disp < ent ? "color:var(--red);font-weight:700" : ""}">${oc} ${numTxt(disp)}</span></span></span>
+        ${qtyIn(`min="0" ${max !== "" ? `max="${max}"` : ""} ${feito.length ? "disabled" : ""} oninput="rqSet('${esc(x.c)}',this);rqResumo()"`, rqEnt[x.c])}</div>`; }).join("")}</div>` : `<div class="list">${emptyBox("Nada a repor nesta carrinha.")}</div>`}
+    <label class="f" style="margin-top:12px"><span>Observações</span><input id="rq_obs" placeholder="Opcional"></label>
+    <div class="pf-list"><button type="button" class="pf-row" onclick="openLotacao('${rqCar}')"><span class="ic c-grey"><i class=ico-van></i></span><span class=t><b>Lotação da carrinha</b><span>o que tem de ter todas as semanas</span></span><span class="chev">›</span></button></div>
+    <div class="ofoot"><button class="btn" onclick="printRequisicao()"><i class=ico-print></i>Imprimir</button>${L.some(x => x.pedir > 0) && !feito.length ? `<button class="btn pri" onclick="armDelete(this,()=>entregarRequisicao())">Registar entrega</button>` : ""}</div>`);
+  rqResumo();
+}
+function rqResumo(){
+  const s = $("#rq_sum"); if(!s) return; const L = rqLinhas(rqCar, rqIni); const Q = stockQty(); const orig = rqOrigem(rqCar);
+  const ped = L.filter(x => (rqEnt[x.c] || 0) > 0); const un = ped.reduce((a, x) => a + (Number(rqEnt[x.c]) || 0), 0);
+  const falta = ped.filter(x => ((Q[orig] || {})[x.c] || 0) < (rqEnt[x.c] || 0));
+  s.innerHTML = `<div><b>${ped.length}</b><span>a entregar</span></div><div><b>${numTxt(un)}</b><span>unidades</span></div><div><b style="color:${falta.length ? "var(--red)" : "var(--green)"}">${falta.length ? falta.length : "✓"}</b><span>${falta.length ? "faltam no armazém" : "armazém chega"}</span></div>`;
+  const n1 = $("#rq_n1"); if(n1) n1.textContent = ped.length;
+  for(const r of document.querySelectorAll("#rq_lista .pf-row")){ const d = r.querySelector(".rqd"); if(d){ const bad = Number(d.dataset.d) < (rqEnt[r.dataset.c] || 0); d.style.color = bad ? "var(--red)" : ""; d.style.fontWeight = bad ? "700" : ""; } }
+}
+function rqVer(todos, btn){ for(const x of btn.parentNode.children) x.classList.toggle("on", x === btn); for(const r of document.querySelectorAll("#rq_lista .pf-row")) r.style.display = todos || (rqEnt[r.dataset.c] || 0) > 0 ? "" : "none"; }
+function openLotacaoNovo(car){
+  const loc = S.stk.locais[car] || {}; const lot = loc.lotacao || {};
+  openSheet("Lotação — " + esc(loc.nome || car), `<div class="mini" style="margin-top:0">Quantidade de cada material que esta carrinha tem de ter todas as semanas. A requisição repõe até este número. Deixe a 0 o que não leva.</div>
+    <div class="pf-list">${stkArtigos().map(a => `<div class="pf-row"><span class=t><b style="white-space:normal">${esc(a.nome)}</b><span class="mono">${esc(a.codigo)}</span></span>${qtyIn(`class="lotq" data-c="${esc(a.codigo)}" min="0" step="1"`, lot[a.codigo] ?? "")}</div>`).join("")}</div>
+    <div class="ofoot"><button class="btn" onclick="rqVoltar()">Voltar</button><button class="btn pri" onclick="guardarLotacao('${car}')">Guardar</button></div>`);
+}
+
+/* ---------- 10–11: imprimir relatórios por período ---------- */
+function openBatchPrintNovo(){
+  B_FORA = new Set(); const [de, ate] = weekRange(-1);
+  openSheet("Imprimir relatórios", `
+    <div class="fchips" id="b_dc"><button type="button" class="fc on" onclick="bSemana(-1,this)">Semana passada</button><button type="button" class="fc" onclick="bSemana(0,this)">Esta semana</button><button type="button" class="fc dd" onclick="bSemana('x',this)">Outras datas</button></div>
+    <div class="grid2" id="b_datas" style="display:none"><label class="f"><span>De (data de conclusão)</span><input type="date" id="b_de" value="${de}" onchange="batchCount()"></label><label class="f"><span>Até</span><input type="date" id="b_ate" value="${ate}" onchange="batchCount()"></label></div>
+    <div class="mini" id="b_per"></div>
+    <div class="fchips"><select id="b_tec" class="fc" onchange="this.classList.toggle('on',!!this.value);batchCount()"><option value="">Todas as pessoas</option>${pessoasAgrupadas("")}</select></div>
+    <div class="pf-list" style="margin-bottom:12px">
+      <label class="otog"><span class=t><b>Página de resumo por técnico</b></span><input type="checkbox" id="b_res" checked></label>
+      <label class="otog"><span class=t><b>Relatórios completos</b><small>um por página</small></span><input type="checkbox" id="b_rel" checked></label>
+      <label class="otog"><span class=t><b>Incluir fotografias</b></span><input type="checkbox" id="b_fot" checked></label></div>
+    ${secAb("ico-clip", "c-blue", `<span id="b_count"></span>`, "toque para tirar alguma", `<div id="b_lista" class="bsel" style="margin:0"></div>`)}
+    <div class="ofoot">${VE_STOCK() ? `<button class="btn" onclick="gecondExcel()">Excel para o Gecond</button>` : ""}<button class="btn pri" id="b_btn" onclick="doBatchPrint()"><i class=ico-print></i>Imprimir</button></div>`);
+  batchCount();
+}
+function bSemana(w, btn){ for(const x of btn.parentNode.children) x.classList.toggle("on", x === btn); const d = $("#b_datas"); if(w === "x"){ if(d) d.style.display = ""; } else { if(d) d.style.display = "none"; setWeek(w); } }
+
+/* ---------- 14: imprimir ordens em aberto ---------- */
+function openPendPrintNovo(tec){
+  const abertas = Object.values(S.ots).filter(o => !isExt(o) && ativa(o));
+  const cnt = {}; for(const o of abertas){ const k = pendKey(o); cnt[k] = (cnt[k] || 0) + 1; }
+  const nomes = Object.keys(cnt).sort((a, b) => a.localeCompare(b, "pt"));
+  openSheet("Imprimir ordens em aberto", `
+    <label class="f"><span>Técnico</span><select id="p_tec" onchange="pendCount()"><option value="">Todos (uma folha por técnico)</option>${nomes.map(n => `<option value="${esc(n)}"${tec && n === tec ? " selected" : ""}>${esc(n)} (${cnt[n]})</option>`).join("")}</select></label>
+    <div class="f"><span>Estado</span>${chipSel("p_est", [["", "Abertas e em curso"], ["aberta", "Só abertas"], ["curso", "Só em curso"]], "", "pendCount()")}</div>
+    <div class="mini">Quando a ordem ainda não está atribuída na app, conta para o responsável indicado no Gecond. As avarias com empresa externa (elevadores) não entram.</div>
+    <div class="mini" id="p_count" style="font-weight:600;color:var(--blue)"></div>
+    <div class="ofoot"><button class="btn" onclick="closeSheet()">Cancelar</button><button class="btn pri" id="p_btn" onclick="doPendPrint()"><i class=ico-print></i>Imprimir</button></div>`);
+  pendCount();
+}
+
+/* ---------- 16: nova ocorrência / editar ordem ---------- */
+function editOtNovo(id, condoId, equipId){
+  const o = id ? S.ots[id] : {tipo:"corretiva", prioridade:"media", data: today(), condoId: condoId || condoF || "", equipId: equipId||"", tecnico: IS_ADMIN ? (techF && techF !== "-" ? techF : "") : ME};
+  if(id && !canEditOt(o)) return;
+  if(id && isEntrega(o)) return openSaidaDireta(id);
+  const cid = condoOf(o); const t = today();
+  const w = new Date(t + "T12:00").getDay(); const sexta = w >= 1 && w <= 4 ? addDays(t, 5 - w) : "";
+  const dOps = [[t, "Hoje"], [addDays(t, 1), "Amanhã"], ...(sexta && sexta !== addDays(t, 1) ? [[sexta, "Esta semana"]] : [])];
+  const tipos = Object.entries({...TIPOS_OT, ...(TIPOS_OT_ANTIGOS[o.tipo] ? {[o.tipo]: TIPOS_OT_ANTIGOS[o.tipo]} : {})});
+  const temDet = !!(o.zona || o.solicitante || (o.checklist || []).length || o.equipId);
+  openSheet(id ? "Editar ordem" : (IS_ADMIN ? "Nova ocorrência" : "Novo trabalho"), `
+    ${IS_ADMIN ? "" : '<p class="mini" style="margin-top:0">Para um trabalho feito sem ordem do escritório. Depois de guardar, acrescente o material, as horas e as fotos e carregue em <b>Concluir</b>. O escritório é avisado.</p>'}
+    ${condoPicker(cid, true)}
+    <label class="f"><span>O que é *</span><input id="f_tit" value="${esc(o.titulo)}" placeholder="Ex.: Lâmpada fundida no hall do 3.º"></label>
+    <label class="f"><span>Descrição da avaria / pedido</span><textarea id="f_desc" rows="3">${esc(o.descricao)}</textarea></label>
+    <div class="f"><span>Urgência</span>${chipSel("f_pri", Object.entries(PRIOR).map(([k, v]) => [k, v[0]]), PRIOR[o.prioridade] ? o.prioridade : "media")}</div>
+    <div class="f"><span>Tipo</span>${chipSel("f_tipo", tipos, o.tipo || "corretiva")}</div>
+    <div class="f"><span>Data prevista</span>${dChips("f_data", o.data || "", { ops: dOps })}</div>
+    ${IS_ADMIN ? `<label class="f"><span>Atribuir a</span><select id="f_tec" onchange="this.dataset.auto='0'">${techOptions(o.tecnico || (!id ? respZona(cid) : ""))}</select><small id="f_tec_h" style="color:var(--muted)">${!id && !o.tecnico && respZona(cid) ? "Responsável da zona " + esc(localidade(S.condos[cid])) + "." : ""}</small></label>` : ""}
+    ${IS_ADMIN && !id && S.folhaCol ? `<div class="pf-list" style="margin-bottom:12px"><label class="otog"><span class=t><b>Serviço já feito</b><small>estou a passar a folha do técnico (não é avisado)</small></span><input type="checkbox" id="f_folha"></label></div>` : ""}
+    ${secAb("ico-clip", "c-grey", "Mais detalhes", "zona, pedido por, condómino, checklist", `
+      ${o.equipId ? `<label class="f"><span>Equipamento (opcional)</span><select id="f_eq">${equipOptions(cid, o.equipId)}</select></label>` : `<select id="f_eq" hidden><option value=""></option></select>
+      <label class="f" id="f_cdm_w"${cdmOpts(cid) ? "" : " hidden"}><span>Condómino (opcional)</span><select id="f_cdm" onchange="cdmPor(this.value)">${cdmOpts(cid)}</select></label>`}
+      <label class="f"><span>Zona / fração</span><input id="f_zona" value="${esc(o.zona)}" placeholder="Ex.: Hall do 3º esq., garagem -1"></label>
+      <label class="f"><span>Pedido por</span><input id="f_sol" value="${esc(o.solicitante)}" placeholder="Administração, condómino 2º dto…"></label>
+      <label class="f" style="margin-bottom:0"><span>Checklist (uma verificação por linha)</span><textarea id="f_ck">${esc((o.checklist||[]).map(c=>c.t).join("\n"))}</textarea></label>`, temDet)}
+    ${id && IS_ADMIN ? `<button class="cdel" onclick="armDelete(this,()=>{del('ots','${id}');closeSheet();toast('Ordem eliminada.')})">Eliminar ordem</button>` : ""}
+    <div class="ofoot"><button class="btn" onclick="${id ? `openOt('${id}')` : "closeSheet()"}">Cancelar</button><button class="btn pri" onclick="saveOt('${id || ""}')">${id ? "Guardar" : IS_ADMIN ? "Criar ordem" : "Criar trabalho"}</button></div>`);
+}
+
+/* ---------- 17: relatório formatado ---------- */
+function repFmt(t){
+  const out = []; let kv = [], lst = [];
+  const flush = () => { if(kv.length){ out.push(`<div class="kv2">${kv.join("")}</div>`); kv = []; } if(lst.length){ out.push(`<table>${lst.join("")}</table>`); lst = []; } };
+  for(const raw of String(t).split("\n")){
+    const l = raw.replace(/\s+$/, "");
+    if(!l.trim()){ flush(); continue; }
+    if(/^=+$/.test(l) || l === "RELATÓRIO DE INTERVENÇÃO") continue;
+    if(l.length > 3 && /^[A-ZÁÉÍÓÚÂÊÔÃÕÇ /()\-—]+$/.test(l)){ flush(); out.push(`<h4>${esc(l)}</h4>`); continue; }
+    if(/^- /.test(l)){ if(kv.length){ out.push(`<div class="kv2">${kv.join("")}</div>`); kv = []; } const m = l.slice(2).split(/ {2,}/); lst.push(`<tr><td>${esc(m[0])}</td><td class="mono">${esc(m.slice(1).join(" "))}</td></tr>`); continue; }
+    if(/^\[[x ]\] /.test(l)){ flush(); out.push(`<div>${l[1] === "x" ? "✓" : "○"} ${esc(l.slice(4))}</div>`); continue; }
+    const parts = l.split(/ {3,}/);
+    if(parts.every(p => /^[^:]{1,40}: \S/.test(p))){ if(lst.length){ out.push(`<table>${lst.join("")}</table>`); lst = []; } for(const p of parts){ const i = p.indexOf(": "); kv.push(`<span>${esc(p.slice(0, i))}</span><b style="font-weight:600">${esc(p.slice(i + 2))}</b>`); } continue; }
+    flush(); out.push(`<div style="white-space:pre-wrap">${esc(l)}</div>`);
+  }
+  flush(); return out.join("");
+}
+function showReportNovo(id){
+  const txt = reportText(id);
+  openSheet("Relatório", `<button type="button" class="linkbtn" style="border:0;background:none;color:var(--blue);font:inherit;font-weight:600;padding:0 0 10px;cursor:pointer" onclick="openOt('${id}')">‹ Voltar à ordem</button>
+    <div class="rep-sheet">${repFmt(txt)}</div>
+    <div class="mini" style="margin-top:8px">Copie ou partilhe para um e-mail ou mensagem para a administração do condomínio.</div>
+    <div class="ofoot">${isExt(S.ots[id]) ? "" : `<button class="btn" onclick="printOt('${id}')"><i class=ico-print></i>Imprimir</button>`}${navigator.share ? `<button class="btn" onclick="shareReport('${id}')">Partilhar</button>` : ""}<button class="btn pri" onclick="copyText(${esc(JSON.stringify(txt))})">Copiar texto</button></div>`);
+}
+
+/* ---------- 18: notificações por dia ---------- */
+function openNotifsNovo(){
+  const L = S.notifs; const t = today(), on = addDays(t, -1);
+  const dia = n => { try{ return iso(new Date(n.criadaEm)); }catch(_){ return ""; } };
+  const g = [["Hoje", L.filter(n => dia(n) === t)], ["Ontem", L.filter(n => dia(n) === on)], ["Antes", L.filter(n => dia(n) < on || !dia(n))]].filter(x => x[1].length);
+  const hora = n => { const d = dia(n); return d === t || d === on ? new Date(n.criadaEm).toLocaleTimeString("pt-PT", { hour: "2-digit", minute: "2-digit" }) : fmtCurta(d); };
+  const row = n => { const clk = n.ordemId && S.ots[n.ordemId] ? `markNotifsRead([${Number(n.id)}]);openOt('${esc(n.ordemId)}')` : n.condoId && S.condos[n.condoId] ? `markNotifsRead([${Number(n.id)}]);openCondo('${esc(n.condoId)}')` : `markNotifsRead([${Number(n.id)}]);openNotifs()`;
+    return `<button type="button" class="pf-row" onclick="${clk}"><span class="ic ${n.lida ? "c-grey" : n.tipo === "concl" ? "c-green" : "c-amber"}"><i class=${n.tipo === "concl" ? "ico-check" : "ico-bell"}></i></span><span class=t><b style="white-space:normal;${n.lida ? "font-weight:500" : ""}">${esc(n.titulo)}</b><span style="white-space:normal">${esc(n.corpo)}</span></span><span style="display:flex;flex-direction:column;align-items:flex-end;gap:4px;font-size:12px;color:var(--muted);white-space:nowrap">${esc(hora(n))}${n.lida ? "" : '<span class="cnt a">Nova</span>'}</span></button>`; };
+  const nov = L.filter(n => !n.lida).length;
+  openSheet("Notificações", L.length ? `${nov ? `<div style="text-align:right;margin:-4px 0 8px"><button type="button" class="btn sm" onclick="notifsTodasLidas()"><i class=ico-check></i>Marcar todas como lidas (${nov})</button></div>` : ""}
+    ${g.map(([k, ns]) => `<h3 class="sech">${k}</h3><div class="pf-list">${ns.map(row).join("")}</div>`).join("")}`
+    : emptyBox(IS_ADMIN ? "Ainda sem notificações. Vai ser avisado quando um técnico concluir uma ordem ou registar uma ocorrência." : "Ainda sem notificações. Vai ser avisado quando lhe atribuírem uma ordem."));
+}
+function notifsTodasLidas(){
+  S.notifs = S.notifs.map(n => ({ ...n, lida: true })); renderWho();
+  sb.from("notificacoes").update({ lida: true }).eq("user_id", ME).eq("lida", false).then(() => {});
+  openNotifs(); toast("Todas lidas.");
+}
+
+/* ---------- 19: editar prédio em 3 blocos ---------- */
+function editCondoNovo(id){
+  const c = id ? S.condos[id] : {};
+  openSheet(id ? "Editar condomínio" : "Novo condomínio", `
+    <h3 class="sech" style="margin-top:0">Identificação</h3>
+    <div class="panel">
+      <label class="f"><span>Nome *</span><input id="c_nome" value="${esc(c.nome)}" placeholder="Ex.: Edifício Santa Cruz B4"></label>
+      <div class="grid2"><label class="f"><span>Código</span><input id="c_cod" value="${esc(c.codigo)}" placeholder="Ex.: FR02"></label><label class="f"><span>NIF</span><input id="c_nif" inputmode="numeric" value="${esc(c.nif)}"></label></div>
+      <div class="grid2"><label class="f"><span>Administração</span><input id="c_admin" value="${esc(c.admin)}" placeholder="Empresa ou administrador"></label><label class="f"><span>Contacto</span><input id="c_contacto" value="${esc(c.contacto)}" placeholder="Telefone / e-mail"></label></div>
+      <label class="f" style="margin-bottom:0"><span>Nº de frações</span><input id="c_fracoes" type="number" min="0" value="${esc(c.fracoes)}" style="max-width:140px"></label></div>
+    <h3 class="sech">Morada e GPS</h3>
+    <div class="panel">
+      <label class="f"><span>Morada</span><input id="c_morada" value="${esc(c.morada)}" placeholder="Rua, nº, código postal, localidade"></label>
+      <div class="f" style="margin-bottom:0"><span>Coordenadas (GPS)</span><input id="c_geo" value="${temGeo(c) ? c.lat + ", " + c.lon : ""}" placeholder="Ex.: 41.24123, -8.52901 — ou cole o link do Google Maps" oninput="geoInfo()">
+        <button type="button" class="btn sm" style="margin-top:6px" onclick="geoAqui()"><i class=ico-pin></i>Usar a minha localização</button>
+        <div class="muted" id="c_geoinfo" style="font-size:12.5px;margin-top:4px">${temGeo(c) ? (c.geoFonte === "local" ? "Confirmada no local." : "Aproximada (pela morada).") : "Serve para os técnicos escolherem o prédio pela localização."}</div></div></div>
+    <h3 class="sech">Acessos</h3>
+    <div class="panel"><label class="f" style="margin-bottom:0"><span>Acessos e notas (os técnicos veem)</span><textarea id="c_notas" placeholder="Onde estão as chaves, horários, contacto do porteiro, localização dos contadores…">${esc(c.notas)}</textarea></label></div>
+    ${id && VE_STOCK() ? `<button class="cdel" onclick="perdaPredio('${id}')">Perdemos este prédio — apagar toda a informação…</button>` : ""}
+    ${id ? `<button class="cdel" style="padding-top:6px" onclick="armDelete(this,()=>{delCondo('${id}')})">Eliminar condomínio</button>` : ""}
+    <div class="ofoot"><button class="btn" onclick="${id ? `openCondo('${id}')` : "closeSheet()"}">Cancelar</button><button class="btn pri" onclick="saveCondo('${id || ""}')">Guardar</button></div>`);
+}
+
+/* ---------- 20: condómino numa linha, com ligar e WhatsApp ---------- */
+const WA_ICO = `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 11.5a8.4 8.4 0 0 1-12.4 7.4L3 21l2.1-5.4A8.4 8.4 0 1 1 21 11.5z"/></svg>`;
+function cdmItemNovo(x, lab){
+  const ns = x.telefone ? splitTels(x.telefone) : []; const n = ns[0];
+  const wa = n && waNum(n).length >= 11 && /^(\+?351)?9/.test(n.replace(/^00/, "+"));
+  const sub = [n ? fmtTel(n) + (ns.length > 1 ? ` (+${ns.length - 1})` : "") : (x.telefone || ""), x.email, (x.notas || "").split("\n")[0]].filter(Boolean).join(" · ");
+  return `<div class="pf-row" onclick="editCdm('${x.id}')" style="cursor:pointer"><span class=t><b style="white-space:normal">${lab ? `<span class="ocn" style="color:var(--accent)">${esc(lab)}</span>` : ""}${esc(x.nome)}</b>${sub ? `<span style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(sub)}</span>` : ""}</span>
+    ${n ? `<a class="ichip" href="tel:${esc(n)}" onclick="event.stopPropagation()" aria-label="Ligar"><i class=ico-phone style="margin:0"></i></a>` : ""}${wa ? `<a class="ichip wa" href="https://wa.me/${waNum(n)}" target="_blank" rel="noopener" onclick="event.stopPropagation()" aria-label="WhatsApp">${WA_ICO}</a>` : ""}${!n && x.email ? `<a class="ichip" href="mailto:${esc(x.email)}" onclick="event.stopPropagation()" aria-label="E-mail"><i class=ico-mail style="margin:0"></i></a>` : ""}</div>`;
+}
+
+/* ---------- 22: registar contagem com − / + ---------- */
+function openRegContagemNovo(loc){
+  if(loc && loc !== rcLoc){ rcLoc = loc; rcVal = {}; }
+  if(!rcData) rcData = today();
+  const Q = (stockQty()[rcLoc]) || {};
+  openSheet("Registar contagem", `
+    <div class="ft"><div class="box"><small>Local</small><select onchange="openRegContagem(this.value)">${locaisList().map(l => `<option value="${l.id}" ${l.id === rcLoc ? "selected" : ""}>${esc(l.nome)}</option>`).join("")}</select></div></div>
+    ${dChips("rc_dia", rcData, { max: today(), onch: "rcData=this.value" })}
+    <div class="mini">Use − / + a partir do valor da app, ou escreva o que contou. O que ficar em branco não mexe.</div>
+    <div class="fchips"><button type="button" class="fc on" onclick="zVer(0,this,'#rc_lista .rcz')">Com stock</button><button type="button" class="fc" onclick="zVer(1,this,'#rc_lista .rcz')">Todos <small>${stkArtigos().length}</small></button></div>
+    <div class="pf-list" id="rc_lista">${stkArtigos().map(a => { const app = Q[a.codigo] || 0; const v = rcVal[a.codigo] ?? ""; const d = v === "" ? "" : Math.round((Number(String(v).replace(",", ".")) - app) * 100) / 100; const z = !app && v === "";
+      return `<div class="pf-row${z ? " rcz" : ""}"${z ? ' style="display:none"' : ""}><span class=t><b style="white-space:normal">${esc(a.nome)}</b><span>App: <b class="mono" style="display:inline;font-size:13px;${app < 0 ? "color:var(--red)" : ""}">${numTxt(app)}</b> <span class="dif ${d === "" || d === 0 ? "z" : d > 0 ? "p" : "n"}" id="rcd_${esc(a.codigo)}">${d === "" ? "" : d === 0 ? "certo" : (d > 0 ? "+" : "") + numTxt(d)}</span></span></span>
+        ${qtyIn(`placeholder="—" oninput="rcSet('${esc(a.codigo)}', this.value, ${app});rcConta()"`, v, app, true)}</div>`; }).join("")}</div>
+    <div class="ofoot"><button class="btn pri" id="rc_btn" onclick="rcRever()">Ver diferenças</button></div>`);
+  rcConta();
+}
+function rcConta(){ const b = $("#rc_btn"); if(!b) return; const L = rcDifs().filter(x => !isNaN(x.d)); const n = L.filter(x => x.d !== 0).length; b.textContent = !L.length ? "Ver diferenças" : n ? `Ver ${n} ${n === 1 ? "diferença" : "diferenças"}` : `Ver contagem (${L.length} certos)`; }
+
+/* ---------- 27: registar horas ---------- */
+function openHoraNovo(id, tec){
+  const h = id ? S.horas[id] : null; tec = tec || (h && h.tecnico) || ME;
+  const dia = h ? h.dia : (window.__fhUltDia || today());
+  openSheet(h ? "Corrigir horas" : "Registar horas" + (tec !== ME ? " — " + esc(nm(tec)) : ""), `
+    ${dChips("h_dia", dia, { max: today() })}
+    ${condoPicker(h ? h.condoId || "" : "")}
+    <label class="f"><span>Ou outra tarefa (sem prédio)</span><input id="h_local" value="${esc(h && !h.condoId ? h.local : "")}" placeholder="Ex.: Reunião de manutenção, armazém…"></label>
+    <div class="hchips">${tarefasRapidas(tec).map(t => `<button type="button" class="schip" onclick="tarefaRapida(this.textContent)">${esc(t)}</button>`).join("")}</div>
+    <div class="grid2"><label class="f"><span>Entrada</span><input id="h_ent" type="time" value="${esc(h ? h.entrada : "")}" oninput="hTot()"></label>
+      <div class="f"><span>Saída</span><div style="display:flex;gap:6px"><input id="h_sai" type="time" value="${esc(h ? h.saida : "")}" oninput="hTot()" style="flex:1;min-width:0;border:1px solid var(--line);border-radius:10px;padding:10px 12px;background:#fff"><button type="button" class="btn sm" onclick="hAgora()">Agora</button></div></div></div>
+    <div id="h_tot" class="mono" style="font-weight:700;font-size:20px;margin:-4px 0 10px;color:var(--head)">${h ? "Total: " + hm(h.minutos) : ""}</div>
+    <label class="f"><span>Descrição do serviço</span><textarea id="h_desc" rows="2" placeholder="Ex.: Limpeza das escadas e hall">${esc(h ? h.descricao : "")}</textarea></label>
+    ${h ? `<button class="cdel" onclick="armDelete(this,()=>apagarHora('${h.id}'))">Apagar este registo</button>` : ""}
+    <div class="ofoot">${h ? `<button class="btn" onclick="${fhTec ? `openFolha('${fhTec}')` : "closeSheet()"}">Cancelar</button>` : `<button class="btn" onclick="guardarHora(null,'${tec}',true)">Guardar e outra</button>`}<button class="btn pri" onclick="guardarHora(${h ? `'${h.id}'` : "null"},'${tec}',false)">Guardar</button></div>`);
+}
+function hAgora(){ const d = new Date(); const m = Math.round((d.getHours() * 60 + d.getMinutes()) / 5) * 5; const i = $("#h_sai"); if(!i) return; i.value = pad(Math.floor(m / 60) % 24) + ":" + pad(m % 60); hTot(); }
+
+/* ---------- 28: novo trabalho (técnico) ---------- */
+function openTrabalhoNovo(cid){
+  twLines = []; twFotos = [];
+  const smMe = !IS_ADMIN && !!(S.equipa[ME] || {}).soRegistaMaterial;
+  const temExtra = !Object.keys(S.ots).length || Object.values(S.ots).some(o => "extra" in o);
+  const mat = `<div id="tw_lines" class="parts"></div>
+      ${matList().length ? matPicker("tw_sel", "document.getElementById('tw_nome').style.display=this.value==='__outro'?'':'none'") : ""}
+      <div class="addpart"><input id="tw_nome" placeholder="Nome do material" style="${matList().length ? "display:none" : ""}"><input id="tw_qtd" type="number" min="0" step="any" placeholder="Qtd" onkeydown="if(event.key==='Enter')addTwLine()"><button class="btn sm" onclick="addTwLine()">Adicionar</button></div>${fatCampos("tw")}`;
+  openSheet("Novo trabalho", `
+    ${cid ? "" : aquiBox()}
+    ${condoPicker(cid || "")}
+    ${smMe ? `<label class="f"><span>O que foi feito</span><input id="tw_tit" placeholder="Opcional — ex.: material aplicado no hall"></label>`
+      : `<label class="f"><span>O que foi feito *</span><textarea id="tw_notas" rows="4" placeholder="Descreva o serviço: o que estava avariado, o que fez, o que ficou por fazer…"></textarea></label>`}
+    <label class="f"><span>Zona / fração</span><input id="tw_zona" placeholder="Ex.: escadas, garagem -1, 2º esq."></label>
+    ${secAb("ico-box", "c-amber", "Material usado", "escolha e carregue em Adicionar", mat, true)}
+    ${smMe ? "" : `<div class="pf-list" style="margin-bottom:12px"><label class="otog"><span class=t><b>Só aplicação de material</b><small>sem horas nem deslocação</small></span><input type="checkbox" id="tw_so" onchange="document.getElementById('tw_tempo').style.display=this.checked?'none':''"></label></div>
+    <div id="tw_tempo">${secAb("ico-cal", "c-blue", "Tempo gasto", "horas e deslocações", `<div id="tw_dias">${diasRows([{ d: today(), m: 0 }], "twDiasMud()", !S.diasCol)}</div>
+        <div style="display:flex;gap:8px;align-items:center;margin-top:6px;flex-wrap:wrap">${S.diasCol ? `<button type="button" class="btn sm" onclick="maisDia('tw_dias', true)">+ Mais horas no mesmo dia</button><button type="button" class="btn sm" onclick="maisDia('tw_dias')">+ Mais um dia</button>` : ""}
+        <span style="display:flex;gap:6px;align-items:center;margin-left:auto">Deslocações <input id="tw_d" type="number" min="0" value="1" style="width:56px;border:1px solid var(--line);border-radius:10px;padding:8px"></span></div>
+        ${temExtra ? `<div style="margin-top:10px"><b style="font-size:14px">Manutenção extra</b><div class="seg" id="tw_extra" style="margin-top:6px">${[["","Nenhuma"],["A","Manutenção A"],["E","Manutenção E"]].map(([k,l]) => `<button type="button" data-k="${k}" class="${k===""?"on":""}" onclick="[...this.parentNode.children].forEach(b=>b.classList.toggle('on', b===this))">${l}</button>`).join("")}</div></div>` : ""}`, true)}</div>
+    ${secAb("ico-camera", "c-grey", "Fotografias", "nenhuma", `<label class="btn sm" style="cursor:pointer"><i class=ico-camera></i>Juntar fotos<input type="file" accept="image/*" multiple style="display:none" onchange="twFotos.push(...this.files);this.value='';document.getElementById('tw_nf').textContent=twFotos.length+' foto(s)'"></label>`, false, "tw_nf")}`}
+    <div class="ofoot"><button class="btn" onclick="saveTrabalho(false)">Acabar depois</button><button class="btn pri" onclick="saveTrabalho(true)"><i class=ico-check></i>Concluir</button></div>`);
+  drawTwLines(); if(!cid) autoDetetar();
+}
+
+/* ---------- 29–30: plano do técnico ---------- */
+function agNaoAbrirNovo(id){
+  const o = S.ots[id]; if(!o) return;
+  openSheet("Não consegui fazer", `<p style="margin-top:0"><b>${esc(agCod(o))} · ${esc(o.titulo || "")}</b></p>
+    <div class="f"><span>Porquê?</span><div>${AG_MOTIVOS.map((m, i) => `<label class="rbtn${i === 0 ? " on" : ""}"><input type="radio" name="ag_mot" value="${esc(m)}" ${i === 0 ? "checked" : ""} style="display:none" onchange="for(const x of this.closest('div').children)x.classList.toggle('on',x===this.parentNode)">${esc(m)}</label>`).join("")}</div></div>
+    <label class="f"><span>Nota (opcional)</span><input id="ag_nota" placeholder="Ex.: falta o motor do portão"></label>
+    <div class="mini">Passa para o próximo dia útil. O escritório vê o motivo.</div>
+    <div class="ofoot"><button class="btn" onclick="closeSheet()">Cancelar</button><button class="btn pri" onclick="agNaoGuardar('${id}')">Guardar</button></div>`);
+}
+function agMarcarNovo(id){
+  const o = id ? S.ots[id] : null;
+  const minhas = Object.values(S.ots).filter(agPodeMarcar).sort((a, b) => (a.agendaDia || "9").localeCompare(b.agendaDia || "9") || agIdade(b) - agIdade(a));
+  const dia = o && o.agendaDia && o.agendaDia >= today() ? o.agendaDia : agProxUtil(today());
+  const uteis = []; let d = today(); for(let i = 0; uteis.length < 5 && i < 10; i++){ const w = new Date(d + "T12:00").getDay(); if(w !== 0 && w !== 6) uteis.push(d); d = addDays(d, 1); }
+  const lab = x => { const k = diffDays(x, today()); return k === 0 ? "Hoje" : k === 1 ? "Amanhã" : DSEM[new Date(x + "T12:00").getDay()] + " " + Number(x.slice(8)); };
+  const opt = x => `<option value="${x.id}" ${o && x.id === o.id ? "selected" : ""}>${esc(agCod(x))} ${esc(x.titulo || "")}${x.agendaDia ? " · " + agDiaCurto(x.agendaDia) : ""}</option>`;
+  openSheet("Pôr no plano", `
+    <p class="mini" style="margin-top:0">Para o que já combinou com o cliente. Fica marcado com 📌 e o escritório vê-o no Plano.</p>
+    ${o ? `<p style="margin:0 0 10px"><b>${esc(agCod(o))} · ${esc(o.titulo || "")}</b></p><input type="hidden" id="am_ot" value="${o.id}">` : `
+    <div class="seg" style="margin-bottom:12px"><button id="am_t1" class="on" onclick="agMarcarTipo(1)">Uma das minhas ordens</button><button id="am_t2" onclick="agMarcarTipo(2)">Tarefa nova</button></div>
+    <div id="am_w1"><label class="f"><span>Ordem</span><select id="am_ot">${minhas.length ? minhas.map(opt).join("") : `<option value="">Não tem ordens abertas</option>`}</select></label></div>
+    <div id="am_w2" hidden><label class="f"><span>O que vai fazer *</span><input id="f_tit" placeholder="Ex.: Ver infiltração no 2.º esq."></label>${condoPicker("")}</div>`}
+    <div class="f"><span>Dia *</span>${dChips("am_dia", dia, { ops: uteis.map(x => [x, lab(x)]), min: today() })}</div>
+    <label class="f"><span>Nota (opcional)</span><input id="am_nota" placeholder="Ex.: às 10h, com o 3.º dto."></label>
+    ${o && o.agendaDia && o.agendaFixa ? `<button class="cdel" onclick="agMarcarTirar('${o.id}')">Tirar do plano</button>` : ""}
+    <div class="ofoot"><button class="btn" onclick="${o ? `openOt('${o.id}')` : "closeSheet()"}">Cancelar</button><button class="btn pri" onclick="agMarcarGuardar()">Pôr no plano</button></div>`);
+}
+
+Object.assign(window, { dcSet, dcOutra, dcMud, qStep, chipPick, zVer, mvJuntar, mvQ, mvQset, mvPreco, ftFiltro, rqResumo, rqVer, bSemana, notifsTodasLidas, rcConta, hAgora, openCondoFiltro, cf2Lista, openOrdensMais, openPrintMenu, otSecToggle, agLimparArm, openOt, openFolhaOc, focFechar, focNaoE, setSemCusto, setAcomp, openEqSec, openPainelCondo, openTile, updOt, ctPrintLoc, openLocStock, openStockTudo, openMovs, mvSet, mvMais, openRegContagem, rcSet, rcRever, rcGuardar, openContagem, ctTog, ctSet, printContagem, rqVoltar, openLotacao, guardarLotacao, mrSemana, openMinhaReq, printMinhaReq, openRequisicao, entregarRequisicao, printRequisicao, rqMudar, rqSemana, rqSet, cdmPor, agTec, agSugerir, agLimpar, agSemana, agSel, agPor, agCelula, agTirar, agDrop, agNaoAbrir, agNaoGuardar, agMarcar, agMarcarTipo, agMarcarGuardar, agMarcarTirar, condoSync, condoAbrir, avalAbrir, pedirOrc, setOrc, orcAprovar, orcRecusarAbrir, orcRecusar, fhModo, fhTog, fhDia, fhApagarSel, ftProcurar, jtAbrir, fecharTratada, openFecharTratadas, ftDesenhar, ftUma, ftTodas, ftFechar, markNotifsRead, batchUma, batchGrupo, batchTodas, go, tarefaRapida, setFolhaVer, printSemana, printPeriodo, fecharFolha, abrirFolha, openHora, hTot, guardarHora, apagarHora, openFolha, printFolha, openDeclaracao, printDeclaracao, setFolhaHoras, fhMover, mpkAbrir, mpkLista, mpkEscolher, geoInfo, geoAqui, guardarAqui, detetarPredio, mudarLocalMeteo, procLocalMeteo, escolherLocalMeteo, usarLocalizacaoMeteo, togAlmoco, mudarForn, procCondoF, sugMat, verPredio, openResumos, svcTab, setSoRegMat, poeServico, cdmVoltar, naoTerminado, setFalta, horaDia, limparHoras, tirarDia, maisDia, twDiasMud, onTempo, ajudaNotificacoes, origemEntrega, verAcessos, abrirAcessos, escolherCondo, setOculto, openDesativar, desativarPassar, setZonaResp, passarZona, atribuirPorZona, armMat, togMat, onGrpSel, mudarGrupo, empresaTexto, empresaGuardar, empresaLogo, openEntrega, apagarEntrega, confirmarApagarEntrega, guiaPronta, render, renderListOnly, openSheet, closeSheet, armDelete, filterCondoSel, onCondoChange,
   doLogin, logout, enablePush, openPerfil, openPerfilDados, openPerfilAss, openPerfilPw, savePerfil, changePw, newUser, createUser, openPessoa, savePessoa, resetPw, setAtivo, copyText,
   exportJSON, exportCSV, openNotifs, editCondo, saveCondo, delCondo, openCondo, editEquip, saveEquip, delEquip, openEquip,
   editPlan, savePlan, openPlan, genFromPlan, editOt, saveOt, assignOt, setEstado, toggleCk, addPart, rmPart, onNotes, onTempo,
