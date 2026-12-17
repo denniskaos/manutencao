@@ -561,7 +561,8 @@ const ICONS = {
 const DANIEL_ID = "62145059-1ea3-4c04-8c37-c1cbee438d08";
 /* ---------- design novo (v262): já para o Daniel; para todos a partir das 23h de 17/12/2026 ---------- */
 const DUARTE_ID = "01a0a530-72f7-4336-9eb9-842403d4f7f1"; // testa o design novo antes de todos (pedido do Daniel)
-const DESIGN_NOVO = () => ME === DANIEL_ID || ME === DUARTE_ID || Date.now() >= Date.parse("2026-12-17T23:00:00Z");
+const NELSON_ID = "b7447224-4627-4913-8041-85a5227ce029"; // também já com o design novo (pedido do Daniel, 17/12)
+const DESIGN_NOVO = () => ME === DANIEL_ID || ME === DUARTE_ID || ME === NELSON_ID || Date.now() >= Date.parse("2026-12-17T23:00:00Z");
 // Estilo novo (botões e tabelas) para todos desde 14/12/2026; o antigo foi retirado a 16/12/2026
 const TEC_NOVO = () => !IS_ADMIN;
 const ESTILO_NOVO = () => IS_ADMIN;
