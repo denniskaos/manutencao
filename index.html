@@ -744,6 +744,12 @@ h3.sech{margin:14px 2px 8px;font-size:13px;text-transform:uppercase;letter-spaci
 .spkg{font-size:11.5px;font-weight:700;text-transform:uppercase;letter-spacing:.5px;color:var(--muted);padding:10px 12px 4px}
 .ft .box input:focus,.ft .box select:focus{outline:none}
 .ft:focus-within{border-color:var(--accent);box-shadow:0 0 0 1px var(--accent) inset}
+/* v266 — todas as listas */
+.spkf{display:flex;align-items:center;gap:8px;width:100%;border:1px solid var(--line);border-radius:10px;padding:10px 12px;background:#fff;font:inherit;font-size:15px;color:var(--ink);text-align:left;cursor:pointer;min-height:42px}
+.spkf span{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.spkf:after{content:"";flex:0 0 10px;height:6px;background:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6'%3E%3Cpath d='M1 1l4 4 4-4' stroke='%236b7177' stroke-width='1.6' fill='none'/%3E%3C/svg%3E") no-repeat}
+.spkf:disabled{opacity:.6;cursor:default}
+.spkf.srch{border-radius:12px;padding:11px 14px}
 /* v266 — escolha de material no PC: lista por baixo do campo, como as outras */
 body.dn .mpk-c{font-size:0;width:10px;height:6px;flex:0 0 10px;background:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6'%3E%3Cpath d='M1 1l4 4 4-4' stroke='%236b7177' stroke-width='1.6' fill='none'/%3E%3C/svg%3E") no-repeat}
 @media(min-width:900px){

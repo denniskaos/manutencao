@@ -5281,14 +5281,25 @@ let SPK_AB = null;
 function spkTodos(){
   document.body.classList.toggle("dn", DESIGN_NOVO());
   if(isIOS || !DESIGN_NOVO()) return;
-  for(const s of document.querySelectorAll("#sheet .ft select:not([data-pk]), select.fc:not([data-pk])")){
+  // todas as listas das janelas e da página (menos a Equipa, que fica como está, e as escondidas)
+  for(const s of document.querySelectorAll("#sheet select:not([data-pk]), #app select:not([data-pk])")){
+    if(s.multiple || s.hidden || s.style.display === "none" || (tab === "equipa" && !s.classList.contains("fc"))) continue;
     s.dataset.pk = "1"; const b = document.createElement("button"); b.type = "button";
-    b.className = s.classList.contains("fc") ? s.className + " dd spkb" : "ftb spkb"; b.innerHTML = "<span></span>";
-    b.onclick = e => { e.stopPropagation(); spkAbrir(s, b); };
-    s.style.display = "none"; s.after(b); s.__pkb = b; spkSync(s);
+    const tipo = s.classList.contains("fc") ? "fc" : s.closest(".ft") ? "ft" : "f";
+    b.className = tipo === "fc" ? s.className + " dd spkb" : tipo === "ft" ? "ftb spkb" : "spkf spkb" + (s.classList.contains("search") ? " srch" : "");
+    if(tipo === "f" && s.getAttribute("style")) b.style.cssText = s.getAttribute("style"); b.innerHTML = "<span></span>";
+    if(s.getAttribute("onclick")) b.setAttribute("onclick", s.getAttribute("onclick"));
+    b.addEventListener("click", e => { e.stopPropagation(); if(!s.disabled) spkAbrir(s, b); });
+    s.style.display = "none"; s.after(b); s.__pkb = b;
+    // valor mudado pelo código (ex.: técnico da zona ao escolher o prédio): o botão acompanha
+    const dv = Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, "value"), di = Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, "selectedIndex");
+    Object.defineProperty(s, "value", { get(){ return dv.get.call(this); }, set(v){ dv.set.call(this, v); spkSync(this); }, configurable: true });
+    Object.defineProperty(s, "selectedIndex", { get(){ return di.get.call(this); }, set(v){ di.set.call(this, v); spkSync(this); }, configurable: true });
+    spkSync(s);
   }
+  for(const s of document.querySelectorAll("select[data-pk]")) if(s.__pkb) spkSync(s);
   // sugestões (ex.: fornecedor) com o aspeto da app em vez da lista nativa do navegador
-  for(const i of document.querySelectorAll("#sheet .ft input[list]:not([data-pk])")){
+  for(const i of document.querySelectorAll("#sheet input[list]:not([data-pk])")){
     const dl = document.getElementById(i.getAttribute("list")); i.dataset.pk = "1";
     const vals = dl ? [...dl.options].map(o => o.value).filter(Boolean) : []; i.removeAttribute("list"); i.autocomplete = "off";
     const mostrar = () => { spkFechar(); const q = i.value.trim(); const L = vals.filter(v => !q || hit(v, q)).slice(0, 30); if(!L.length || (L.length === 1 && L[0] === i.value)) return;
@@ -5308,8 +5319,8 @@ function spkPos(p, b){
   if(abaixo >= Math.min(h, 220) || abaixo >= r.top){ p.style.top = (r.bottom + 6) + "px"; p.style.maxHeight = Math.max(160, Math.min(340, abaixo)) + "px"; }
   else { p.style.maxHeight = Math.min(340, r.top - 14) + "px"; p.style.top = (r.top - 6 - Math.min(h, r.top - 14)) + "px"; }
 }
-function spkSync(s){ const b = s.__pkb; if(!b) return; const o = s.options[s.selectedIndex]; b.firstChild.textContent = o ? o.textContent : "";
-  if(s.classList.contains("fc")) b.className = s.className + " dd spkb"; }
+function spkSync(s){ const b = s.__pkb; if(!b) return; const o = s.options[s.selectedIndex]; const t = o ? o.textContent : ""; if(b.firstChild.textContent !== t) b.firstChild.textContent = t;
+  b.disabled = s.disabled; if(s.classList.contains("fc")){ const c = s.className + " dd spkb"; if(b.className !== c) b.className = c; } }
 function spkFechar(){ if(SPK_AB){ SPK_AB.remove(); SPK_AB = null; } }
 function spkAbrir(s, b){
   const era = SPK_AB && SPK_AB.__s === s; spkFechar(); if(era) return;
