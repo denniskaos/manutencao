@@ -5279,6 +5279,7 @@ function agMarcarNovo(id){
    com o aspeto da app. O <select> fica escondido e continua a ser ele a guardar o valor. No iPhone fica a nativa. */
 let SPK_AB = null;
 function spkTodos(){
+  document.body.classList.toggle("dn", DESIGN_NOVO());
   if(isIOS || !DESIGN_NOVO()) return;
   for(const s of document.querySelectorAll("#sheet .ft select:not([data-pk]), select.fc:not([data-pk])")){
     s.dataset.pk = "1"; const b = document.createElement("button"); b.type = "button";
@@ -5306,7 +5307,9 @@ function spkAbrir(s, b){
   else { p.style.maxHeight = Math.min(340, r.top - 14) + "px"; p.style.top = (r.top - 6 - Math.min(h, r.top - 14)) + "px"; }
   const on = p.querySelector("button.on"); if(on) on.scrollIntoView({ block: "nearest" });
 }
-document.addEventListener("click", spkFechar); document.addEventListener("keydown", e => { if(e.key === "Escape") spkFechar(); });
+document.addEventListener("click", e => { spkFechar();
+  // lista de material aberta por baixo do campo (PC): fecha ao clicar fora
+  if(document.body.classList.contains("dn") && innerWidth >= 900) for(const p of document.querySelectorAll(".mpk-p")) if(p.style.display !== "none" && !p.closest(".mpk").contains(e.target)) p.style.display = "none"; }); document.addEventListener("keydown", e => { if(e.key === "Escape") spkFechar(); });
 addEventListener("resize", spkFechar); document.addEventListener("scroll", e => { if(SPK_AB && !SPK_AB.contains(e.target)) spkFechar(); }, true);
 { let t = 0; new MutationObserver(() => { if(!t) t = requestAnimationFrame(() => { t = 0; spkTodos(); }); }).observe(document.body, { childList: true, subtree: true }); }
 
