@@ -259,10 +259,27 @@ function subscribeRealtime(){
   window.addEventListener("online", () => { $("#sync").textContent = ""; });
   window.addEventListener("offline", () => { $("#sync").textContent = "Sem internet"; });
   document.addEventListener("visibilitychange", () => { if(document.visibilityState === "visible") refreshQuiet(); });
+  // iPhone: ao voltar à app nem sempre chega o "visibilitychange" e a ligação em tempo real fica parada em segundo plano
+  const voltou = () => { if(Date.now() - ultimoRefresh > 15000) refreshQuiet(); };
+  window.addEventListener("focus", voltou);
+  window.addEventListener("pageshow", voltou);
+  setInterval(() => { if(document.visibilityState === "visible") refreshNotifs(); }, 60 * 1000);
 }
-let refreshing = false;
+// Só as notificações (leve): o que foi lido noutro aparelho (ex.: no PC) passa a lido aqui.
+async function refreshNotifs(){
+  if(mode !== "ok" || refreshing) return;
+  try{
+    const { data } = await sb.from("notificacoes").select("*").order("id", { ascending: false }).limit(80);
+    if(!data) return;
+    const novo = data.map(fromRow);
+    const chave = L => L.map(n => n.id + (n.lida ? "l" : "")).join(",");
+    if(chave(novo) === chave(S.notifs)) return;
+    S.notifs = novo; renderDepois();
+  }catch(e){ console.warn(e); }
+}
+let refreshing = false, ultimoRefresh = 0;
 async function refreshQuiet(){
-  if(refreshing || mode !== "ok") return; refreshing = true;
+  if(refreshing || mode !== "ok") return; refreshing = true; ultimoRefresh = Date.now();
   try{
     const [{ data: ots }, { data: notifs }] = await Promise.all([
       sb.from("ordens").select("*").range(0, 9999),
@@ -632,10 +649,15 @@ function openMeteo(){
   };
   openSheet("Meteorologia", draw(), () => { const b = document.querySelector("#sheet .body"); if(b && document.getElementById("wxSheet")) b.innerHTML = draw(); });
 }
-let avisosLimpos = 0;
+// Tira da barra do telemóvel os avisos que já estão lidos (cada aviso tem a etiqueta da ordem ou o nº da notificação).
+let avisosTimer = null;
 function limparAvisosSistema(){
-  if(Date.now() - avisosLimpos < 5000 || !("serviceWorker" in navigator)) return; avisosLimpos = Date.now();
-  navigator.serviceWorker.getRegistration().then(r => r && r.getNotifications ? r.getNotifications() : []).then(ns => ns.forEach(n => n.close())).catch(() => {});
+  if(!("serviceWorker" in navigator)) return;
+  clearTimeout(avisosTimer);
+  avisosTimer = setTimeout(() => {
+    const porLer = new Set(S.notifs.filter(n => !n.lida).map(n => n.ordemId ? String(n.ordemId) : String(n.id)));
+    navigator.serviceWorker.getRegistration().then(r => r && r.getNotifications ? r.getNotifications() : []).then(ns => ns.forEach(n => { if(!porLer.has(String(n.tag || ""))) n.close(); })).catch(() => {});
+  }, 400);
 }
 function renderWho(){
   const el = $("#who");
@@ -644,7 +666,7 @@ function renderWho(){
   document.title = (nu ? "(" + nu + ") " : "") + "Manutenção";
   try{ if(navigator.setAppBadge) nu ? navigator.setAppBadge(nu) : navigator.clearAppBadge(); }catch(e){}
   // Android: o ponto/número no ícone vem dos avisos que ficaram na barra do telemóvel — quando já está tudo lido, tiram-se de lá
-  if(!nu && !document.hidden) limparAvisosSistema();
+  if(!document.hidden) limparAvisosSistema();
   el.innerHTML = `${meteoChip()}<button class="bell" onclick="openNotifs()" aria-label="Notificações"><i class=ico-bell></i>${nu?`<i>${nu>99?"99+":nu}</i>`:""}</button><span class="who-n" onclick="openPerfil()" style="cursor:pointer"></span><span class="badge ${IS_ADMIN?"b-amber":"b-blue"}" onclick="openPerfil()" style="cursor:pointer"><span class="lg-only">${IS_ADMIN?"Administrativo":"Técnico"}</span><span class="sm-only">${IS_ADMIN?"Admin.":"Técnico"}</span></span><button class="bell" onclick="openPerfil()" aria-label="O meu perfil" title="O meu perfil (palavra-passe e assinatura)"><i class=ico-user></i></button>`;
   el.querySelector(".who-n").textContent = (S.equipa[ME] || {}).nome || "";
 }
