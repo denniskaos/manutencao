@@ -603,6 +603,28 @@ header h1 .gorro{position:absolute;left:-7px;top:-12px;width:24px;height:18px;tr
   radial-gradient(circle at 10% 12%,#c9d6e2 0 2px,transparent 2.5px),radial-gradient(circle at 85% 8%,#c9d6e2 0 2.5px,transparent 3px),
   radial-gradient(circle at 92% 40%,#c9d6e2 0 1.6px,transparent 2px),radial-gradient(circle at 6% 55%,#c9d6e2 0 1.8px,transparent 2.3px),
   radial-gradient(circle at 20% 88%,#c9d6e2 0 2px,transparent 2.5px),radial-gradient(circle at 78% 92%,#c9d6e2 0 1.6px,transparent 2px)}
+/* O meu perfil (lista tipo Definições) */
+.pf-hero{display:flex;align-items:center;gap:14px;background:#fff;border:1px solid var(--line);border-radius:16px;padding:16px}
+.pf-av{width:58px;height:58px;border-radius:50%;background:var(--accent);color:#fff;display:flex;align-items:center;justify-content:center;font-weight:700;font-size:22px;flex:0 0 auto}
+.pf-who{min-width:0}.pf-who b{display:block;font-size:18px}.pf-who .m{font-size:13px;color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.pf-who .badge{margin-top:4px;display:inline-block}
+.pf-list{background:#fff;border:1px solid var(--line);border-radius:14px;overflow:hidden}
+.pf-row{display:flex;align-items:center;gap:12px;padding:12px 14px;border:0;border-top:1px solid var(--line);min-height:56px;width:100%;background:none;text-align:left;font:inherit;color:inherit}
+button.pf-row{cursor:pointer}button.pf-row:active{background:#f6f3ec}
+.pf-row:first-child{border-top:0}
+.pf-row .ic{width:34px;height:34px;border-radius:9px;display:flex;align-items:center;justify-content:center;flex:0 0 auto}
+.pf-row .ic i{margin:0;width:18px;height:18px}
+.pf-row .t{flex:1;min-width:0;display:flex;flex-direction:column}.pf-row .t b{font-weight:600;font-size:15px;overflow:hidden;text-overflow:ellipsis}.pf-row .t span{font-size:13px;color:var(--muted)}.pf-row .t em{font-style:normal;font-weight:500;color:var(--muted)}
+.pf-row .chev{color:#b4ada1;font-size:22px;line-height:1}
+.pf-row.red .t b{color:var(--red)}
+.pf-ok{font-size:12.5px;font-weight:600;color:var(--green);background:var(--green-bg);padding:4px 9px;border-radius:999px}
+.pf-warn{font-size:12.5px;font-weight:600;color:var(--amber);background:var(--amber-bg);padding:4px 9px;border-radius:999px}
+.pf-sig{height:34px;max-width:110px;object-fit:contain;background:#fff;border:1px solid var(--line);border-radius:6px;padding:2px 6px}
+.c-blue{background:var(--blue-bg);color:var(--blue)}.c-amber{background:var(--amber-bg);color:var(--amber)}.c-green{background:var(--green-bg);color:var(--green)}.c-red{background:var(--red-bg);color:var(--red)}.c-grey{background:#eeebe5;color:#555}
+.pf-ver{text-align:center;font-size:12px;color:var(--muted);margin-top:16px}
+.pf-back{border:0;background:none;color:var(--accent);font-size:26px;line-height:1;padding:0 8px 0 0;cursor:pointer;vertical-align:-2px}
+.pf-card{background:#fff;border:1px solid var(--line);border-radius:14px;padding:14px;margin-bottom:12px}.pf-card h5{margin:0 0 10px;font-size:15px}
+.pf-sigbig{background:#faf8f4;border:1px solid var(--line);border-radius:10px;padding:10px;text-align:center}.pf-sigbig img{max-height:80px;max-width:100%}
+.pf-wide{width:100%;justify-content:center}
 </style>
 
 </head>
@@ -612,7 +634,7 @@ header h1 .gorro{position:absolute;left:-7px;top:-12px;width:24px;height:18px;tr
 <nav><div class="in" id="nav"></div><div class="navver" id="navver"></div></nav>
 <div class="scrim" id="scrim"><div class="sheet" id="sheet"></div></div>
 <div class="toast" id="toast"></div>
-<script src="config.js?v=260"></script>
-<script type="module" src="app.js?v=260"></script>
+<script src="config.js?v=261"></script>
+<script type="module" src="app.js?v=261"></script>
 </body>
 </html>
