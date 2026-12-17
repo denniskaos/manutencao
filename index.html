@@ -702,8 +702,8 @@ select.fc.on{background-color:var(--head);color:#fff;background-repeat:no-repeat
 .ft .box select{appearance:none;-webkit-appearance:none;padding-right:16px;background:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6'%3E%3Cpath d='M1 1l4 4 4-4' stroke='%236b7177' stroke-width='1.6' fill='none'/%3E%3C/svg%3E") no-repeat right 2px center}
 .ft .box input{font-weight:600}
 .mini{font-size:12.5px;color:var(--muted);margin:2px 2px 10px}
-.ck{width:26px;height:26px;border-radius:7px;border:2px solid #c9c3b8;flex:0 0 auto;display:flex;align-items:center;justify-content:center;color:#fff;font-size:15px;font-weight:800;background:#fff}
-.ck.on{background:var(--accent);border-color:var(--accent)}
+.pf-row .ck{width:26px;height:26px;border-radius:7px;border:2px solid #c9c3b8;flex:0 0 auto;display:flex;align-items:center;justify-content:center;color:#fff;font-size:15px;font-weight:800;background:#fff}
+.pf-row .ck.on{background:var(--accent);border-color:var(--accent)}
 .sum3{display:flex;gap:8px;margin-bottom:12px}.sum3>div{flex:1;background:#fff;border:1px solid var(--line);border-radius:12px;padding:8px 10px}.sum3 b{display:block;font-size:20px}.sum3 span{font-size:12px;color:var(--muted)}
 .pf-row.wrap .t b{white-space:normal}
 .pf-row .t b .ocn{margin-right:6px}
@@ -742,6 +742,28 @@ h3.sech{margin:14px 2px 8px;font-size:13px;text-transform:uppercase;letter-spaci
 .spkp button:hover{background:#f6f3ec}
 .spkp button.on{font-weight:700;background:#fff6ec;color:var(--accent)}
 .spkg{font-size:11.5px;font-weight:700;text-transform:uppercase;letter-spacing:.5px;color:var(--muted);padding:10px 12px 4px}
+.ft .box input:focus,.ft .box select:focus{outline:none}
+.ft:focus-within{border-color:var(--accent);box-shadow:0 0 0 1px var(--accent) inset}
+/* v266 — todas as listas */
+.spkf{display:flex;align-items:center;gap:8px;width:100%;border:1px solid var(--line);border-radius:10px;padding:10px 12px;background:#fff;font:inherit;font-size:15px;color:var(--ink);text-align:left;cursor:pointer;min-height:42px}
+.spkf span{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.spkf:after{content:"";flex:0 0 10px;height:6px;background:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6'%3E%3Cpath d='M1 1l4 4 4-4' stroke='%236b7177' stroke-width='1.6' fill='none'/%3E%3C/svg%3E") no-repeat}
+.spkf:disabled{opacity:.6;cursor:default}
+.spkf.srch{border-radius:12px;padding:11px 14px}
+/* v266 — escolha de material no PC: lista por baixo do campo, como as outras */
+body.dn .mpk-c{font-size:0;width:10px;height:6px;flex:0 0 10px;background:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6'%3E%3Cpath d='M1 1l4 4 4-4' stroke='%236b7177' stroke-width='1.6' fill='none'/%3E%3C/svg%3E") no-repeat}
+@media(min-width:900px){
+body.dn .mpk{position:relative}
+body.dn .mpk-p{position:absolute;inset:auto;top:calc(100% + 6px);left:0;right:0;z-index:60;background:none;padding:0;display:block}
+body.dn .mpk-m{width:100%;max-height:360px;background:#fff;-webkit-backdrop-filter:none;backdrop-filter:none;border:1px solid var(--line);border-radius:12px;box-shadow:0 12px 32px rgba(20,24,28,.18);padding:8px 0 6px}
+body.dn .mpk-m .search{margin:0 8px 6px}
+body.dn .mpk-l{padding:0 6px}
+body.dn .mpk-l button{font-size:15px;padding:9px 10px;border-radius:8px}
+body.dn .mpk-l button:hover{background:#f6f3ec}
+body.dn .mpk-l button.on{background:#fff6ec;color:var(--accent);font-weight:700}
+body.dn .mpk-l .ck{width:22px;flex:0 0 22px;color:var(--accent)}
+body.dn .mpk-g{padding:10px 10px 2px 38px}
+}
 </style>
 
 </head>
@@ -751,7 +773,7 @@ h3.sech{margin:14px 2px 8px;font-size:13px;text-transform:uppercase;letter-spaci
 <nav><div class="in" id="nav"></div><div class="navver" id="navver"></div></nav>
 <div class="scrim" id="scrim"><div class="sheet" id="sheet"></div></div>
 <div class="toast" id="toast"></div>
-<script src="config.js?v=265"></script>
-<script type="module" src="app.js?v=265"></script>
+<script src="config.js?v=266"></script>
+<script type="module" src="app.js?v=266"></script>
 </body>
 </html>
