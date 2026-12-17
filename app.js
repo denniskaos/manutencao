@@ -63,9 +63,13 @@ function toRow(table, o){ const r = {}; for(const k of COLS[table]){ if(!(k in o
 function fromRow(r){ const o = {}; for(const k in r){ const v = r[k]; o[camel(k)] = v === null ? "" : v; } return o; }
 
 /* ---------- estado ---------- */
-const S = { cdm:{}, condos:{}, equip:{}, plans:{}, ots:{}, equipa:{}, notifs:[], mat:{}, precos:{}, tarifas:{ deslocacao: 0, hora: 0, extraA: 50, extraE: 75 }, tarTec:{}, stk:{ locais:{}, art:{}, mov:[] } };
-const EXTRAS = { A: "Manutenção A", E: "Manutenção E" };
-const extraVal = k => k === "A" ? S.tarifas.extraA : k === "E" ? S.tarifas.extraE : 0;
+const S = { cdm:{}, condos:{}, equip:{}, plans:{}, ots:{}, equipa:{}, notifs:[], mat:{}, precos:{}, tarifas:{ deslocacao: 0, hora: 0, extras: { A: 50, E: 75 } }, tiposM: [{ chave: "A", nome: "Manutenção A", ordem: 1, ativo: true }, { chave: "E", nome: "Manutenção E", ordem: 2, ativo: true }], tarTec:{}, stk:{ locais:{}, art:{}, mov:[] } };
+// tipos de manutenção extra (tabela tipos_manutencao; preços em tarifas.extras, só admin)
+const exNome = k => { const t = (S.tiposM || []).find(x => x.chave === k); return t ? t.nome : k === "A" ? "Manutenção A" : k === "E" ? "Manutenção E" : (k || ""); };
+const extraVal = k => k ? Number((S.tarifas.extras || {})[k]) || 0 : 0;
+const tiposAtivos = (atual = "") => (S.tiposM || []).filter(t => t.ativo || t.chave === atual).sort((a, b) => (a.ordem - b.ordem) || a.nome.localeCompare(b.nome));
+const exOpcoes = (atual = "") => [["", "Nenhuma"], ...tiposAtivos(atual).map(t => [t.chave, t.nome])];
+const segCls = (atual = "") => exOpcoes(atual).length > 3 ? "seg segx" : "seg";
 let ME = null, IS_ADMIN = false, mode = "loading";
 const chains = {};
 
@@ -163,7 +167,7 @@ async function start(){
 }
 
 // Cópia local dos dados: a app abre logo com o que tinha da última vez e atualiza por trás.
-const SNAP_KEYS = ["equipa","condos","equip","plans","ots","cdm","mat","notifs","precos","tarifas","tarTec","empresa","zonas","zonasOk","matGrupoCol","diasCol","faltaCol","stk"];
+const SNAP_KEYS = ["equipa","condos","equip","plans","ots","cdm","mat","notifs","precos","tarifas","tiposM","tarTec","empresa","zonas","zonasOk","matGrupoCol","diasCol","faltaCol","stk"];
 function guardarSnap(){ try{ const o = { v: 1, t: Date.now() }; for(const k of SNAP_KEYS) o[k] = S[k]; localStorage.setItem("snap:" + ME, JSON.stringify(o)); }catch(_){ try{ localStorage.removeItem("snap:" + ME); }catch(__){} } }
 function lerSnap(uid){ try{ const o = JSON.parse(localStorage.getItem("snap:" + uid) || "null"); if(!o || o.v !== 1 || Date.now() - o.t > 7 * 86400e3) return null; return o; }catch(_){ return null; } }
 let snapTimer = null; const snapDepois = () => { clearTimeout(snapTimer); snapTimer = setTimeout(guardarSnap, 3000); };
@@ -186,12 +190,12 @@ async function loadAll(uid){
   const opc = p => p.then(r => r, () => ({ data: null, error: true }));
   try{
     // tudo em paralelo (antes era em fila, um pedido de cada vez)
-    const [perfis, condos, equip, plans, ots, notifs, matsR, cdms, prR, tfR, ttR, emR, zrR] = await Promise.all([
+    const [perfis, condos, equip, plans, ots, notifs, matsR, cdms, prR, tfR, ttR, emR, zrR, tmR] = await Promise.all([
       all("perfis"), all("condominios"), all("equipamentos"), all("planos"), all("ordens"),
       sb.from("notificacoes").select("*").order("id", { ascending: false }).limit(80).then(r => r.data || []),
       opc(sb.from("materiais").select("*")), all("condominos"),
       opc(sb.from("materiais_precos").select("*")), opc(sb.from("tarifas").select("*").eq("id", 1).maybeSingle()), opc(sb.from("tarifas_tecnico").select("*")),
-      opc(sb.from("empresa").select("*").maybeSingle()), opc(sb.from("zonas_resp").select("*")),
+      opc(sb.from("empresa").select("*").maybeSingle()), opc(sb.from("zonas_resp").select("*")), opc(sb.from("tipos_manutencao").select("*")),
     ]);
     const mats = matsR.data;
     S.mat = Object.fromEntries((mats || []).map(m => [m.codigo, m]));
@@ -203,6 +207,7 @@ async function loadAll(uid){
     S.cdm = Object.fromEntries(cdms.map(r => [r.id, fromRow(r)]));
     S.ots = Object.fromEntries(ots.map(r => [r.id, fromRow(r)])); S.diasCol = ots.some(r => "dias" in r); S.faltaCol = ots.some(r => "falta" in r); S.folhaCol = ots.some(r => "de_folha" in r);
     S.notifs = notifs.map(fromRow);
+    if(tmR && !tmR.error && tmR.data){ S.tiposOk = true; S.tiposM = tmR.data.map(t => ({ chave: t.chave, nome: t.nome, ordem: Number(t.ordem) || 0, ativo: t.ativo !== false })); }
     S.empresa = (emR && emR.data) || {};
     S.zonasOk = !!(zrR && !zrR.error); S.zonas = Object.fromEntries(((zrR && zrR.data) || []).map(r => [r.zona, r.tecnico]));
     window.__adm = { pr: prR.data, tf: tfR.data, tt: ttR.data };
@@ -214,7 +219,9 @@ async function loadAll(uid){
   if(IS_ADMIN){
     const { pr, tf } = window.__adm;
     S.precos = Object.fromEntries((pr || []).map(x => [x.codigo, Number(x.preco)]));
-    if(tf) S.tarifas = { deslocacao: Number(tf.deslocacao) || 0, hora: Number(tf.hora) || 0, extraA: tf.extra_a != null ? Number(tf.extra_a) : 50, extraE: tf.extra_e != null ? Number(tf.extra_e) : 75, novas: "extra_a" in tf };
+    if(tf){ const ex = { A: tf.extra_a != null ? Number(tf.extra_a) : 50, E: tf.extra_e != null ? Number(tf.extra_e) : 75 };
+      if(tf.extras && typeof tf.extras === "object") for(const [k, v] of Object.entries(tf.extras)) if(v !== null && v !== "" && !isNaN(Number(v))) ex[k] = Number(v);
+      S.tarifas = { deslocacao: Number(tf.deslocacao) || 0, hora: Number(tf.hora) || 0, extras: ex, novas: "extra_a" in tf, extrasCol: "extras" in tf }; }
     const tt = window.__adm.tt;
     S.tarTec = Object.fromEntries((tt || []).map(x => [x.user_id, { hora1: Number(x.hora1), hora: Number(x.hora) }]));
   }
@@ -1348,8 +1355,7 @@ function precosPanel(){
   <div class="panel tarifas">
     <div class="trow"><span>Mão de obra <small>por hora</small></span>${eurIn(numPt(T.hora), "setTarifa('hora', this.value)")}</div>
     <div class="trow"><span>Deslocação <small>por deslocação</small></span>${eurIn(numPt(T.deslocacao), "setTarifa('deslocacao', this.value)")}</div>
-    <div class="trow"><span>Manutenção A</span>${eurIn(numPt(T.extraA), "setTarifa('extraA', this.value)")}</div>
-    <div class="trow"><span>Manutenção E</span>${eurIn(numPt(T.extraE), "setTarifa('extraE', this.value)")}</div>
+    ${tiposPanel()}
     <div class="hint">Tarifas próprias de um técnico (ex.: Duarte, 40 € + 20 €/h, sem deslocações): abra o técnico na lista acima.</div>
   </div></div>
   <div><h3>Preços dos materiais <span class="mono" style="font-weight:500">${matList().length}</span></h3>
@@ -2357,14 +2363,57 @@ async function setPreco(codigo, v){
   if(preco === null) delete S.precos[codigo]; else S.precos[codigo] = preco;
   toast("Preço guardado: " + (S.mat[codigo] || {}).nome + (preco === null ? " sem preço" : " " + eur(preco)));
 }
+async function gravarTarifas(t){
+  const ex = t.extras || {};
+  const { error } = await sb.from("tarifas").upsert({ id: 1, deslocacao: t.deslocacao, hora: t.hora, ...(t.novas ? { extra_a: ex.A ?? 50, extra_e: ex.E ?? 75 } : {}), ...(t.extrasCol ? { extras: ex } : {}) });
+  if(error){ writeErr(error); return false; }
+  S.tarifas = t; return true;
+}
 async function setTarifa(k, v){
   if(!VE_STOCK()) return;
   const n = parsePrice(v); if(n === null){ toast("Valor inválido."); return; }
-  const t = { ...S.tarifas, [k]: n };
-  const { error } = await sb.from("tarifas").upsert({ id: 1, deslocacao: t.deslocacao, hora: t.hora, ...(t.novas ? { extra_a: t.extraA, extra_e: t.extraE } : {}) });
-  if(error) return writeErr(error);
-  S.tarifas = t; render(); toast("Tarifa guardada: " + eur(n));
+  if(await gravarTarifas({ ...S.tarifas, [k]: n })){ render(); toast("Tarifa guardada: " + eur(n)); }
 }
+/* ---------- tipos de manutenção extra (Tarifas e preços) ---------- */
+function tiposPanel(){
+  const T = S.tarifas; const at = tiposAtivos(); const tirados = (S.tiposM || []).filter(t => !t.ativo);
+  const linhas = at.map(t => `<div class="trow tmrow"><input class="tmnome" value="${esc(t.nome)}" ${S.tiposOk ? `onchange="setTipoNome('${esc(t.chave)}', this.value)"` : "disabled"} aria-label="Nome do tipo">${eurIn(numPt((T.extras || {})[t.chave]), `setExtraPreco('${esc(t.chave)}', this.value)`)}${S.tiposOk ? `<button type="button" class="tmx" onclick="armTipo(this,'${esc(t.chave)}')">Tirar</button>` : ""}</div>`).join("");
+  if(!S.tiposOk) return linhas;
+  return `${linhas}
+    <div class="tmnovo"><input id="tm_nome" placeholder="Novo tipo"><span class="eurin"><input id="tm_preco" inputmode="decimal" placeholder="0,00"><span>€</span></span><button type="button" class="btn sm" onclick="novoTipo()">+ Juntar</button></div>
+    ${tirados.length ? `<div class="hint">Tirados (as ordens antigas mantêm-nos): ${tirados.map(t => `${esc(t.nome)} <a href="#" onclick="reporTipo('${esc(t.chave)}');return false">repor</a>`).join(" · ")}</div>` : ""}`;
+}
+async function setExtraPreco(k, v){
+  if(!VE_STOCK()) return;
+  const n = parsePrice(v); if(n === null){ toast("Valor inválido."); return; }
+  if(await gravarTarifas({ ...S.tarifas, extras: { ...(S.tarifas.extras || {}), [k]: n } })){ render(); toast(exNome(k) + ": " + eur(n)); }
+}
+async function setTipoNome(k, v){
+  if(!VE_STOCK()) return; const nome = String(v || "").trim(); if(!nome){ toast("Escreva um nome."); render(); return; }
+  if((S.tiposM || []).some(t => t.chave !== k && t.nome.toLowerCase() === nome.toLowerCase())){ toast("Já existe um tipo com esse nome."); render(); return; }
+  const { error } = await sb.from("tipos_manutencao").update({ nome }).eq("chave", k); if(error) return writeErr(error);
+  S.tiposM = S.tiposM.map(t => t.chave === k ? { ...t, nome } : t); render(); toast("Nome guardado.");
+}
+async function novoTipo(){
+  if(!VE_STOCK()) return; const nome = val("tm_nome"); if(!nome){ toast("Escreva o nome do tipo."); return; }
+  if((S.tiposM || []).some(t => t.nome.toLowerCase() === nome.toLowerCase())){ toast("Já existe um tipo com esse nome."); return; }
+  const pv = val("tm_preco"); const preco = pv ? parsePrice(pv) : 0; if(preco === null){ toast("Preço inválido."); return; }
+  const chave = "t" + Date.now().toString(36); const ordem = Math.max(0, ...(S.tiposM || []).map(t => t.ordem)) + 1;
+  const { error } = await sb.from("tipos_manutencao").insert({ chave, nome, ordem, ativo: true }); if(error) return writeErr(error);
+  S.tiposM = [...(S.tiposM || []), { chave, nome, ordem, ativo: true }];
+  await gravarTarifas({ ...S.tarifas, extras: { ...(S.tarifas.extras || {}), [chave]: preco } });
+  render(); ["tm_nome", "tm_preco"].forEach(i => { const el = document.getElementById(i); if(el) el.value = ""; }); toast(nome + " juntado: " + eur(preco));
+}
+async function tipoAtivo(k, ativo){
+  const { error } = await sb.from("tipos_manutencao").update({ ativo }).eq("chave", k); if(error) return writeErr(error);
+  S.tiposM = S.tiposM.map(t => t.chave === k ? { ...t, ativo } : t); render(); toast(exNome(k) + (ativo ? " reposto." : " tirado. As ordens antigas mantêm-no."));
+}
+function armTipo(btn, k){
+  if(btn.classList.contains("arm")){ tipoAtivo(k, false); return; }
+  btn.classList.add("arm"); btn.textContent = "Confirmar";
+  setTimeout(() => { if(btn.isConnected){ btn.classList.remove("arm"); btn.textContent = "Tirar"; } }, 4000);
+}
+const reporTipo = k => tipoAtivo(k, true);
 function setSemCusto(id, on){ updOt(id, { semCusto: !!on }); toast(on ? "Marcada como acompanhamento sem custo." : "Desmarcada."); }
 function setAcomp(id, campo, v){ const o = S.ots[id]; if(!o) return; const t = String(v || "").trim(); if((o[campo] || "") === t) return; updOt(id, { [campo]: t }); }
 function setSoMaterial(id, on){ updOt(id, { soMaterial: !!on }); toast(on ? "Marcada como só entrega de material." : "Desmarcada."); }
@@ -2516,7 +2565,7 @@ function exportJSON(){
 function exportCSV(){
   const head = ["Nº","Título","Código","Condomínio","Morada","Equipamento","Zona","Técnico","Tipo","Urgência","Estado","Prevista","Concluída","Pedido por","Descrição","Peças","Tempo (min)","Materiais (€)","Mão de obra (€)","Deslocações","Deslocação (€)","Manutenção extra","Extra (€)","Total (€)","Notas"];
   const cell = v => `"${String(v ?? "").replace(/"/g, '""')}"`;
-  const rows = sortOts(Object.values(S.ots)).map(o => { const c = S.condos[condoOf(o)] || {}; return [numOt(o), o.titulo, c.codigo, c.nome, c.morada, eqName(o.equipId), o.zona, nm(o.tecnico), tipoNome(o.tipo), (PRIOR[o.prioridade]||PRIOR.media)[0], ESTADOS[o.estado], fmtDate(o.data), o.concluida?fmtDate(o.concluida):"", o.solicitante, o.descricao, (o.pecas||[]).map(p => partLabel(p) + " x" + p.q).join("; "), o.tempo, ...(v => [v.mat, v.mo, v.nd, v.desl, v.exTipo ? EXTRAS[v.exTipo] : "", v.ex, v.total].map((x, k) => k === 2 || k === 4 ? x : x.toFixed(2).replace(".", ",")))(valores(o)), o.notas].map(cell).join(";"); });
+  const rows = sortOts(Object.values(S.ots)).map(o => { const c = S.condos[condoOf(o)] || {}; return [numOt(o), o.titulo, c.codigo, c.nome, c.morada, eqName(o.equipId), o.zona, nm(o.tecnico), tipoNome(o.tipo), (PRIOR[o.prioridade]||PRIOR.media)[0], ESTADOS[o.estado], fmtDate(o.data), o.concluida?fmtDate(o.concluida):"", o.solicitante, o.descricao, (o.pecas||[]).map(p => partLabel(p) + " x" + p.q).join("; "), o.tempo, ...(v => [v.mat, v.mo, v.nd, v.desl, v.exTipo ? exNome(v.exTipo) : "", v.ex, v.total].map((x, k) => k === 2 || k === 4 ? x : x.toFixed(2).replace(".", ",")))(valores(o)), o.notas].map(cell).join(";"); });
   download(`ordens-${today()}.csv`, "﻿" + [head.map(cell).join(";"), ...rows].join("\r\n"), "text/csv;charset=utf-8");
 }
 
@@ -3172,7 +3221,7 @@ function poeServico(alvo, btn){
   ta.dispatchEvent(new Event("input")); btn.classList.add("on");
 }
 function onNotes(id, v){ clearTimeout(notesTimer); notesTimer = setTimeout(() => { if(S.ots[id] && S.ots[id].notas !== v) updOt(id, {notas: v}, true); }, 900); }
-function setExtra(id, k){ updOt(id, { extra: k }); toast(k ? EXTRAS[k] + " registada." : "Sem manutenção extra."); }
+function setExtra(id, k){ updOt(id, { extra: k }); toast(k ? exNome(k) + " registada." : "Sem manutenção extra."); }
 function saveClose(id){
   const o = S.ots[id]; if(!o){ closeSheet(); return; }
   clearTimeout(notesTimer);
@@ -3379,7 +3428,7 @@ function openOt(id){
       <label class="otog"${o.semCusto===true?' style="background:var(--blue-bg)"':""}><span class=t><b>Acompanhamento sem custo</b><small>Foi só indicar a uma empresa externa o que tem de fazer. Não se cobra ao condomínio.</small></span><input type="checkbox" ${o.semCusto===true?"checked":""} ${mine && !locked ? `onchange="setSemCusto('${id}', this.checked)"` : "disabled"}></label>
         ${o.semCusto===true ? `<div style="padding:0 14px 14px;background:var(--blue-bg)"><label class="f" style="margin-top:0"><span>Empresa</span><input value="${esc(o.empresa||"")}" placeholder="Nome da empresa" ${mine && !locked ? `onchange="setAcomp('${id}','empresa',this.value)"` : "disabled"}></label>
         <label class="f" style="margin-top:8px"><span>O que lhe foi indicado para fazer</span><textarea rows="3" placeholder="Ex.: substituir o motor do portão da garagem" ${mine && !locked ? `onchange="setAcomp('${id}','acompNota',this.value)"` : "disabled"}>${esc(o.acompNota||"")}</textarea></label></div>` : ""}</div>
-      ${!("extra" in o) ? "" : otSec("ext", "ico-wrench", "c-green", "Manutenção extra", o.extra ? EXTRAS[o.extra] : "nenhuma", `<div class="seg">${[["","Nenhuma"],["A","Manutenção A"],["E","Manutenção E"]].map(([k,l]) => `<button class="${(o.extra||"")===k?"on":""}" ${mine && !locked ? `onclick="setExtra('${id}','${k}')"` : "disabled"}>${l}${IS_ADMIN && k ? ` <span style="font-weight:400">${eur(extraVal(k))}</span>` : ""}</button>`).join("")}</div>`)}
+      ${!("extra" in o) ? "" : otSec("ext", "ico-wrench", "c-green", "Manutenção extra", o.extra ? exNome(o.extra) : "nenhuma", `<div class="${segCls(o.extra||"")}">${exOpcoes(o.extra||"").map(([k,l]) => `<button class="${(o.extra||"")===k?"on":""}" ${mine && !locked ? `onclick="setExtra('${id}','${k}')"` : "disabled"}>${l}${IS_ADMIN && k ? ` <span style="font-weight:400">${eur(extraVal(k))}</span>` : ""}</button>`).join("")}</div>`)}
       <div class="panel"><b>Tempo gasto</b>${nDias(o) > 1 ? ` <span style="color:var(--muted);font-size:13px">· total ${tempoTxt(o)}</span>` : ""}
         <div id="t_dias" style="margin-top:6px">${diasRows(S.diasCol ? diasParaMostrar(o, id) : [{ d: "", m: Number(o.tempo) || 0 }], `onTempo('${id}')`, !S.diasCol)}</div>
         ${S.diasCol ? `<button class="btn sm" style="margin-top:6px" onclick="maisDia('t_dias', true)">+ Mais horas no mesmo dia</button> <button class="btn sm" style="margin-top:6px" onclick="maisDia('t_dias')">+ Mais um dia</button>` : ""}</div>
@@ -3388,7 +3437,7 @@ function openOt(id){
           <div class="part"><span class="n">Materiais</span><span class="mono">${eur(v.mat)}</span></div>
           ${v.so ? `<div class="part"><span class="n" style="color:var(--muted)">Só aplicação de material</span></div>` : `<div class="part"><span class="n">Mão de obra <span style="color:var(--muted);font-size:13px">${moTxt(o, v)}</span></span><span class="mono">${eur(v.mo)}</span></div>
           ${v.tt ? `<div class="part"><span class="n">Deslocação <span style="color:var(--muted);font-size:13px">incluída na tarifa do técnico</span></span><span class="mono">${eur(0)}</span></div>` : `<div class="part"><span class="n">Deslocação <span style="color:var(--muted);font-size:13px">× ${eur(S.tarifas.deslocacao)}</span></span><input type="number" min="0" step="1" value="${v.nd}" onchange="setDesloc('${id}', this.value)" style="width:56px;text-align:center;border:1px solid var(--line);border-radius:8px;padding:6px;background:#fff"><span class="mono" style="min-width:70px;text-align:right">${eur(v.desl)}</span></div>`}`}
-          ${v.ex ? `<div class="part"><span class="n">${EXTRAS[v.exTipo]}</span><span class="mono">${eur(v.ex)}</span></div>` : ""}
+          ${v.ex ? `<div class="part"><span class="n">${exNome(v.exTipo)}</span><span class="mono">${eur(v.ex)}</span></div>` : ""}
           <div class="part" style="border-top:1px solid var(--line);padding-top:6px;font-weight:700"><span class="n">Total</span><span class="mono">${eur(v.total)}</span></div>
         </div></div>`); })() : ""}`}
       `}
@@ -3464,7 +3513,7 @@ function openOtVelho(id){
         ${o.semCusto===true ? `<label class="f" style="margin-top:10px"><span>Empresa</span><input value="${esc(o.empresa||"")}" placeholder="Nome da empresa" ${mine && !locked ? `onchange="setAcomp('${id}','empresa',this.value)"` : "disabled"}></label>
         <label class="f" style="margin-top:8px"><span>O que lhe foi indicado para fazer</span><textarea rows="3" placeholder="Ex.: substituir o motor do portão da garagem" ${mine && !locked ? `onchange="setAcomp('${id}','acompNota',this.value)"` : "disabled"}>${esc(o.acompNota||"")}</textarea></label>` : ""}</div>
       ${!("extra" in o) ? "" : `<div class="panel"><b>Manutenção extra</b>
-        <div class="seg" style="margin-top:6px">${[["","Nenhuma"],["A","Manutenção A"],["E","Manutenção E"]].map(([k,l]) => `<button class="${(o.extra||"")===k?"on":""}" ${mine && !locked ? `onclick="setExtra('${id}','${k}')"` : "disabled"}>${l}${IS_ADMIN && k ? ` <span style="font-weight:400">${eur(extraVal(k))}</span>` : ""}</button>`).join("")}</div></div>`}
+        <div class="${segCls(o.extra||"")}" style="margin-top:6px">${exOpcoes(o.extra||"").map(([k,l]) => `<button class="${(o.extra||"")===k?"on":""}" ${mine && !locked ? `onclick="setExtra('${id}','${k}')"` : "disabled"}>${l}${IS_ADMIN && k ? ` <span style="font-weight:400">${eur(extraVal(k))}</span>` : ""}</button>`).join("")}</div></div>`}
       <div class="panel"><b>Tempo gasto</b>${nDias(o) > 1 ? ` <span style="color:var(--muted);font-size:13px">· total ${tempoTxt(o)}</span>` : ""}
         <div id="t_dias" style="margin-top:6px">${diasRows(S.diasCol ? diasParaMostrar(o, id) : [{ d: "", m: Number(o.tempo) || 0 }], `onTempo('${id}')`, !S.diasCol)}</div>
         ${S.diasCol ? `<button class="btn sm" style="margin-top:6px" onclick="maisDia('t_dias', true)">+ Mais horas no mesmo dia</button> <button class="btn sm" style="margin-top:6px" onclick="maisDia('t_dias')">+ Mais um dia</button>` : ""}</div>
@@ -3473,7 +3522,7 @@ function openOtVelho(id){
           <div class="part"><span class="n">Materiais</span><span class="mono">${eur(v.mat)}</span></div>
           ${v.so ? `<div class="part"><span class="n" style="color:var(--muted)">Só aplicação de material</span></div>` : `<div class="part"><span class="n">Mão de obra <span style="color:var(--muted);font-size:13px">${moTxt(o, v)}</span></span><span class="mono">${eur(v.mo)}</span></div>
           ${v.tt ? `<div class="part"><span class="n">Deslocação <span style="color:var(--muted);font-size:13px">incluída na tarifa do técnico</span></span><span class="mono">${eur(0)}</span></div>` : `<div class="part"><span class="n">Deslocação <span style="color:var(--muted);font-size:13px">× ${eur(S.tarifas.deslocacao)}</span></span><input type="number" min="0" step="1" value="${v.nd}" onchange="setDesloc('${id}', this.value)" style="width:56px;text-align:center;border:1px solid var(--line);border-radius:8px;padding:6px;background:#fff"><span class="mono" style="min-width:70px;text-align:right">${eur(v.desl)}</span></div>`}`}
-          ${v.ex ? `<div class="part"><span class="n">${EXTRAS[v.exTipo]}</span><span class="mono">${eur(v.ex)}</span></div>` : ""}
+          ${v.ex ? `<div class="part"><span class="n">${exNome(v.exTipo)}</span><span class="mono">${eur(v.ex)}</span></div>` : ""}
           <div class="part" style="border-top:1px solid var(--line);padding-top:6px;font-weight:700"><span class="n">Total</span><span class="mono">${eur(v.total)}</span></div>
         </div></div>`; })() : ""}`}
       `}
@@ -3520,11 +3569,11 @@ function reportText(id){
   if((o.pecas||[]).length){ L.push("", "PEÇAS / MATERIAIS"); o.pecas.forEach(x => L.push("- " + partLabel(x) + " × " + x.q + (IS_ADMIN && lineTotal(x) !== null ? "  " + eur(unitPrice(x)) + "/un = " + eur(lineTotal(x)) : ""))); if(IS_ADMIN) L.push("Total materiais: " + eur(partsTotal(o.pecas))); }
   if(o.soMaterial === true) L.push("", "Só aplicação de material.");
   if(o.semCusto === true) L.push("", "ACOMPANHAMENTO DE EMPRESA EXTERNA — SEM CUSTO", "Empresa: " + (o.empresa || "—"), "Indicado: " + (o.acompNota || "—"));
-  if(o.extra && o.soMaterial !== true) L.push("", "Manutenção extra: " + EXTRAS[o.extra]);
+  if(o.extra && o.soMaterial !== true) L.push("", "Manutenção extra: " + exNome(o.extra));
   if(o.tempo) L.push("", "Tempo gasto: " + tempoTxt(o) + (diasTxt(o) ? " (" + diasTxt(o) + ")" : ""));
   if(notasDias(o).length) L.push("", "Trabalho por dia:", ...notasDias(o));
   if(!isExt(o)) L.push("Serviço: " + (o.estado === "concluida" ? "terminado" : "por terminar" + (o.falta ? " — falta: " + o.falta : "")));
-  if(IS_ADMIN){ const v = valores(o); L.push("", "VALORES", "Materiais: " + eur(v.mat)); if(v.so) L.push("Só aplicação de material", "TOTAL: " + eur(v.total)); else L.push("Mão de obra (" + moTxtFora(o) + "): " + eur(v.mo), "Deslocação (" + deslTxtFora(v) + "): " + eur(v.desl), ...(v.ex ? [EXTRAS[v.exTipo] + ": " + eur(v.ex)] : []), "TOTAL: " + eur(v.total)); }
+  if(IS_ADMIN){ const v = valores(o); L.push("", "VALORES", "Materiais: " + eur(v.mat)); if(v.so) L.push("Só aplicação de material", "TOTAL: " + eur(v.total)); else L.push("Mão de obra (" + moTxtFora(o) + "): " + eur(v.mo), "Deslocação (" + deslTxtFora(v) + "): " + eur(v.desl), ...(v.ex ? [exNome(v.exTipo) + ": " + eur(v.ex)] : []), "TOTAL: " + eur(v.total)); }
   if((o.fotos||[]).length) L.push("", "Fotografias registadas: " + o.fotos.length);
   if(o.notas) L.push("", "TRABALHO REALIZADO / NOTAS", o.notas);
   return L.join("\n");
@@ -3577,7 +3626,7 @@ function reportHtml(o, withPhotos = true){
     <h2>Intervenção</h2>
     <table class="prkv">${row("Tipo", tipoNome(o.tipo))}${row("Urgência", (PRIOR[o.prioridade]||PRIOR.media)[0])}${row("Pedido por", o.solicitante)}
       ${row("Equipamento", e ? e.nome + (e.local ? " (" + e.local + ")" : "") + ([e.marca,e.modelo].filter(Boolean).length ? " — " + [e.marca,e.modelo].filter(Boolean).join(" ") : "") : "")}${row("Zona / fração", o.zona)}
-      ${row("Técnico", o.tecnico ? nm(o.tecnico) : "")}${row("Data prevista", o.data ? fmtDate(o.data) : "")}${row("Data de conclusão", o.concluida ? fmtDate(o.concluida) : "")}${row("Tempo gasto", tempo)}${row("Trabalho por dia", notasDias(o).join(" · "))}${row("Serviço", o.estado === "concluida" ? "Terminado" : "Por terminar" + (o.falta ? " — falta: " + o.falta : ""))}${o.soMaterial===true?row("Observação", "Só aplicação de material"):""}${o.extra && o.soMaterial!==true?row("Manutenção extra", EXTRAS[o.extra]):""}</table>
+      ${row("Técnico", o.tecnico ? nm(o.tecnico) : "")}${row("Data prevista", o.data ? fmtDate(o.data) : "")}${row("Data de conclusão", o.concluida ? fmtDate(o.concluida) : "")}${row("Tempo gasto", tempo)}${row("Trabalho por dia", notasDias(o).join(" · "))}${row("Serviço", o.estado === "concluida" ? "Terminado" : "Por terminar" + (o.falta ? " — falta: " + o.falta : ""))}${o.soMaterial===true?row("Observação", "Só aplicação de material"):""}${o.extra && o.soMaterial!==true?row("Manutenção extra", exNome(o.extra)):""}</table>
     ${o.descricao?`<h2>Descrição da avaria / pedido</h2><div class="txt">${esc(o.descricao)}</div>`:""}
     ${ck.length?`<h2>Verificações</h2><table>${ck.map(x => `<tr><td style="width:34px;text-align:center">${x.ok?"✔":"✘"}</td><td>${esc(x.t)}</td></tr>`).join("")}</table>`:""}
     ${pc.length ? (IS_ADMIN
@@ -3586,7 +3635,7 @@ function reportHtml(o, withPhotos = true){
     ${IS_ADMIN ? (() => { const v = valores(o); return `<h2>Valores</h2><table>
       <tr><td>Materiais</td><td style="width:110px;text-align:right">${eur(v.mat)}</td></tr>
       ${v.so ? `<tr><td colspan="2">Só aplicação de material</td></tr>` : `<tr><td>Mão de obra — ${moTxtFora(o)}</td><td style="text-align:right">${eur(v.mo)}</td></tr>
-      <tr><td>Deslocação — ${deslTxtFora(v)}</td><td style="text-align:right">${eur(v.desl)}</td></tr>${v.ex ? `<tr><td>${EXTRAS[v.exTipo]}</td><td style="text-align:right">${eur(v.ex)}</td></tr>` : ""}`}
+      <tr><td>Deslocação — ${deslTxtFora(v)}</td><td style="text-align:right">${eur(v.desl)}</td></tr>${v.ex ? `<tr><td>${exNome(v.exTipo)}</td><td style="text-align:right">${eur(v.ex)}</td></tr>` : ""}`}
       <tr><th style="text-align:right">Total</th><th style="text-align:right">${eur(v.total)}</th></tr></table>`; })() : ""}
     <h2>Trabalho realizado / observações</h2><div class="txt">${esc(o.notas || "")}</div>
     ${fotos.length && withPhotos?`<h2>Fotografias</h2><div class="ph">${fotos.filter(p => URLS[p]).map(p => `<img src="${esc(URLS[p])}" alt="">`).join("")}</div>`:""}
@@ -3768,7 +3817,7 @@ async function doBatchPrint(){
       }).join("");
       return `<h2>${esc(nm(t))} <span style="font-weight:400;text-transform:none;letter-spacing:0">— ${os.length} ${os.length===1?"ordem":"ordens"} · ${Math.floor(sum.min/60)}h${pad(sum.min%60)} · ${sum.nd} ${sum.nd===1?"deslocação":"deslocações"}</span></h2>
         <table class="sm"><tr><th style="width:44px">Nº</th><th style="width:66px">Data</th><th style="width:auto">Condomínio</th><th style="width:auto">Trabalho</th><th style="width:auto">Materiais</th><th style="width:62px">Horas</th><th style="width:40px;text-align:center">Desl.</th><th style="width:70px;text-align:right">Valor</th></tr>
-        ${os.map(o => { const v = valores(o); return `<tr><td>${esc(numOt(o))}</td><td>${fmtDate(o.concluida)}</td><td>${esc(cName(condoOf(o)))}</td><td>${esc(o.titulo)}${v.sc?" <i>(acompanhamento — sem custo)</i>":""}${v.so?" <i>(só material)</i>":""}${v.ext?` <i>(empresa externa${o.empresa?": "+esc(o.empresa):""})</i>`:""}${v.ex?` <b>+ ${EXTRAS[v.exTipo]}</b>`:""}</td><td>${matsTxt(aggMats([o])) || "—"}</td><td>${v.so ? "—" : Math.floor((o.tempo||0)/60) + "h" + pad((o.tempo||0)%60)}</td><td style="text-align:center">${v.nd}</td><td style="text-align:right">${eur(v.total)}</td></tr>`; }).join("")}</table>
+        ${os.map(o => { const v = valores(o); return `<tr><td>${esc(numOt(o))}</td><td>${fmtDate(o.concluida)}</td><td>${esc(cName(condoOf(o)))}</td><td>${esc(o.titulo)}${v.sc?" <i>(acompanhamento — sem custo)</i>":""}${v.so?" <i>(só material)</i>":""}${v.ext?` <i>(empresa externa${o.empresa?": "+esc(o.empresa):""})</i>`:""}${v.ex?` <b>+ ${exNome(v.exTipo)}</b>`:""}</td><td>${matsTxt(aggMats([o])) || "—"}</td><td>${v.so ? "—" : Math.floor((o.tempo||0)/60) + "h" + pad((o.tempo||0)%60)}</td><td style="text-align:center">${v.nd}</td><td style="text-align:right">${eur(v.total)}</td></tr>`; }).join("")}</table>
         <h3 class="sub">Resumo por prédio — ${esc(nm(t))}</h3>
         <table class="sm"><tr><th style="width:auto">Condomínio</th><th style="width:44px;text-align:center">Ordens</th><th style="width:96px">Horas</th><th style="width:44px;text-align:center">Desl.</th><th style="width:auto">Materiais</th><th style="width:72px;text-align:right">Mão de obra</th><th style="width:72px;text-align:right">Deslocação</th><th style="width:62px;text-align:right">Extra A/E</th><th style="width:72px;text-align:right">Materiais</th><th style="width:78px;text-align:right">Total</th></tr>
         ${condoRows}
@@ -4443,7 +4492,7 @@ ${smMe ? "" : `    <label class="panel" style="display:flex;gap:10px;align-items
       <div class="panel"><b>Tempo gasto</b><div id="tw_dias" style="margin-top:6px">${diasRows([{ d: today(), m: 0 }], "twDiasMud()", !S.diasCol)}</div>
         <div style="display:flex;gap:8px;align-items:center;margin-top:6px;flex-wrap:wrap">${S.diasCol ? `<button type="button" class="btn sm" onclick="maisDia('tw_dias', true)">+ Mais horas no mesmo dia</button><button type="button" class="btn sm" onclick="maisDia('tw_dias')">+ Mais um dia</button>` : ""}
         <span style="display:flex;gap:6px;align-items:center;margin-left:auto">Deslocações <input id="tw_d" type="number" min="0" value="1" style="width:56px;border:1px solid var(--line);border-radius:10px;padding:8px"></span></div></div>
-      ${temExtra ? `<div class="panel"><b>Manutenção extra</b><div class="seg" id="tw_extra" style="margin-top:6px">${[["","Nenhuma"],["A","Manutenção A"],["E","Manutenção E"]].map(([k,l]) => `<button type="button" data-k="${k}" class="${k===""?"on":""}" onclick="[...this.parentNode.children].forEach(b=>b.classList.toggle('on', b===this))">${l}</button>`).join("")}</div></div>` : ""}
+      ${temExtra ? `<div class="panel"><b>Manutenção extra</b><div class="${segCls()}" id="tw_extra" style="margin-top:6px">${exOpcoes().map(([k,l]) => `<button type="button" data-k="${k}" class="${k===""?"on":""}" onclick="[...this.parentNode.children].forEach(b=>b.classList.toggle('on', b===this))">${l}</button>`).join("")}</div></div>` : ""}
     </div>
     <div class="panel"><b>Fotografias</b> <span id="tw_nf" style="color:var(--muted);font-size:13px"></span><div style="margin-top:6px"><label class="btn sm" style="cursor:pointer"><i class=ico-camera></i>Juntar fotos<input type="file" accept="image/*" multiple style="display:none" onchange="twFotos.push(...this.files);this.value='';document.getElementById('tw_nf').textContent=twFotos.length+' foto(s)'"></label></div></div>
 `}
@@ -5243,7 +5292,7 @@ function openTrabalhoNovo(cid){
     <div id="tw_tempo">${secAb("ico-cal", "c-blue", "Tempo gasto", "horas e deslocações", `<div id="tw_dias">${diasRows([{ d: today(), m: 0 }], "twDiasMud()", !S.diasCol)}</div>
         <div style="display:flex;gap:8px;align-items:center;margin-top:6px;flex-wrap:wrap">${S.diasCol ? `<button type="button" class="btn sm" onclick="maisDia('tw_dias', true)">+ Mais horas no mesmo dia</button><button type="button" class="btn sm" onclick="maisDia('tw_dias')">+ Mais um dia</button>` : ""}
         <span style="display:flex;gap:6px;align-items:center;margin-left:auto">Deslocações <input id="tw_d" type="number" min="0" value="1" style="width:56px;border:1px solid var(--line);border-radius:10px;padding:8px"></span></div>
-        ${temExtra ? `<div style="margin-top:10px"><b style="font-size:14px">Manutenção extra</b><div class="seg" id="tw_extra" style="margin-top:6px">${[["","Nenhuma"],["A","Manutenção A"],["E","Manutenção E"]].map(([k,l]) => `<button type="button" data-k="${k}" class="${k===""?"on":""}" onclick="[...this.parentNode.children].forEach(b=>b.classList.toggle('on', b===this))">${l}</button>`).join("")}</div></div>` : ""}`, true)}</div>
+        ${temExtra ? `<div style="margin-top:10px"><b style="font-size:14px">Manutenção extra</b><div class="${segCls()}" id="tw_extra" style="margin-top:6px">${exOpcoes().map(([k,l]) => `<button type="button" data-k="${k}" class="${k===""?"on":""}" onclick="[...this.parentNode.children].forEach(b=>b.classList.toggle('on', b===this))">${l}</button>`).join("")}</div></div>` : ""}`, true)}</div>
     ${secAb("ico-camera", "c-grey", "Fotografias", "nenhuma", `<label class="btn sm" style="cursor:pointer"><i class=ico-camera></i>Juntar fotos<input type="file" accept="image/*" multiple style="display:none" onchange="twFotos.push(...this.files);this.value='';document.getElementById('tw_nf').textContent=twFotos.length+' foto(s)'"></label>`, false, "tw_nf")}`}
     <div class="ofoot"><button class="btn" onclick="saveTrabalho(false)">Acabar depois</button><button class="btn pri" onclick="saveTrabalho(true)"><i class=ico-check></i>Concluir</button></div>`);
   drawTwLines(); if(!cid) autoDetetar();
@@ -5410,7 +5459,7 @@ Object.assign(window, { pTog, dcSet, dcOutra, dcMud, qStep, chipPick, zVer, mvJu
   doLogin, logout, enablePush, openPerfil, openPerfilDados, openPerfilAss, openPerfilPw, savePerfil, changePw, newUser, createUser, openPessoa, savePessoa, resetPw, setAtivo, copyText,
   exportJSON, exportCSV, openNotifs, editCondo, saveCondo, delCondo, openCondo, editEquip, saveEquip, delEquip, openEquip,
   editPlan, savePlan, openPlan, genFromPlan, editOt, saveOt, assignOt, setEstado, toggleCk, addPart, rmPart, onNotes, onTempo,
-  addFotos, rmFoto, viewFoto, openOt, showReport, shareReport, printOt, del, toast, onPartSel, addMat, rmMat, setPreco, setPartPrice, setTarifa, setDesloc, setSoMaterial, editCdm, saveCdm, openBatchPrint, doBatchPrint, gecondExcel, perdaPredio, perdaCopia, perdaApagar, respVisita, perguntaVisita, setWeek, batchCount, openPendPrint, doPendPrint, pendCount, setExt, saveClose, instalarApp, openTrabalho, addTwLine, drawTwLines, saveTrabalho, openSaidaDireta, saveSaidaDireta, openMeteo, loadMeteo, backupCompleto, prevToggle, genPlans, grpToggle, assignMany, setExtra, setTarTec, openMov, addMovLine, saveMov, drawMovLines, delMov, setCarTec, setVePlano, openStockArt, saveStockArt, stockExport, sigClear, sigSave, sigRemove });
+  addFotos, rmFoto, viewFoto, openOt, showReport, shareReport, printOt, del, toast, onPartSel, addMat, rmMat, setPreco, setPartPrice, setTarifa, setDesloc, setSoMaterial, editCdm, saveCdm, openBatchPrint, doBatchPrint, gecondExcel, perdaPredio, perdaCopia, perdaApagar, respVisita, perguntaVisita, setWeek, batchCount, openPendPrint, doPendPrint, pendCount, setExt, saveClose, instalarApp, openTrabalho, addTwLine, drawTwLines, saveTrabalho, openSaidaDireta, saveSaidaDireta, openMeteo, loadMeteo, backupCompleto, prevToggle, genPlans, grpToggle, assignMany, setExtra, setExtraPreco, setTipoNome, novoTipo, armTipo, reporTipo, setTarTec, openMov, addMovLine, saveMov, drawMovLines, delMov, setCarTec, setVePlano, openStockArt, saveStockArt, stockExport, sigClear, sigSave, sigRemove });
 Object.defineProperty(window, "otFilter", { get: () => otFilter, set: v => { otFilter = v; } });
 Object.defineProperty(window, "condoF", { get: () => condoF, set: v => { condoF = v; } });
 Object.defineProperty(window, "techF", { get: () => techF, set: v => { techF = v; } });
