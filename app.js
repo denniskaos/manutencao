@@ -5287,6 +5287,26 @@ function spkTodos(){
     b.onclick = e => { e.stopPropagation(); spkAbrir(s, b); };
     s.style.display = "none"; s.after(b); s.__pkb = b; spkSync(s);
   }
+  // sugestões (ex.: fornecedor) com o aspeto da app em vez da lista nativa do navegador
+  for(const i of document.querySelectorAll("#sheet .ft input[list]:not([data-pk])")){
+    const dl = document.getElementById(i.getAttribute("list")); i.dataset.pk = "1";
+    const vals = dl ? [...dl.options].map(o => o.value).filter(Boolean) : []; i.removeAttribute("list"); i.autocomplete = "off";
+    const mostrar = () => { spkFechar(); const q = i.value.trim(); const L = vals.filter(v => !q || hit(v, q)).slice(0, 30); if(!L.length || (L.length === 1 && L[0] === i.value)) return;
+      const p = document.createElement("div"); p.className = "spkp"; p.__s = i;
+      p.innerHTML = L.map(v => `<button type="button" data-v="${esc(v)}"><span>${esc(v)}</span></button>`).join("");
+      p.onmousedown = e => e.preventDefault();
+      p.onclick = e => { e.stopPropagation(); const x = e.target.closest("button[data-v]"); if(!x) return; i.value = x.dataset.v; spkFechar(); i.dispatchEvent(new Event("change", { bubbles: true })); };
+      document.body.appendChild(p); SPK_AB = p; spkPos(p, i); };
+    i.addEventListener("focus", mostrar); i.addEventListener("input", mostrar); i.addEventListener("click", e => e.stopPropagation());
+    i.addEventListener("blur", () => setTimeout(() => { if(SPK_AB && SPK_AB.__s === i) spkFechar(); }, 150));
+  }
+}
+function spkPos(p, b){
+  const r = b.getBoundingClientRect(); const W = Math.min(Math.max(r.width + 24, 240), innerWidth - 16); p.style.width = W + "px";
+  p.style.left = Math.max(8, Math.min(r.left - 12, innerWidth - W - 8)) + "px";
+  const abaixo = innerHeight - r.bottom - 12, h = Math.min(p.scrollHeight, 340);
+  if(abaixo >= Math.min(h, 220) || abaixo >= r.top){ p.style.top = (r.bottom + 6) + "px"; p.style.maxHeight = Math.max(160, Math.min(340, abaixo)) + "px"; }
+  else { p.style.maxHeight = Math.min(340, r.top - 14) + "px"; p.style.top = (r.top - 6 - Math.min(h, r.top - 14)) + "px"; }
 }
 function spkSync(s){ const b = s.__pkb; if(!b) return; const o = s.options[s.selectedIndex]; b.firstChild.textContent = o ? o.textContent : "";
   if(s.classList.contains("fc")) b.className = s.className + " dd spkb"; }
@@ -5300,11 +5320,7 @@ function spkAbrir(s, b){
     if(s.value !== x.dataset.v){ s.value = x.dataset.v; s.dispatchEvent(new Event("change", { bubbles: true })); }
     for(const o of document.querySelectorAll("select[data-pk]")) spkSync(o); };
   document.body.appendChild(p); SPK_AB = p;
-  const r = b.getBoundingClientRect(); const W = Math.min(Math.max(r.width + 24, 240), innerWidth - 16); p.style.width = W + "px";
-  p.style.left = Math.max(8, Math.min(r.left - 12, innerWidth - W - 8)) + "px";
-  const abaixo = innerHeight - r.bottom - 12, h = Math.min(p.scrollHeight, 340);
-  if(abaixo >= Math.min(h, 220) || abaixo >= r.top){ p.style.top = (r.bottom + 6) + "px"; p.style.maxHeight = Math.max(160, abaixo) + "px"; }
-  else { p.style.maxHeight = Math.min(340, r.top - 14) + "px"; p.style.top = (r.top - 6 - Math.min(h, r.top - 14)) + "px"; }
+  spkPos(p, b);
   const on = p.querySelector("button.on"); if(on) on.scrollIntoView({ block: "nearest" });
 }
 document.addEventListener("click", e => { spkFechar();
