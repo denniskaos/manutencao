@@ -257,8 +257,18 @@ create table if not exists public.tarifas (
   deslocacao numeric(10,2) default 0 not null,
   hora numeric(10,2) default 0 not null,
   extra_a numeric(10,2) default 50 not null,
-  extra_e numeric(10,2) default 75 not null
+  extra_e numeric(10,2) default 75 not null,
+  extras jsonb default '{}'::jsonb not null -- preço por tipo de manutenção (chave de tipos_manutencao)
 );
+
+-- v269: tipos de manutenção extra (A, E e os que o Daniel juntar). ordens.extra guarda a chave.
+create table if not exists public.tipos_manutencao (
+  chave text primary key,
+  nome text not null,
+  ordem integer not null default 0,
+  ativo boolean not null default true
+);
+insert into public.tipos_manutencao (chave, nome, ordem) values ('A','Manutenção A',1),('E','Manutenção E',2) on conflict do nothing;
 
 create table if not exists public.tarifas_tecnico (
   user_id uuid not null,
@@ -725,6 +735,7 @@ alter table public.stock_locais enable row level security;
 alter table public.stock_mov enable row level security;
 alter table public.tarifas enable row level security;
 alter table public.tarifas_tecnico enable row level security;
+alter table public.tipos_manutencao enable row level security;
 alter table public.visitas enable row level security;
 alter table public.zonas_resp enable row level security;
 
@@ -768,6 +779,8 @@ create policy tarifas_tecnico_dono on public.tarifas_tecnico for ALL to authenti
 create policy tarifas_tecnico_ler on public.tarifas_tecnico for SELECT to authenticated using (is_admin());
 create policy tarifas_dono on public.tarifas for ALL to authenticated using (ve_stock()) with check (ve_stock());
 create policy tarifas_ler on public.tarifas for SELECT to authenticated using (is_admin());
+create policy tipos_manutencao_ler on public.tipos_manutencao for SELECT to authenticated using (true);
+create policy tipos_manutencao_dono on public.tipos_manutencao for ALL to authenticated using (ve_stock()) with check (ve_stock());
 create policy visitas_escrever on public.visitas for ALL to public using ((( SELECT ve_stock() AS ve_stock) OR (tecnico = ( SELECT auth.uid() AS uid)))) with check ((( SELECT ve_stock() AS ve_stock) OR (tecnico = ( SELECT auth.uid() AS uid))));
 create policy visitas_ler on public.visitas for SELECT to public using ((( SELECT ve_stock() AS ve_stock) OR (tecnico = ( SELECT auth.uid() AS uid))));
 create policy zonas_admin on public.zonas_resp for ALL to authenticated using (is_admin()) with check (is_admin());

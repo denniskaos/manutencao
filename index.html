@@ -309,6 +309,17 @@ i[class^="ico-"]{display:inline-block;width:1.15em;height:1.15em;vertical-align:
 .trow{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:8px 0;border-bottom:1px solid var(--line)}
 .trow span small{display:block;color:var(--muted);font-size:12px}
 .panel .hint{font-size:12.5px;color:var(--muted);margin-top:8px}
+.tmrow{gap:8px}
+.tmrow .tmnome{flex:1 1 auto;min-width:0;border:1px solid transparent;border-radius:10px;background:transparent;padding:8px;font:inherit;margin-left:-8px}
+.tmrow .tmnome:hover,.tmrow .tmnome:focus{border-color:var(--line);background:#fff;outline:none}
+.tmrow .tmx{flex:0 0 auto;border:0;background:none;color:var(--red);font:600 12px system-ui;padding:6px;border-radius:8px;cursor:pointer}
+.tmrow .tmx.arm{background:var(--red);color:#fff;padding:6px 8px}
+.tmnovo{display:flex;gap:8px;align-items:center;padding:10px 0 2px;flex-wrap:wrap}
+.tmnovo>input{flex:1 1 150px;min-width:0;border:1px solid var(--line);border-radius:10px;padding:8px 10px;font:inherit;background:#fff}
+.seg.segx{display:grid;grid-template-columns:1fr 1fr;gap:1px;background:var(--line)}
+.seg.segx button{border:0;background:#fff}
+.seg.segx button.on{background:var(--head)}
+.seg.segx button:first-child,.seg.segx button:last-child:nth-child(even){grid-column:1/-1}
 .mrow{display:flex;align-items:center;gap:8px;padding:7px 0;border-bottom:1px solid var(--line)}
 .mrow .mn{flex:1;min-width:0}
 .mrow .mn .t{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
@@ -789,7 +800,7 @@ body.dn .mpk-g{padding:10px 10px 2px 38px}
 <nav><div class="in" id="nav"></div><div class="navver" id="navver"></div></nav>
 <div class="scrim" id="scrim"><div class="sheet" id="sheet"></div></div>
 <div class="toast" id="toast"></div>
-<script src="config.js?v=270"></script>
-<script type="module" src="app.js?v=270"></script>
+<script src="config.js?v=271"></script>
+<script type="module" src="app.js?v=271"></script>
 </body>
 </html>
