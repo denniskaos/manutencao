@@ -105,6 +105,8 @@ details.pgrp[open] summary::before{transform:rotate(90deg)}
 .prow .badge{flex-shrink:0}
 .addpart select,.addpart input{min-width:0;max-width:100%;box-sizing:border-box}
 input[type=date]{min-width:0;max-width:100%;box-sizing:border-box;-webkit-appearance:none;appearance:none}
+/* iPhone: caixa de data vazia ficava sem altura */
+input[type=date]::-webkit-date-and-time-value{min-height:1.2em}
 .grid2>*{min-width:0}
 .wx{background:none;border:0;color:inherit;font:inherit;cursor:pointer;display:flex;align-items:center;gap:3px;padding:4px 2px;font-size:18px;line-height:1}
 .wx b{font-size:14px;font-weight:700}
@@ -800,7 +802,7 @@ body.dn .mpk-g{padding:10px 10px 2px 38px}
 <nav><div class="in" id="nav"></div><div class="navver" id="navver"></div></nav>
 <div class="scrim" id="scrim"><div class="sheet" id="sheet"></div></div>
 <div class="toast" id="toast"></div>
-<script src="config.js?v=272"></script>
-<script type="module" src="app.js?v=272"></script>
+<script src="config.js?v=273"></script>
+<script type="module" src="app.js?v=273"></script>
 </body>
 </html>

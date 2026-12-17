@@ -39,7 +39,8 @@ const TIPOS_OT = {corretiva:"Avaria", elevadores:"Elevadores", infiltracoes:"Inf
 const PREV_ON = false;   // preventivas escondidas por agora (os planos ficam guardados)
 const TIPOS_OT_ANTIGOS = {preventiva:"Manutenção preventiva", pedido:"Pedido de condómino"};
 const tipoNome = t => TIPOS_OT[t] || TIPOS_OT_ANTIGOS[t] || t || "";
-const isExt = o => o && o.tipo === "externa";
+// elevadores: tratados por empresa externa (fecha alguém daqui), por isso abrem com o bloco de acompanhamento
+const isExt = o => o && (o.tipo === "externa" || o.tipo === "elevadores");
 const PERIODOS = [[7,"Semanal"],[14,"Quinzenal"],[30,"Mensal"],[90,"Trimestral"],[180,"Semestral"],[365,"Anual"]];
 
 /* ---------- ligação ao Supabase ---------- */
