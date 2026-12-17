@@ -63,7 +63,7 @@ function toRow(table, o){ const r = {}; for(const k of COLS[table]){ if(!(k in o
 function fromRow(r){ const o = {}; for(const k in r){ const v = r[k]; o[camel(k)] = v === null ? "" : v; } return o; }
 
 /* ---------- estado ---------- */
-const S = { cdm:{}, condos:{}, equip:{}, plans:{}, ots:{}, equipa:{}, notifs:[], mat:{}, precos:{}, tarifas:{ deslocacao: 0, hora: 0, extras: { A: 50, E: 75 } }, tiposM: [{ chave: "A", nome: "Manutenção A", ordem: 1, ativo: true }, { chave: "E", nome: "Manutenção E", ordem: 2, ativo: true }], tarTec:{}, stk:{ locais:{}, art:{}, mov:[] } };
+const S = { cdm:{}, condos:{}, equip:{}, plans:{}, ots:{}, equipa:{}, notifs:[], mat:{}, precos:{}, tarifas:{ deslocacao: 0, hora: 0, extras: { A: 50, E: 75 }, novas: true, extrasCol: true }, tiposM: [{ chave: "A", nome: "Manutenção A", ordem: 1, ativo: true }, { chave: "E", nome: "Manutenção E", ordem: 2, ativo: true }], tarTec:{}, stk:{ locais:{}, art:{}, mov:[] } };
 // tipos de manutenção extra (tabela tipos_manutencao; preços em tarifas.extras, só admin)
 const exNome = k => { const t = (S.tiposM || []).find(x => x.chave === k); return t ? t.nome : k === "A" ? "Manutenção A" : k === "E" ? "Manutenção E" : (k || ""); };
 const extraVal = k => k ? Number((S.tarifas.extras || {})[k]) || 0 : 0;
@@ -2441,7 +2441,7 @@ async function backupCompleto(btn){
   if(!VE_STOCK()) return;
   if(!IS_ADMIN) return;
   if(btn){ btn.disabled = true; btn.textContent = "A preparar…"; }
-  const tabelas = ["condominios", "condominos", "equipamentos", "planos", "ordens", "materiais", "materiais_precos", "tarifas", "tarifas_tecnico", "empresa", "zonas_resp", "perfis", ...(VE_STOCK() ? ["stock_locais", "stock_artigos", "stock_mov"] : [])];
+  const tabelas = ["condominios", "condominos", "equipamentos", "planos", "ordens", "materiais", "materiais_precos", "tarifas", "tarifas_tecnico", "tipos_manutencao", "empresa", "zonas_resp", "perfis", ...(VE_STOCK() ? ["stock_locais", "stock_artigos", "stock_mov"] : [])];
   const out = { app: "Manutenção", versao: 1, exportado_em: nowIso(), exportado_por: nm(ME), tabelas: {} }; const falhas = [];
   for(const t of tabelas){
     const rows = []; let from = 0;

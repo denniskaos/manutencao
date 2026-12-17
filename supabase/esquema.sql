@@ -268,6 +268,7 @@ create table if not exists public.tipos_manutencao (
   ordem integer not null default 0,
   ativo boolean not null default true
 );
+insert into public.tipos_manutencao (chave, nome, ordem) values ('A','Manutenção A',1),('E','Manutenção E',2) on conflict do nothing;
 
 create table if not exists public.tarifas_tecnico (
   user_id uuid not null,
