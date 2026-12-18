@@ -578,7 +578,7 @@ function atalhoMeireles(){
 // administrativo com ordens em aberto atribuídas a si (ex.: Nelson, elevadores): separador próprio para não as procurar no meio das dos técnicos
 const minhasAdm = () => IS_ADMIN && Object.values(S.ots || {}).some(o => o.tecnico === ME && ativa(o));
 const tabsFor = () => IS_ADMIN
-  ? [["inicio","Início"],["ordens","Ordens"],...(minhasAdm() ? [["minhas","As minhas"]] : []),...(PREV_ON ? [["prev","Preventiva"]] : []),["condos","Condomínios"],...(VE_STOCK() ? [["stock","Stock"],["fat","Faturação"]] : []),...(VE_PLANO() ? [["plano","Plano"]] : []),["equipa","Equipa"]]
+  ? [["inicio","Início"],["ordens","Ordens"],...(minhasAdm() ? [["minhas","As minhas"]] : []),...(PREV_ON ? [["prev","Preventiva"]] : []),["condos","Condomínios"],...(VE_STOCK() ? [["stock","Stock"]] : []),...(VE_FAT() ? [["fat","Faturação"]] : []),...(VE_PLANO() ? [["plano","Plano"]] : []),["equipa","Equipa"]]
   : [["inicio","Hoje"],["ordens","As minhas"],["condos","Condomínios"]];
 function go(t){
   if(t !== "inicio" && !tabHist){ try{ history.pushState({ tab: 1 }, ""); tabHist = true; }catch(e){} }
@@ -1554,7 +1554,8 @@ function render(){
   setTimeout(natalMensagem, 600);
   if((!IS_ADMIN || !PREV_ON) && tab === "prev") tab = "inicio";
   if(!IS_ADMIN && tab === "equipa") tab = "inicio";
-  if((tab === "stock" || tab === "fat") && !VE_STOCK()) tab = "inicio";
+  if(tab === "stock" && !VE_STOCK()) tab = "inicio";
+  if(tab === "fat" && !VE_FAT()) tab = "inicio";
   if(tab === "plano" && !(IS_ADMIN && VE_PLANO())) tab = "inicio";
   if(tab === "minhas" && !minhasAdm()) tab = IS_ADMIN ? "ordens" : "inicio";
   const v = {inicio:viewInicio, ordens:viewOrdens, minhas:viewMinhasAdm, prev:viewPrev, condos:viewCondos, equipa:viewEquipa, stock:viewStock, fat:viewFat, plano:viewPlano}[tab];
@@ -2341,6 +2342,14 @@ async function setSoRegMat(id, v){
   if(error){ if(/so_regista_material/.test(error.message || "")) toast("Falta preparar a base de dados (ficheiro SO_MATERIAL)."); else writeErr(error); return; }
   S.equipa[id] = { ...S.equipa[id], soRegistaMaterial: v }; closeSheet(); render();
   toast(v ? nm(id) + " passa a registar só o material." : nm(id) + " volta a registar tudo.");
+}
+async function setVeFat(id, v){
+  if(!VE_STOCK()) return;
+  const { data, error } = await sb.from("perfis").update({ ve_fat: v }).eq("id", id).select("ve_fat").maybeSingle();
+  if(error){ writeErr(error); return; }
+  if(!data || !!data.ve_fat !== v){ toast("Não foi possível mudar o acesso à Faturação."); return; }
+  S.equipa[id] = { ...S.equipa[id], veFat: v }; render();
+  toast(v ? nm(id) + " passa a ver a Faturação." : nm(id) + " deixa de ver a Faturação.");
 }
 async function setVePlano(id, v){
   if(!VE_STOCK()) return;
@@ -3224,78 +3233,194 @@ function openResumos(k){
     <div class="muted" style="margin-top:6px">Toque num técnico ou num prédio para ver essas ordens.</div>
     <div class="actions"><span class="sp"></span><button class="btn" onclick="closeSheet()">Fechar</button></div>`);
 }
-/* ---------- Faturação por técnico (só para quem vê o Stock = o Daniel): horas e material à parte ---------- */
-let fatPer = "mes";
+/* ---------- Faturação por técnico (só para quem vê o Stock = o Daniel) ----------
+   Até ao fim de 2026 os números vêm do Excel do Daniel (tabelas fat_hist e fat_hist_mes, só valor total por ocorrência).
+   A partir de FAT_CORTE vêm das ordens fechadas na app, com horas e material à parte.
+   Antes do corte, o botão "Ver cálculo da app" mostra o que a app calcula (para testar). */
+const FAT_CORTE = "2027-01-01";
+const MESES = ["janeiro","fevereiro","março","abril","maio","junho","julho","agosto","setembro","outubro","novembro","dezembro"];
+const MESES_C = ["Jan","Fev","Mar","Abr","Mai","Jun","Jul","Ago","Set","Out","Nov","Dez"];
+let fatModo = "mes", fatMes = "", fatAno = 0, fatTeste = false;
+const fatHoje = () => { const t = today(); if(!fatMes) fatMes = t.slice(0, 7); if(!fatAno) fatAno = +t.slice(0, 4); };
+function fatPeriodo(){
+  fatHoje();
+  if(fatModo === "ano"){ const a = fatAno; return [a + "-01-01", a + "-12-31", "Ano " + a]; }
+  const [y, m] = fatMes.split("-").map(Number); const fim = iso(new Date(y, m, 0));
+  return [fatMes + "-01", fim, MESES[m - 1].charAt(0).toUpperCase() + MESES[m - 1].slice(1) + " " + y];
+}
+function fatPasso(d){
+  fatHoje();
+  if(fatModo === "ano") fatAno += d;
+  else { let [y, m] = fatMes.split("-").map(Number); m += d; if(m < 1){ m = 12; y--; } if(m > 12){ m = 1; y++; } fatMes = y + "-" + pad(m); }
+  render();
+}
+// histórico do Excel
+let FAT_HIST = { ok: false, erro: false, a: false, linhas: [], mes: {} };
+async function fatCarregarHist(){
+  if(FAT_HIST.a) return; FAT_HIST.a = true;
+  try{
+    const [l, m] = await Promise.all([sb.from("fat_hist").select("*"), sb.from("fat_hist_mes").select("*")]);
+    if(l.error) throw l.error;
+    const mes = {}; for(const r of m.data || []) (mes[r.ano] = mes[r.ano] || {})[r.mes] = Number(r.total) || 0;
+    FAT_HIST = { ok: true, a: true, linhas: (l.data || []).map(r => ({ ano: r.ano, mes: r.mes, tec: r.tecnico_id || "h:" + r.tecnico, predio: r.predio || "", v: Number(r.valor) || 0 })), mes };
+  }catch(e){ console.warn("fat hist", e); FAT_HIST = { ok: false, erro: true, a: true, linhas: [], mes: {} }; }
+  if(tab === "fat") render();
+}
+const fatNome = t => !t ? "Sem técnico" : t.startsWith("h:") ? t.slice(2) : (nm(t) || "—");
+const fatIni = t => fatNome(t).split(/\s+/).filter(Boolean).slice(0, 2).map(x => x[0]).join("").toUpperCase() || "—";
+const FAT_COR = ["#e8892b","#2c6aa0","#2f7d4f","#7a4fb3","#c8412f","#0f8b8d","#d0458a","#5c6670"];
+// uma cor fixa por técnico (pela ordem dos nomes), igual em todas as vistas
+let FAT_CORES = null, FAT_CORES_N = -1;
+const fatCor = t => {
+  const n = FAT_HIST.linhas.length + Object.keys(S.equipa).length;
+  if(!FAT_CORES || FAT_CORES_N !== n){ const tot = {}; for(const l of FAT_HIST.linhas) tot[l.tec] = (tot[l.tec] || 0) + l.v;
+    const ks = [...new Set([...Object.keys(tot).sort((a, b) => tot[b] - tot[a]), ...Object.entries(S.equipa).filter(([, e]) => e.papel === "tec" && e.ativo !== false).map(([id]) => id).sort((a, b) => fatNome(a).localeCompare(fatNome(b)))])]; FAT_CORES = Object.fromEntries(ks.map((k, i) => [k, FAT_COR[i % FAT_COR.length]])); FAT_CORES_N = n; }
+  return FAT_CORES[t] || "#8a9096"; };
+// a fonte de um período: app (ordens) ou Excel
+const fatFonte = (ini, fim) => ini >= FAT_CORTE ? "app" : (fim < FAT_CORTE && !fatTeste) ? "hist" : fim < FAT_CORTE ? "app" : "misto";
 // ordens fechadas no período que contam para faturação (sem externas, sem custo, já tratadas)
 function fatOrdens(ini, fim){
   return Object.values(S.ots).filter(o => o.estado === "concluida" && o.concluida && o.concluida >= ini && o.concluida <= fim && !isExt(o) && !o.jaTratada && o.semCusto !== true);
 }
 function fatSoma(os){
   const a = { n: 0, min: 0, mo: 0, mat: 0, nd: 0, desl: 0, ex: 0, tot: 0, so: 0 };
-  for(const o of os){ const v = valores(o); a.n++; a.mo += v.mo; a.mat += v.mat; a.nd += v.nd; a.desl += v.desl; a.ex += v.ex; a.tot += v.total; if(v.so) a.so++; else a.min += Number(o.tempo) || 0; }
+  // tot = o que se fatura de serviço (horas + deslocações + extras), como no Excel; o material fica à parte (mat)
+  for(const o of os){ const v = valores(o); const sv = v.mo + v.desl + v.ex; if(sv > 0) a.n++; a.mo += v.mo; a.mat += v.mat; a.nd += v.nd; a.desl += v.desl; a.ex += v.ex; a.tot += sv; if(v.so) a.so++; else a.min += Number(o.tempo) || 0; }
   for(const k of ["mo", "mat", "desl", "ex", "tot"]) a[k] = r2(a[k]); return a;
 }
 const fatTempo = m => Math.floor(m / 60) + " h" + (m % 60 ? " " + pad(m % 60) : "");
 const fatHorasFolha = t => { const e = S.equipa[t] || {}; return !!(e.folhaHoras || e.soRegistaMaterial); };
-// horas da folha de horas (ex.: Jorge Meireles), ao valor por hora da declaração (folha_valor)
+// horas da folha de horas (ex.: Jorge Meireles): faturado ao prédio à tarifa normal; recebe ao valor da declaração (folha_valor)
 let FAT_H = { k: "", ok: false, por: {} };
 async function fatCarregarFolha(ini, fim){
   const k = ini + "|" + fim; if(FAT_H.k === k) return; FAT_H = { k, ok: false, por: {} };
-  const tecs = Object.entries(S.equipa).filter(([, e]) => e.folhaHoras).map(([id]) => id);
+  // a folha de horas e o que o técnico recebe só aparecem ao dono
+  const tecs = VE_STOCK() ? Object.entries(S.equipa).filter(([, e]) => e.folhaHoras).map(([id]) => id) : [];
   const por = {};
   if(tecs.length){
     try{
       const [h, fv] = await Promise.all([sb.from("horas").select("tecnico,minutos").in("tecnico", tecs).gte("dia", ini).lte("dia", fim), sb.from("folha_valor").select("user_id,valor").in("user_id", tecs)]);
       const val = Object.fromEntries((fv.data || []).map(x => [x.user_id, Number(x.valor) || 0]));
       for(const r of h.data || []){ const m = Number(r.minutos) || 0; if(!m) continue; (por[r.tecnico] = por[r.tecnico] || { min: 0, vh: val[r.tecnico] || 0 }).min += m; }
-      // faturado ao prédio: as horas da folha à tarifa normal; recebe: ao valor da declaração
       for(const x of Object.values(por)){ x.rec = r2(x.min / 60 * x.vh); x.v = r2(x.min / 60 * (Number(S.tarifas.hora) || 0)); x.dif = r2(x.v - x.rec); }
     }catch(e){ console.warn("fat folha", e); }
   }
   if(FAT_H.k !== k) return; FAT_H = { k, ok: true, por }; if(tab === "fat") render(); if(sheetRefresh) sheetRefresh();
 }
-function viewFat(){
-  if(!VE_STOCK()) return emptyBox("Sem acesso.");
-  const [ini, fim, lbl] = periodoRes(fatPer); const os = fatOrdens(ini, fim);
+// dados de um período, por técnico: { app, rows: [[tec, s]], T }
+function fatDados(ini, fim){
+  if(fatFonte(ini, fim) === "hist"){
+    const [a0, m0] = [+ini.slice(0, 4), +ini.slice(5, 7)], [a1, m1] = [+fim.slice(0, 4), +fim.slice(5, 7)];
+    const dentro = l => { const k = l.ano * 100 + l.mes; return k >= a0 * 100 + m0 && k <= a1 * 100 + m1; };
+    const por = {}; const T = { n: 0, tot: 0 };
+    for(const l of FAT_HIST.linhas){ if(!dentro(l)) continue; const s = por[l.tec] = por[l.tec] || { n: 0, tot: 0 }; s.n++; s.tot += l.v; T.n++; T.tot += l.v; }
+    // anos só com o total por mês (2023–2025)
+    if(!T.n) for(let a = a0; a <= a1; a++) for(const [m, v] of Object.entries(FAT_HIST.mes[a] || {})){ const k = a * 100 + +m; if(k >= a0 * 100 + m0 && k <= a1 * 100 + m1) T.tot += v; }
+    for(const s of [...Object.values(por), T]) s.tot = r2(s.tot);
+    return { app: false, rows: Object.entries(por).sort((a, b) => b[1].tot - a[1].tot), T };
+  }
+  const os = fatOrdens(ini, fim);
   fatCarregarFolha(ini, fim); const FH = FAT_H.k === ini + "|" + fim ? FAT_H.por : {};
   const por = {}; for(const o of os){ const t = o.tecnico || ""; (por[t] = por[t] || []).push(o); }
   for(const t of Object.keys(FH)) por[t] = por[t] || [];
   const comFolha = (t, s) => { const f = FH[t]; if(f){ s.fmin = f.min; s.fv = f.v; s.fvh = f.vh; s.frec = f.rec; s.fdif = f.dif; s.mo = r2(s.mo + f.v); s.min += f.min; s.tot = r2(s.tot + f.v); } return s; };
   const rows = Object.entries(por).map(([t, l]) => [t, comFolha(t, fatSoma(l))]).sort((a, b) => b[1].tot - a[1].tot);
   const T = fatSoma(os); for(const f of Object.values(FH)){ T.mo = r2(T.mo + f.v); T.min += f.min; T.tot = r2(T.tot + f.v); }
-  const extra = s => [s.nd ? `${s.nd} deslocaç${s.nd === 1 ? "ão" : "ões"} ${eur(s.desl)}` : "", s.ex ? `Manutenções extra ${eur(s.ex)}` : ""].filter(Boolean).join(" · ");
-  const card = ([t, s]) => { const folha = fatHorasFolha(t) && !s.mo && !s.fmin;
-    return `<div class="fat-tec" onclick="openFatTec('${esc(t)}')">
-      <div class="fat-nm"><b>${esc(t ? nm(t) || "—" : "Sem técnico")}</b><span class="muted">${s.n ? s.n + " orde" + (s.n === 1 ? "m" : "ns") : "folha de horas"}</span><span class="sp"></span><b class="mono">${eur(s.tot)}</b><span class="chev">›</span></div>
-      <div class="fat-duo"><div><span>Horas</span><b class="mono">${folha ? "—" : eur(s.mo)}</b><small>${folha ? (FAT_H.ok ? "sem horas na folha" : "a ler a folha…") : fatTempo(s.min) + (s.fmin ? " · folha" : "")}</small></div><div><span>Material</span><b class="mono">${eur(s.mat)}</b><small>${s.so ? s.so + " só material" : "&nbsp;"}</small></div></div>
-      ${s.fmin ? `<div class="fat-fh"><div><span>Faturado ao prédio</span><b class="mono">${eur(s.fv)}</b></div><div><span>Ele recebe</span><b class="mono">${eur(s.frec)}</b></div><div><span>Diferença</span><b class="mono${s.fdif < 0 ? " neg" : ""}">${eur(s.fdif)}</b></div></div>` : ""}
-      ${extra(s) ? `<div class="fat-ex">${extra(s)}</div>` : ""}</div>`; };
-  return `<div class="pnov fatp"><h2>Faturação por técnico</h2>
-    <div class="seg" style="margin-bottom:12px">${[["mes","Este mês"],["ant","Mês passado"],["90","90 dias"],["ano","Ano"]].map(([k, l]) => `<button class="${fatPer === k ? "on" : ""}" onclick="fatPer='${k}';render()">${l}</button>`).join("")}</div>
-    <div class="stats">
-      <div class="stat"><b>${eur(T.mo)}</b><span>Horas · ${fatTempo(T.min)}</span></div>
-      <div class="stat"><b>${eur(T.mat)}</b><span>Material</span></div>
-      <div class="stat"><b>${eur(T.desl + T.ex)}</b><span>Deslocações e extras</span></div>
-      <div class="stat"><b>${eur(T.tot)}</b><span>Total · ${T.n} ordens</span></div>
-    </div>
-    <h3>${esc(lbl)} <span class="muted" style="text-transform:none;letter-spacing:0">(${fmtDate(ini)} a ${fmtDate(fim)} · ordens fechadas)</span></h3>
-    ${rows.length ? `<div class="fat-l">${rows.map(card).join("")}</div>` : `<div class="list">${emptyBox("Nenhuma ordem fechada neste período.")}</div>`}
-    <div class="muted" style="font-size:12.5px;margin-top:10px">Contam as ordens fechadas no período, com os valores de cada ordem. Ficam de fora as de empresa externa, sem custo e já tratadas antes da app. Quem tem folha de horas (ex.: Jorge Meireles) conta as horas da folha no período, à tarifa normal (faturado ao prédio), com o que ele recebe (valor da declaração) e a diferença. Só o senhor vê este separador.</div></div>`;
+  return { app: true, rows, T };
+}
+// total de um mês (para comparar com o ano anterior): Excel até ao corte (linhas de 2026, totais de 2023–2025), app depois
+function fatTotalMes(a, m){
+  const ini = a + "-" + pad(m) + "-01";
+  if(ini >= FAT_CORTE){ const fim = iso(new Date(a, m, 0)); return fatSoma(fatOrdens(ini, fim)).tot; }
+  if(FAT_HIST.mes[a] && FAT_HIST.mes[a][m] !== undefined) return FAT_HIST.mes[a][m];
+  const l = FAT_HIST.linhas.filter(x => x.ano === a && x.mes === m); return l.length ? r2(l.reduce((s, x) => s + x.v, 0)) : null;
+}
+const fatPct = (a, b) => (a === null || b === null || !b) ? "" : (a >= b ? "▲ " : "▼ ") + Math.abs(Math.round((a / b - 1) * 100)) + "%";
+function viewFat(){
+  if(!VE_FAT()) return emptyBox("Sem acesso.");
+  fatCarregarHist(); fatHoje();
+  const [ini, fim, lbl] = fatPeriodo(); const fonte = fatFonte(ini, fim); const D = fatDados(ini, fim);
+  const antesCorte = ini < FAT_CORTE;
+  // comparação com o mesmo período do ano anterior
+  const ano = +ini.slice(0, 4), m0 = +ini.slice(5, 7);
+  const ateMes = fatModo === "ano" ? (ano === +today().slice(0, 4) ? +today().slice(5, 7) : 12) : m0;
+  const meses = fatModo === "ano" ? Array.from({ length: ateMes }, (_, i) => i + 1) : [m0];
+  const somaAno = a => { let s = 0, ok = false; for(const m of meses){ const v = fatTotalMes(a, m); if(v !== null){ s += v; ok = true; } } return ok ? r2(s) : null; };
+  const antes = somaAno(ano - 1); const agora = D.T.tot;
+  const pct = fatPct(agora, antes); const emCurso = today() >= ini && today() <= fim;
+  const max = Math.max(1, ...D.rows.map(([, s]) => s.tot));
+  // painel de cima
+  const legApp = `<div class="fx-bar"><i style="width:${D.T.tot ? D.T.mo / D.T.tot * 100 : 0}%;background:var(--accent)"></i><i style="width:${D.T.tot ? (D.T.desl + D.T.ex) / D.T.tot * 100 : 0}%;background:#9aa3a8"></i></div>
+    <div class="fx-leg"><div><span class="dot" style="background:var(--accent)"></span>Horas<b>${eur(D.T.mo)}</b></div><div><span class="dot" style="background:#9aa3a8"></span>Desl. e extras<b>${eur(D.T.desl + D.T.ex)}</b></div><div class="mat"><span class="dot" style="background:#5fa3e0"></span>Material (à parte)<b>${eur(D.T.mat)}</b></div></div>`;
+  const legHist = `<div class="fx-bar">${D.rows.map(([t, s]) => `<i style="width:${D.T.tot ? s.tot / D.T.tot * 100 : 0}%;background:${fatCor(t)}"></i>`).join("")}</div>
+    <div class="fx-leg">${D.rows.slice(0, 6).map(([t, s]) => `<div><span class="dot" style="background:${fatCor(t)}"></span>${esc(fatNome(t).split(" ")[0])}<b>${D.T.tot ? Math.round(s.tot / D.T.tot * 100) : 0}%</b></div>`).join("")}</div>`;
+  const hero = `<div class="fx-hero"><div><div class="l">Total faturado · ${esc(lbl)}</div><div class="big">${eur(agora)}</div>
+      <div class="sub">${D.T.n} ocorrências${D.T.n ? " · média " + eur(agora / D.T.n) : ""}${D.app && D.T.min ? " · " + fatTempo(D.T.min) : ""}</div>
+      ${antes !== null ? `<div class="cmp ${agora >= antes ? "up" : "down"}">${pct} <span>vs ${eur(antes)} em ${fatModo === "ano" ? (ano - 1) + (ateMes < 12 ? " (jan–" + MESES_C[ateMes - 1].toLowerCase() + ")" : "") : MESES[m0 - 1] + " " + (ano - 1)}${emCurso ? " · " + (fatModo === "ano" ? "dezembro" : "mês") + " ainda a decorrer" : ""}</span></div>` : ""}</div>
+    <div>${D.app ? legApp : legHist}</div></div>`;
+  const card = ([t, s]) => {
+    const folha = D.app && fatHorasFolha(t) && !s.mo && !s.fmin;
+    const chips = D.app
+      ? `<div class="fx-chips"><div class="co"><span>Horas</span><b>${folha ? "—" : eur(s.mo)}</b><small>${folha ? (FAT_H.ok ? "sem horas na folha" : "a ler a folha…") : fatTempo(s.min) + (s.fmin ? " · folha" : "")}</small></div><div class="cb"><span>Material · à parte</span><b>${eur(s.mat)}</b><small>${s.so ? s.so + " só material" : "não entra no total"}</small></div></div>
+        ${s.fmin ? `<div class="fx-mg"><span>Faturado <b>${eur(s.fv)}</b></span><span>Recebe <b>${eur(s.frec)}</b></span><span>Margem <b class="g">${eur(s.fdif)}</b></span></div>` : ""}
+        ${s.nd || s.ex ? `<div class="fx-ex">+ ${[s.nd ? s.nd + " deslocaç" + (s.nd === 1 ? "ão" : "ões") + " " + eur(s.desl) : "", s.ex ? "extras " + eur(s.ex) : ""].filter(Boolean).join(" · ")}</div>` : ""}`
+      : `<div class="fx-chips"><div class="co"><span>Ocorrências</span><b>${s.n}</b><small>${fatModo === "ano" ? (s.n / meses.length).toFixed(1).replace(".", ",") + " por mês" : "&nbsp;"}</small></div><div class="cb"><span>Média por ocorrência</span><b>${eur(s.n ? s.tot / s.n : 0)}</b><small>${D.T.tot ? Math.round(s.tot / D.T.tot * 100) : 0}% do total</small></div></div>`;
+    return `<div class="fx-tc" onclick="openFatTec('${esc(t)}')"><div class="top"><div class="av" style="background:${fatCor(t)}">${esc(fatIni(t))}</div><div class="nm"><b>${esc(fatNome(t))}</b><span>${[s.n || !s.fmin ? s.n + " ocorrência" + (s.n === 1 ? "" : "s") : "", s.fmin ? "folha de horas" : ""].filter(Boolean).join(" · ")}</span></div><div class="tt">${eur(s.tot)}</div></div>
+      <div class="fx-tbar">${D.app ? `<i style="width:${s.mo / max * 100}%;background:var(--accent)"></i><i style="width:${(s.desl + s.ex) / max * 100}%;background:#9aa3a8"></i>` : `<i style="width:${s.tot / max * 100}%;background:${fatCor(t)}"></i>`}</div>${chips}</div>`; };
+  // vista ano: mês a mês (gráfico + tabela como a Overview do Excel)
+  let anoHtml = "";
+  if(fatModo === "ano"){
+    const tecs = D.rows.map(([t]) => t);
+    const cel = {}; const totM = []; const antM = [];
+    for(let m = 1; m <= 12; m++){
+      const a = ano + "-" + pad(m) + "-01", b = iso(new Date(ano, m, 0));
+      const d = fatFonte(a, b) === "hist" ? fatDados(a, b) : { rows: Object.entries(fatOrdens(a, b).reduce((r, o) => { const t = o.tecnico || ""; (r[t] = r[t] || []).push(o); return r; }, {})).map(([t, l]) => [t, fatSoma(l)]), T: fatSoma(fatOrdens(a, b)) };
+      cel[m] = Object.fromEntries(d.rows.map(([t, s]) => [t, s.tot])); totM[m] = d.T.tot || (d.rows.length ? 0 : fatTotalMes(ano, m) || 0); antM[m] = fatTotalMes(ano - 1, m);
+    }
+    const mx = Math.max(1, ...totM.slice(1), ...antM.slice(1).map(x => x || 0));
+    const comDados = totM.slice(1).filter(x => x > 0);
+    anoHtml = `<h3>Mês a mês <span class="muted" style="text-transform:none;letter-spacing:0">· barra cinzenta = ${ano - 1}</span></h3>
+      <div class="fx-graf">${Array.from({ length: 12 }, (_, i) => i + 1).map(m => `<div class="c" onclick="fatModo='mes';fatMes='${ano}-${pad(m)}';render()"><div class="b"><i class="ant" style="height:${(antM[m] || 0) / mx * 100}%"></i><i class="cur" style="height:${totM[m] / mx * 100}%">${tecs.map(t => `<s style="flex:${cel[m][t] || 0};background:${fatCor(t)}"></s>`).join("") || (totM[m] ? '<s style="flex:1;background:var(--accent)"></s>' : "")}</i></div><span>${MESES_C[m - 1]}</span></div>`).join("")}</div>
+      <div class="fx-tab"><table><thead><tr><th></th>${tecs.map(t => `<th><span class="dot" style="background:${fatCor(t)}"></span>${esc(fatNome(t).split(" ")[0])}</th>`).join("")}<th>Total</th><th>${ano - 1}</th><th>Var.</th></tr></thead><tbody>
+      ${Array.from({ length: 12 }, (_, i) => i + 1).map(m => `<tr><td>${MESES_C[m - 1]}</td>${tecs.map(t => `<td>${cel[m][t] ? eur(cel[m][t]) : ""}</td>`).join("")}<td><b>${totM[m] ? eur(totM[m]) : ""}</b></td><td class="mu">${antM[m] !== null ? eur(antM[m]) : ""}</td><td class="${totM[m] >= (antM[m] || 0) ? "up" : "down"}">${totM[m] ? fatPct(totM[m], antM[m]) : ""}</td></tr>`).join("")}
+      </tbody><tfoot><tr><td>Total</td>${tecs.map(t => `<td>${eur(D.rows.find(r => r[0] === t)[1].tot)}</td>`).join("")}<td><b>${eur(D.T.tot)}</b></td><td class="mu">${antes !== null ? eur(antes) : ""}</td><td>${pct}</td></tr>
+      <tr><td>Média</td>${tecs.map(t => { const v = Object.values(cel).map(c => c[t] || 0).filter(Boolean); return `<td>${v.length ? eur(v.reduce((a, b) => a + b, 0) / v.length) : ""}</td>`; }).join("")}<td><b>${comDados.length ? eur(comDados.reduce((a, b) => a + b, 0) / comDados.length) : ""}</b></td><td></td><td></td></tr></tfoot></table></div>`;
+  }
+  const aviso = !FAT_HIST.ok && fonte === "hist" ? `<div class="note">${FAT_HIST.erro ? "Não foi possível ler o histórico do Excel." : "A ler o histórico do Excel…"}</div>`
+    : antesCorte ? `<div class="fx-src"><span>${fonte === "hist" ? "📊 Números do Excel (só o total de cada ocorrência)." : "🧪 Teste: números calculados pela app a partir das ordens. Contam a sério a partir de janeiro de 2027."}</span><button class="btn sm" onclick="fatTeste=!fatTeste;render()">${fatTeste ? "Ver o Excel" : "Ver cálculo da app"}</button></div>` : "";
+  return `<div class="pnov fx"><h2>Faturação</h2>
+    <div class="fx-per"><div class="seg2">${[["mes","Mês"],["ano","Ano"]].map(([k, l]) => `<button class="${fatModo === k ? "on" : ""}" onclick="fatModo='${k}';render()">${l}</button>`).join("")}</div>
+      <div class="fx-step"><button onclick="fatPasso(-1)" aria-label="Anterior">‹</button><b>${esc(lbl)}</b><button onclick="fatPasso(1)" aria-label="Seguinte">›</button></div></div>
+    ${aviso}${hero}
+    ${D.rows.length ? `<div class="fx-grid">${D.rows.map(card).join("")}</div>` : `<div class="list">${emptyBox("Sem faturação neste período.")}</div>`}
+    ${anoHtml}
+    <div class="muted" style="font-size:12.5px;margin-top:12px">${antesCorte && fonte === "hist" ? "Até dezembro de 2026 os números vêm do Excel. " : ""}Na app contam as ordens fechadas no período: o total faturado é horas + deslocações + extras, como no Excel; o material aparece à parte e não entra no total (sem externas, sem custo e já tratadas). ${VE_STOCK() ? "Quem tem folha de horas (Jorge Meireles) conta as horas da folha à tarifa normal, com o que recebe e a margem. Pode partilhar este separador com um administrativo em Equipa → pessoa → Acesso." : ""}</div></div>`;
 }
 function openFatTec(t){
-  if(!VE_STOCK()) return;
-  const [ini, fim, lbl] = periodoRes(fatPer);
+  if(!VE_FAT()) return;
+  const [ini, fim, lbl] = fatPeriodo();
+  if(fatFonte(ini, fim) === "hist"){
+    const [a0, m0, a1, m1] = [+ini.slice(0, 4), +ini.slice(5, 7), +fim.slice(0, 4), +fim.slice(5, 7)];
+    const L = FAT_HIST.linhas.filter(l => l.tec === t && l.ano * 100 + l.mes >= a0 * 100 + m0 && l.ano * 100 + l.mes <= a1 * 100 + m1);
+    const por = {}; for(const l of L){ const p = por[l.predio] = por[l.predio] || { n: 0, v: 0 }; p.n++; p.v += l.v; }
+    const tot = L.reduce((s, l) => s + l.v, 0);
+    openSheet("Faturação — " + esc(fatNome(t)), `<div class="muted" style="margin-bottom:10px">${esc(lbl)} · números do Excel</div>
+      <div class="stats"><div class="stat"><b>${eur(tot)}</b><span>Total</span></div><div class="stat"><b>${L.length}</b><span>Ocorrências</span></div><div class="stat"><b>${eur(L.length ? tot / L.length : 0)}</b><span>Média por ocorrência</span></div><div class="stat"><b>${Object.keys(por).length}</b><span>Prédios</span></div></div>
+      <h3>Por prédio</h3><div class="panel">${Object.entries(por).sort((a, b) => b[1].v - a[1].v).map(([p, x]) => `<div class="srow"><span>${esc(p)} <small class="muted">· ${x.n}×</small></span><span class="mono">${eur(x.v)}</span></div>`).join("") || '<div class="muted">Sem linhas.</div>'}</div>
+      <div class="actions"><span class="sp"></span><button class="btn" onclick="closeSheet()">Fechar</button></div>`);
+    return;
+  }
   const os = fatOrdens(ini, fim).filter(o => (o.tecnico || "") === t).sort((a, b) => b.concluida.localeCompare(a.concluida));
   const s = fatSoma(os); const f = FAT_H.k === ini + "|" + fim ? FAT_H.por[t] : null;
   if(f){ s.mo = r2(s.mo + f.v); s.min += f.min; s.tot = r2(s.tot + f.v); }
   const folha = fatHorasFolha(t) && !s.mo && !f;
-  openSheet("Faturação — " + esc(t ? nm(t) || "—" : "Sem técnico"), `
+  openSheet("Faturação — " + esc(fatNome(t)), `
     <div class="muted" style="margin-bottom:10px">${esc(lbl)} · ${fmtDate(ini)} a ${fmtDate(fim)}</div>
     <div class="stats">
       <div class="stat"><b>${folha ? "—" : eur(s.mo)}</b><span>Horas · ${folha ? "na folha" : fatTempo(s.min)}</span></div>
-      <div class="stat"><b>${eur(s.mat)}</b><span>Material</span></div>
       <div class="stat"><b>${eur(s.desl + s.ex)}</b><span>Deslocações e extras</span></div>
-      <div class="stat"><b>${eur(s.tot)}</b><span>Total · ${s.n} ordens</span></div>
+      <div class="stat"><b>${eur(s.tot)}</b><span>Total faturado · ${s.n} ordens</span></div>
+      <div class="stat"><b>${eur(s.mat)}</b><span>Material (à parte)</span></div>
     </div>
     ${f ? `<h3>Folha de horas</h3><div class="panel"><div class="srow" style="cursor:pointer" onclick="closeSheet();abrirFolha('${esc(t)}')"><span>${fatTempo(f.min)} na folha</span><span class="muted">abrir ›</span></div>
       <div class="srow"><span>Faturado ao prédio <small class="muted">(${eur(S.tarifas.hora)}/h)</small></span><span class="mono">${eur(f.v)}</span></div>
@@ -4097,6 +4222,8 @@ async function doPendPrint(){
    STOCK — só para quem tem acesso (perfis.ve_stock)
    ===================================================================== */
 const VE_STOCK = () => IS_ADMIN && !!(S.equipa[ME] || {}).veStock;
+// Faturação: o dono (ve_stock) e os administrativos a quem a partilhou (ve_fat)
+const VE_FAT = () => VE_STOCK() || (IS_ADMIN && !!(S.equipa[ME] || {}).veFat);
 const TIPOS_MOV = { inicial:"Stock inicial", compra:"Compra", carga:"Carga p/ carrinha", devolucao:"Devolução", transferencia:"Transferência", ajuste:"Ajuste", servico:"Aplicado em obra" };
 let stkLoc = "", stkMovF = "", stkPer = "mes", stkTipo = "servico";
 const GRUPOS_MOV = [["servico","Saídas p/ obra",["servico"]],["carga","Cargas",["carga"]],["compra","Compras",["compra","inicial"]],["mov","Devoluções e transferências",["devolucao","transferencia"]],["ajuste","Ajustes",["ajuste"]],["","Todos",null]];
@@ -5563,6 +5690,7 @@ function openPessoaNovo(id){
       <button type="button" class="pf-row" onclick="resetPw('${id}')"><span class="ic c-grey"><i class=ico-lock></i></span><span class=t><b>Repor palavra-passe</b></span><span class="chev">›</span></button>
       ${!self && IS_ADMIN && x.papel !== "admin" ? tog("setSoRegMat", x.soRegistaMaterial, "Só regista material", "sem tempo, notas nem fotos") : ""}
       ${!self && VE_STOCK() ? tog("setVePlano", x.vePlano, "Partilhar o Plano", x.papel === "admin" ? "vê o separador Plano" : "vê «O meu dia» no Início") : ""}
+      ${!self && VE_STOCK() && x.papel === "admin" ? tog("setVeFat", x.veFat, "Partilhar a Faturação", "vê o separador Faturação (sem o que o Jorge Meireles recebe)") : ""}
       ${!self && VE_STOCK() ? tog("setOculto", x.oculto, "Conta de teste", "só eu vejo esta pessoa") : ""}</div>
     ${self ? "" : `<button class="cdel" ${x.ativo ? "" : 'style="color:var(--green)"'} data-label="${x.ativo ? "Desativar conta" : "Reativar conta"}" onclick="${x.ativo ? `openDesativar('${id}')` : `armDelete(this,()=>setAtivo('${id}',true))`}">${x.ativo ? "Desativar conta" : "Reativar conta"}</button>`}
     <div class="ofoot"><button class="btn" onclick="closeSheet()">Cancelar</button><button class="btn pri" onclick="savePessoa('${id}')">Guardar</button></div>`);
@@ -5601,7 +5729,7 @@ function dadosPanelNovo(){
     <div class="mini">O Supabase suspende projetos gratuitos sem uso durante uma semana — em férias, abra a app pelo menos uma vez por semana.</div>`;
 }
 
-Object.assign(window, { openFatTec, pTog, dcSet, dcOutra, dcAbrir, dcMud, qStep, chipPick, zVer, mvJuntar, mvQ, mvQset, mvPreco, ftFiltro, rqResumo, rqVer, bSemana, notifsTodasLidas, rcConta, hAgora, openCondoFiltro, cf2Lista, openOrdensMais, openPrintMenu, otSecToggle, agLimparArm, openOt, openFolhaOc, focFechar, focNaoE, setSemCusto, setAcomp, openEqSec, openPainelCondo, openTile, updOt, ctPrintLoc, openLocStock, openStockTudo, openMovs, mvSet, mvMais, openRegContagem, rcSet, rcRever, rcGuardar, openContagem, ctTog, ctSet, printContagem, rqVoltar, openLotacao, guardarLotacao, mrSemana, openMinhaReq, printMinhaReq, openRequisicao, entregarRequisicao, printRequisicao, rqMudar, rqSemana, rqSet, cdmPor, agTec, agSugerir, agLimpar, agSemana, agSel, agPor, agCelula, agTirar, agDrop, agNaoAbrir, agNaoGuardar, agMarcar, agMarcarTipo, agMarcarGuardar, agMarcarTirar, condoSync, condoAbrir, avalAbrir, pedirOrc, setOrc, orcAprovar, orcRecusarAbrir, orcRecusar, fhModo, fhTog, fhDia, fhApagarSel, ftProcurar, jtAbrir, fecharTratada, openFecharTratadas, ftDesenhar, ftUma, ftTodas, ftFechar, markNotifsRead, batchUma, batchGrupo, batchTodas, go, tarefaRapida, setFolhaVer, printSemana, printPeriodo, fecharFolha, abrirFolha, openHora, hTot, guardarHora, apagarHora, openFolha, printFolha, openDeclaracao, printDeclaracao, setFolhaHoras, fhMover, mpkAbrir, mpkLista, mpkEscolher, geoInfo, geoAqui, guardarAqui, detetarPredio, mudarLocalMeteo, procLocalMeteo, escolherLocalMeteo, usarLocalizacaoMeteo, togAlmoco, mudarForn, procCondoF, sugMat, verPredio, openResumos, svcTab, setSoRegMat, poeServico, cdmVoltar, naoTerminado, setFalta, horaDia, limparHoras, tirarDia, maisDia, twDiasMud, onTempo, ajudaNotificacoes, origemEntrega, verAcessos, abrirAcessos, escolherCondo, setOculto, openDesativar, desativarPassar, setZonaResp, passarZona, atribuirPorZona, armMat, togMat, onGrpSel, mudarGrupo, empresaTexto, empresaGuardar, empresaLogo, openEntrega, apagarEntrega, confirmarApagarEntrega, guiaPronta, render, renderListOnly, openSheet, closeSheet, armDelete, filterCondoSel, onCondoChange,
+Object.assign(window, { openFatTec, fatPasso, setVeFat, pTog, dcSet, dcOutra, dcAbrir, dcMud, qStep, chipPick, zVer, mvJuntar, mvQ, mvQset, mvPreco, ftFiltro, rqResumo, rqVer, bSemana, notifsTodasLidas, rcConta, hAgora, openCondoFiltro, cf2Lista, openOrdensMais, openPrintMenu, otSecToggle, agLimparArm, openOt, openFolhaOc, focFechar, focNaoE, setSemCusto, setAcomp, openEqSec, openPainelCondo, openTile, updOt, ctPrintLoc, openLocStock, openStockTudo, openMovs, mvSet, mvMais, openRegContagem, rcSet, rcRever, rcGuardar, openContagem, ctTog, ctSet, printContagem, rqVoltar, openLotacao, guardarLotacao, mrSemana, openMinhaReq, printMinhaReq, openRequisicao, entregarRequisicao, printRequisicao, rqMudar, rqSemana, rqSet, cdmPor, agTec, agSugerir, agLimpar, agSemana, agSel, agPor, agCelula, agTirar, agDrop, agNaoAbrir, agNaoGuardar, agMarcar, agMarcarTipo, agMarcarGuardar, agMarcarTirar, condoSync, condoAbrir, avalAbrir, pedirOrc, setOrc, orcAprovar, orcRecusarAbrir, orcRecusar, fhModo, fhTog, fhDia, fhApagarSel, ftProcurar, jtAbrir, fecharTratada, openFecharTratadas, ftDesenhar, ftUma, ftTodas, ftFechar, markNotifsRead, batchUma, batchGrupo, batchTodas, go, tarefaRapida, setFolhaVer, printSemana, printPeriodo, fecharFolha, abrirFolha, openHora, hTot, guardarHora, apagarHora, openFolha, printFolha, openDeclaracao, printDeclaracao, setFolhaHoras, fhMover, mpkAbrir, mpkLista, mpkEscolher, geoInfo, geoAqui, guardarAqui, detetarPredio, mudarLocalMeteo, procLocalMeteo, escolherLocalMeteo, usarLocalizacaoMeteo, togAlmoco, mudarForn, procCondoF, sugMat, verPredio, openResumos, svcTab, setSoRegMat, poeServico, cdmVoltar, naoTerminado, setFalta, horaDia, limparHoras, tirarDia, maisDia, twDiasMud, onTempo, ajudaNotificacoes, origemEntrega, verAcessos, abrirAcessos, escolherCondo, setOculto, openDesativar, desativarPassar, setZonaResp, passarZona, atribuirPorZona, armMat, togMat, onGrpSel, mudarGrupo, empresaTexto, empresaGuardar, empresaLogo, openEntrega, apagarEntrega, confirmarApagarEntrega, guiaPronta, render, renderListOnly, openSheet, closeSheet, armDelete, filterCondoSel, onCondoChange,
   doLogin, logout, enablePush, openPerfil, openPerfilDados, openPerfilAss, openPerfilPw, savePerfil, changePw, newUser, createUser, openPessoa, savePessoa, resetPw, setAtivo, copyText,
   exportJSON, exportCSV, openNotifs, editCondo, saveCondo, delCondo, openCondo, editEquip, saveEquip, delEquip, openEquip,
   editPlan, savePlan, openPlan, genFromPlan, editOt, saveOt, assignOt, setEstado, toggleCk, addPart, rmPart, onNotes, onTempo,
@@ -5612,3 +5740,4 @@ Object.defineProperty(window, "techF", { get: () => techF, set: v => { techF = v
 Object.defineProperty(window, "q", { get: () => q, set: v => { q = v; } });
 
 start();
+for(const [k, g, st] of [["fatModo", () => fatModo, v => { fatModo = v; }], ["fatMes", () => fatMes, v => { fatMes = v; }], ["fatAno", () => fatAno, v => { fatAno = v; }], ["fatTeste", () => fatTeste, v => { fatTeste = v; }]]) Object.defineProperty(window, k, { get: g, set: st });
