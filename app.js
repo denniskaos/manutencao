@@ -478,7 +478,8 @@ function onPartSel(v){ const a = $("#p_nome"); if(!a) return; a.style.display = 
 const EUR = new Intl.NumberFormat("pt-PT", { style: "currency", currency: "EUR" });
 const eur = v => EUR.format(Number(v) || 0);
 const unitPrice = x => (x.p !== undefined && x.p !== "" && x.p !== null) ? Number(x.p) : (x.c && S.precos[x.c] !== undefined ? S.precos[x.c] : null);
-const lineTotal = x => { const u = unitPrice(x); return u === null ? null : u * (Number(x.q) || 0); };
+// material comprado com fatura própria: não se fatura nem se lança no Gecond (vale 0 nas contas)
+const lineTotal = x => { if(x.f) return 0; const u = unitPrice(x); return u === null ? null : u * (Number(x.q) || 0); };
 const partsTotal = pc => pc.reduce((t, x) => t + (lineTotal(x) || 0), 0);
 const parsePrice = v => { const n = parseFloat(String(v).replace(/\s|€/g, "").replace(",", ".")); return isNaN(n) ? null : Math.round(n * 100) / 100; };
 const nDesloc = o => (o.deslocacoes === "" || o.deslocacoes === undefined || o.deslocacoes === null) ? 1 : Number(o.deslocacoes) || 0;
@@ -1227,7 +1228,7 @@ function viewEquipa(){
   const sec = (tit, l) => l.length ? `<section class="psec"><h3>${tit} <span>${l.length}</span></h3><div class="mvg">${l.map(card).join("")}</div></section>` : "";
   const st = (k, ic, tt, sub) => `<button class="mvb tile" onclick="${k}"><i class="ico-${ic}"></i><span><b>${tt}</b><small>${sub}</small></span></button>`;
   const uc = ultimaCopia();
-  return `<div class="pnov ordn"><h2>Equipa <button class="btn pri sm" onclick="newUser()">+ Novo utilizador</button></h2>
+  return `<div class="pnov ordn"><h2>Equipa ${VE_STOCK() ? `<button class="btn pri sm" onclick="newUser()">+ Novo utilizador</button>` : ""}</h2>
   <div class="pgrid">${sec("Técnicos", tec)}${sec("Administrativos", adm)}${sec("Desativados", des)}</div>
   <section class="psec" style="margin-top:6px"><h3>Definições</h3><div class="mvg">
     ${VE_STOCK() ? st("verAcessos()", "lock", "Acessos à app", "só eu vejo") : ""}
@@ -1238,7 +1239,7 @@ function viewEquipa(){
 }
 function viewEquipaVelha(){
   const all = pessoas(); const ots = Object.values(S.ots); const t = today();
-  return `<h2>Equipa <button class="btn pri sm" onclick="newUser()">+ Novo utilizador</button></h2>
+  return `<h2>Equipa ${VE_STOCK() ? `<button class="btn pri sm" onclick="newUser()">+ Novo utilizador</button>` : ""}</h2>
   <div class="eqgrid">${all.slice().sort((a,b)=>(b.ativo?1:0)-(a.ativo?1:0)).map(x => {
     const mine = ots.filter(o => o.tecnico === x.id);
     const pend = mine.filter(o => ativa(o)).length;
@@ -1674,6 +1675,7 @@ async function callUsers(body){
   return data;
 }
 function newUser(){
+  if(!GERE_CONTAS()) return;
   openSheet("Novo utilizador", `
     <label class="f"><span>Nome *</span><input id="u_nome" placeholder="Ex.: João Silva"></label>
     <label class="f"><span>E-mail *</span><input id="u_email" type="email" placeholder="usado para entrar na aplicação"></label>
@@ -1699,7 +1701,20 @@ function showCredentials(nome, email, password, telefone){
     <div class="actions" style="margin-top:12px">${telefone ? waBtn(telefone, txt, "Enviar por WhatsApp") : ""}<button class="btn" onclick="copyText(${esc(JSON.stringify(txt))})">Copiar</button><span class="sp"></span><button class="btn" onclick="closeSheet()">Fechar</button></div>`);
 }
 async function copyText(t){ try{ await navigator.clipboard.writeText(t); toast("Copiado."); }catch(e){ toast("Não foi possível copiar."); } }
+// Só o dono (quem vê o Stock = o Daniel) gere as contas dos outros: dados, perfil, palavra-passe, desativar.
+// Os outros administrativos só veem a ficha; cada um muda a sua palavra-passe em "O meu perfil".
+const GERE_CONTAS = () => VE_STOCK();
+function pessoaSoVer(id){
+  const x = S.equipa[id]; if(!x) return;
+  openSheet(esc(x.nome), `<div class="pf-list" style="margin-bottom:12px">
+      <div class="pf-row"><span class=t><span>Perfil</span><b>${x.papel === "admin" ? "Administrativo" : "Técnico"}${x.ativo ? "" : " · conta desativada"}</b></span></div>
+      ${x.telefone ? `<div class="pf-row"><span class=t><span>Telemóvel</span><b>${esc(x.telefone)}</b></span></div>` : ""}
+      <div class="pf-row"><span class=t><span>E-mail de entrada</span><b>${esc(x.email || "")}</b></span></div></div>
+    <div class="muted" style="font-size:13px">${id === ME ? "Para mudar os seus dados ou a palavra-passe, use O meu perfil." : "Só o Daniel pode mudar as contas de outras pessoas."}</div>
+    <div class="actions"><span class="sp"></span>${id === ME ? `<button class="btn" onclick="closeSheet();openPerfil()">O meu perfil</button>` : ""}<button class="btn pri" onclick="closeSheet()">Fechar</button></div>`);
+}
 function openPessoa(id){
+  if(!GERE_CONTAS()) return pessoaSoVer(id);
   return openPessoaNovo(id);
 }
 async function setTarTec(id){
@@ -1711,6 +1726,7 @@ async function setTarTec(id){
   S.tarTec[id] = { hora1: h1, hora: h }; render(); toast("Tarifa guardada.");
 }
 async function savePessoa(id){
+  if(!GERE_CONTAS()) return;
   const x = S.equipa[id]; const nome = val("e_nome"), telefone = val("e_tel"); const papel = id === ME ? x.papel : val("e_papel");
   if(!nome){ toast("Indique o nome."); return; }
   const { error } = await sb.from("perfis").update({ nome, telefone, papel }).eq("id", id);
@@ -1718,6 +1734,7 @@ async function savePessoa(id){
   S.equipa[id] = { ...x, nome, telefone, papel }; closeSheet(); render(); toast("Guardado.");
 }
 async function resetPw(id){
+  if(!GERE_CONTAS()) return;
   const x = S.equipa[id]; const pw = randPw();
   try{ await callUsers({ acao: "repor", user_id: id, password: pw }); showCredentials(x.nome, x.email, pw, x.telefone); }
   catch(e){ toast(e.message); }
@@ -2151,7 +2168,7 @@ async function setFolhaHoras(id, v){
   S.equipa[id] = { ...S.equipa[id], folhaHoras: v }; closeSheet(); render(); toast(v ? nm(id) + " passa a ter folha de horas." : "Folha de horas desligada para " + nm(id) + ".");
 }
 async function setSoRegMat(id, v){
-  if(!IS_ADMIN) return;
+  if(!VE_STOCK()) return;
   const { error } = await sb.from("perfis").update({ so_regista_material: v }).eq("id", id);
   if(error){ if(/so_regista_material/.test(error.message || "")) toast("Falta preparar a base de dados (ficheiro SO_MATERIAL)."); else writeErr(error); return; }
   S.equipa[id] = { ...S.equipa[id], soRegistaMaterial: v }; closeSheet(); render();
@@ -2180,6 +2197,7 @@ async function setOculto(id, oculto){
   S.equipa[id] = { ...S.equipa[id], oculto }; closeSheet(); render(); toast(oculto ? "Só a sua conta vê esta pessoa." : "Esta pessoa volta a ser visível para todos.");
 }
 async function setAtivo(id, ativo){
+  if(!GERE_CONTAS()) return;
   try{ await callUsers({ acao: "ativo", user_id: id, ativo }); S.equipa[id] = { ...S.equipa[id], ativo }; closeSheet(); render(); toast(ativo ? "Conta reativada." : "Conta desativada."); }
   catch(e){ toast(e.message); }
 }
@@ -3009,6 +3027,13 @@ async function fatCarregarHist(){
   }catch(e){ console.warn("fat hist", e); FAT_HIST = { ok: false, erro: true, a: true, linhas: [], mes: {} }; }
   if(tab === "fat") render();
 }
+// volta a ler o Excel (ex.: depois de carregar o Excel final do mês), a folha de horas e as ordens, sem fechar a app
+async function fatAtualizar(){
+  const b = document.getElementById("fat_atu"); if(b){ b.disabled = true; b.textContent = "A atualizar…"; }
+  FAT_HIST = { ok: false, erro: false, a: false, linhas: [], mes: {} }; FAT_H = { k: "", ok: false, por: {} }; FAT_CORES = null;
+  try{ await refreshQuiet(); await fatCarregarHist(); }catch(e){ console.warn("fat atualizar", e); }
+  render(); toast(FAT_HIST.erro ? "Não foi possível atualizar. Tente de novo." : "Faturação atualizada.");
+}
 const fatNome = t => !t ? "Sem técnico" : t.startsWith("h:") ? t.slice(2) : (nm(t) || "—");
 const fatIni = t => fatNome(t).split(/\s+/).filter(Boolean).slice(0, 2).map(x => x[0]).join("").toUpperCase() || "—";
 const FAT_COR = ["#e8892b","#2c6aa0","#2f7d4f","#7a4fb3","#c8412f","#0f8b8d","#d0458a","#5c6670"];
@@ -3165,7 +3190,7 @@ function viewFat(){
   return `<div class="pnov fx"><h2>Faturação</h2>
     <div class="fx-per"><div class="seg2">${[["mes","Mês"],["ano","Ano"]].map(([k, l]) => `<button class="${fatModo === k ? "on" : ""}" onclick="fatModo='${k}';render()">${l}</button>`).join("")}</div>
       <div class="fx-step"><button onclick="fatPasso(-1)" aria-label="Anterior">‹</button><b>${esc(lbl)}</b><button onclick="fatPasso(1)" aria-label="Seguinte">›</button></div>
-      <button class="btn sm fx-print" onclick="printFat()"><i class=ico-print></i>Imprimir</button></div>
+      <button class="btn sm fx-print" id="fat_atu" onclick="fatAtualizar()">↻ Atualizar</button><button class="btn sm fx-print" onclick="printFat()"><i class=ico-print></i>Imprimir</button></div>
     ${aviso}${hero}
     ${D.rows.length ? `<div class="fx-grid">${D.rows.map(card).join("")}</div>` : `<div class="list">${emptyBox("Sem faturação neste período.")}</div>`}
     ${anoHtml}
@@ -3800,6 +3825,7 @@ const MESES_PT = ["Janeiro","Fevereiro","Março","Abril","Maio","Junho","Julho",
 const RUB_MANUT = "Manutenção Geral;Manutenção;Manutenção Habitacional;Manutenção Interior";
 const fornServico = tec => { const n = nm(tec) || ""; return /duarte/i.test(n) ? "Acolhedor & Pratico (Vídeos-porteiros)" : /meireles/i.test(n) ? "Jorge Meireles" : "Acolhedor & Pratico - Unipessoal Lda"; };
 function matDestino(x){ // para onde vai cada material no Gecond
+  if(x.f) return { compra: true, forn: x.fo || "", desc: x.n || "material" };   // comprado com fatura própria: nunca se lança aqui
   const m = S.mat[x.c] || { codigo: x.c || "", nome: x.n || "" }; const g = grupoMat(m); const t = ((x.c || "") + " " + (x.n || "")).toUpperCase();
   if(g === "Limpeza") return { forn: "Ibéria Higiene", rub: "Produtos de limpeza;Produtos Limpeza;Limpeza;" + RUB_MANUT, desc: "Produtos de limpeza" };
   if(/FOCO|FOCUS/.test(t)) return { forn: "Bifase", rub: RUB_MANUT, desc: "Fornecimento de Focus Led" };
@@ -4656,7 +4682,7 @@ function agNaoGuardar(id){
 
 /* =====================================================================
    v264 — submenus redesenhados (design novo para todos desde 17/12/2026;
-   o design antigo foi apagado na v282).
+   o design antigo foi apagado na v283).
    ===================================================================== */
 // texto todo em maiúsculas (vem assim do Gecond) passa a letra normal
 const casoNormal = s => { s = String(s || ""); if(!/[A-ZÁÉÍÓÚ]/.test(s) || s !== s.toUpperCase()) return s;
@@ -5179,7 +5205,7 @@ function openPessoaNovo(id){
     <div class="pf-list" style="margin-bottom:12px">
       <div class="pf-row"><span class=t><span>E-mail de entrada</span><b>${esc(x.email || "")}</b></span></div>
       <button type="button" class="pf-row" onclick="resetPw('${id}')"><span class="ic c-grey"><i class=ico-lock></i></span><span class=t><b>Repor palavra-passe</b></span><span class="chev">›</span></button>
-      ${!self && IS_ADMIN && x.papel !== "admin" ? tog("setSoRegMat", x.soRegistaMaterial, "Só regista material", "sem tempo, notas nem fotos") : ""}
+      ${!self && VE_STOCK() && x.papel !== "admin" ? tog("setSoRegMat", x.soRegistaMaterial, "Só regista material", "sem tempo, notas nem fotos") : ""}
       ${!self && VE_STOCK() ? tog("setVePlano", x.vePlano, "Partilhar o Plano", x.papel === "admin" ? "vê o separador Plano" : "vê «O meu dia» no Início") : ""}
       ${!self && VE_STOCK() && x.papel === "admin" ? tog("setVeFat", x.veFat, "Partilhar a Faturação", "vê o separador Faturação (sem o que o Jorge Meireles recebe)") : ""}
       ${!self && VE_STOCK() ? tog("setOculto", x.oculto, "Conta de teste", "só eu vejo esta pessoa") : ""}</div>
@@ -5220,7 +5246,7 @@ function dadosPanelNovo(){
     <div class="mini">O Supabase suspende projetos gratuitos sem uso durante uma semana — em férias, abra a app pelo menos uma vez por semana.</div>`;
 }
 
-Object.assign(window, { openFatTec, fatPasso, setVeFat, printFat, pTog, dcSet, dcOutra, dcAbrir, dcMud, qStep, chipPick, zVer, mvJuntar, mvQ, mvQset, mvPreco, ftFiltro, rqResumo, rqVer, bSemana, notifsTodasLidas, rcConta, hAgora, openCondoFiltro, cf2Lista, openOrdensMais, openPrintMenu, otSecToggle, agLimparArm, openOt, openFolhaOc, focFechar, focNaoE, setSemCusto, setAcomp, openEqSec, openPainelCondo, openTile, updOt, ctPrintLoc, openLocStock, openStockTudo, openMovs, mvSet, mvMais, openRegContagem, rcSet, rcRever, rcGuardar, openContagem, ctTog, ctSet, printContagem, rqVoltar, openLotacao, guardarLotacao, mrSemana, openMinhaReq, printMinhaReq, openRequisicao, entregarRequisicao, printRequisicao, rqMudar, rqSemana, rqSet, cdmPor, agTec, agSugerir, agLimpar, agSemana, agSel, agPor, agCelula, agTirar, agDrop, agNaoAbrir, agNaoGuardar, agMarcar, agMarcarTipo, agMarcarGuardar, agMarcarTirar, condoSync, condoAbrir, avalAbrir, pedirOrc, setOrc, orcAprovar, orcRecusarAbrir, orcRecusar, fhModo, fhTog, fhDia, fhApagarSel, ftProcurar, jtAbrir, fecharTratada, openFecharTratadas, ftDesenhar, ftUma, ftTodas, ftFechar, markNotifsRead, batchUma, batchGrupo, batchTodas, go, tarefaRapida, setFolhaVer, printSemana, printPeriodo, fecharFolha, abrirFolha, openHora, hTot, guardarHora, apagarHora, openFolha, printFolha, openDeclaracao, printDeclaracao, setFolhaHoras, fhMover, mpkAbrir, mpkLista, mpkEscolher, geoInfo, geoAqui, guardarAqui, detetarPredio, mudarLocalMeteo, procLocalMeteo, escolherLocalMeteo, usarLocalizacaoMeteo, togAlmoco, mudarForn, procCondoF, sugMat, verPredio, openResumos, svcTab, setSoRegMat, poeServico, cdmVoltar, naoTerminado, setFalta, horaDia, limparHoras, tirarDia, maisDia, twDiasMud, onTempo, ajudaNotificacoes, origemEntrega, verAcessos, abrirAcessos, escolherCondo, setOculto, openDesativar, desativarPassar, setZonaResp, passarZona, atribuirPorZona, armMat, togMat, onGrpSel, mudarGrupo, empresaTexto, empresaGuardar, empresaLogo, openEntrega, apagarEntrega, confirmarApagarEntrega, guiaPronta, render, renderListOnly, openSheet, closeSheet, armDelete, filterCondoSel, onCondoChange,
+Object.assign(window, { openFatTec, fatPasso, fatAtualizar, setVeFat, printFat, pTog, dcSet, dcOutra, dcAbrir, dcMud, qStep, chipPick, zVer, mvJuntar, mvQ, mvQset, mvPreco, ftFiltro, rqResumo, rqVer, bSemana, notifsTodasLidas, rcConta, hAgora, openCondoFiltro, cf2Lista, openOrdensMais, openPrintMenu, otSecToggle, agLimparArm, openOt, openFolhaOc, focFechar, focNaoE, setSemCusto, setAcomp, openEqSec, openPainelCondo, openTile, updOt, ctPrintLoc, openLocStock, openStockTudo, openMovs, mvSet, mvMais, openRegContagem, rcSet, rcRever, rcGuardar, openContagem, ctTog, ctSet, printContagem, rqVoltar, openLotacao, guardarLotacao, mrSemana, openMinhaReq, printMinhaReq, openRequisicao, entregarRequisicao, printRequisicao, rqMudar, rqSemana, rqSet, cdmPor, agTec, agSugerir, agLimpar, agSemana, agSel, agPor, agCelula, agTirar, agDrop, agNaoAbrir, agNaoGuardar, agMarcar, agMarcarTipo, agMarcarGuardar, agMarcarTirar, condoSync, condoAbrir, avalAbrir, pedirOrc, setOrc, orcAprovar, orcRecusarAbrir, orcRecusar, fhModo, fhTog, fhDia, fhApagarSel, ftProcurar, jtAbrir, fecharTratada, openFecharTratadas, ftDesenhar, ftUma, ftTodas, ftFechar, markNotifsRead, batchUma, batchGrupo, batchTodas, go, tarefaRapida, setFolhaVer, printSemana, printPeriodo, fecharFolha, abrirFolha, openHora, hTot, guardarHora, apagarHora, openFolha, printFolha, openDeclaracao, printDeclaracao, setFolhaHoras, fhMover, mpkAbrir, mpkLista, mpkEscolher, geoInfo, geoAqui, guardarAqui, detetarPredio, mudarLocalMeteo, procLocalMeteo, escolherLocalMeteo, usarLocalizacaoMeteo, togAlmoco, mudarForn, procCondoF, sugMat, verPredio, openResumos, svcTab, setSoRegMat, poeServico, cdmVoltar, naoTerminado, setFalta, horaDia, limparHoras, tirarDia, maisDia, twDiasMud, onTempo, ajudaNotificacoes, origemEntrega, verAcessos, abrirAcessos, escolherCondo, setOculto, openDesativar, desativarPassar, setZonaResp, passarZona, atribuirPorZona, armMat, togMat, onGrpSel, mudarGrupo, empresaTexto, empresaGuardar, empresaLogo, openEntrega, apagarEntrega, confirmarApagarEntrega, guiaPronta, render, renderListOnly, openSheet, closeSheet, armDelete, filterCondoSel, onCondoChange,
   doLogin, logout, enablePush, openPerfil, openPerfilDados, openPerfilAss, openPerfilPw, savePerfil, changePw, newUser, createUser, openPessoa, savePessoa, resetPw, setAtivo, copyText,
   exportJSON, exportCSV, openNotifs, editCondo, saveCondo, delCondo, openCondo, editEquip, saveEquip, delEquip, openEquip,
   editPlan, savePlan, openPlan, genFromPlan, editOt, saveOt, assignOt, setEstado, toggleCk, addPart, rmPart, onNotes, onTempo,
