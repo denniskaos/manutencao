@@ -558,6 +558,7 @@ const ICONS = {
   stock:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 8l9-5 9 5v8l-9 5-9-5z"/><path d="M3 8l9 5 9-5M12 13v8"/></svg>',
   folha:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>',
   minhas:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="7.5" r="3.5"/><path d="M5 20.5c.8-3.6 3.6-5.5 7-5.5s6.2 1.9 7 5.5"/></svg>',
+  fat:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17.5 6.5A7 7 0 1 0 17.5 17.5M4 10.5h9M4 13.5h9"/></svg>',
   equipa:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20a6.5 6.5 0 0 1 13 0M16 4.5a3.5 3.5 0 0 1 0 7M18 14.5a6.5 6.5 0 0 1 3.5 5.5"/></svg>'
 };
 // atalho só para o Daniel: folha de horas do Jorge Meireles
@@ -577,7 +578,7 @@ function atalhoMeireles(){
 // administrativo com ordens em aberto atribuídas a si (ex.: Nelson, elevadores): separador próprio para não as procurar no meio das dos técnicos
 const minhasAdm = () => IS_ADMIN && Object.values(S.ots || {}).some(o => o.tecnico === ME && ativa(o));
 const tabsFor = () => IS_ADMIN
-  ? [["inicio","Início"],["ordens","Ordens"],...(minhasAdm() ? [["minhas","As minhas"]] : []),...(PREV_ON ? [["prev","Preventiva"]] : []),["condos","Condomínios"],...(VE_STOCK() ? [["stock","Stock"]] : []),...(VE_PLANO() ? [["plano","Plano"]] : []),["equipa","Equipa"]]
+  ? [["inicio","Início"],["ordens","Ordens"],...(minhasAdm() ? [["minhas","As minhas"]] : []),...(PREV_ON ? [["prev","Preventiva"]] : []),["condos","Condomínios"],...(VE_STOCK() ? [["stock","Stock"],["fat","Faturação"]] : []),...(VE_PLANO() ? [["plano","Plano"]] : []),["equipa","Equipa"]]
   : [["inicio","Hoje"],["ordens","As minhas"],["condos","Condomínios"]];
 function go(t){
   if(t !== "inicio" && !tabHist){ try{ history.pushState({ tab: 1 }, ""); tabHist = true; }catch(e){} }
@@ -593,7 +594,7 @@ function renderNav(){
   fitNav();
 }
 /* Encolhe as letras do menu até todos os nomes caberem (o número de separadores muda de pessoa para pessoa) */
-const NAV_CURTO = { "Condomínios": "Prédios" };
+const NAV_CURTO = { "Condomínios": "Prédios", "Faturação": "Fatur." };
 function fitNav(){
   const bs = [...document.querySelectorAll("#nav button")]; if(!bs.length) return;
   const ls = bs.map(b => b.querySelector(".nl")).filter(Boolean);
@@ -1553,10 +1554,10 @@ function render(){
   setTimeout(natalMensagem, 600);
   if((!IS_ADMIN || !PREV_ON) && tab === "prev") tab = "inicio";
   if(!IS_ADMIN && tab === "equipa") tab = "inicio";
-  if(tab === "stock" && !VE_STOCK()) tab = "inicio";
+  if((tab === "stock" || tab === "fat") && !VE_STOCK()) tab = "inicio";
   if(tab === "plano" && !(IS_ADMIN && VE_PLANO())) tab = "inicio";
   if(tab === "minhas" && !minhasAdm()) tab = IS_ADMIN ? "ordens" : "inicio";
-  const v = {inicio:viewInicio, ordens:viewOrdens, minhas:viewMinhasAdm, prev:viewPrev, condos:viewCondos, equipa:viewEquipa, stock:viewStock, plano:viewPlano}[tab];
+  const v = {inicio:viewInicio, ordens:viewOrdens, minhas:viewMinhasAdm, prev:viewPrev, condos:viewCondos, equipa:viewEquipa, stock:viewStock, fat:viewFat, plano:viewPlano}[tab];
   const active = document.activeElement && document.activeElement.tagName === "INPUT" && document.activeElement.classList.contains("search");
   $("#app").innerHTML = v();
   if(active){ const s = $("input.search"); if(s){ s.focus(); s.setSelectionRange(s.value.length, s.value.length); } }
@@ -3221,6 +3222,59 @@ function openResumos(k){
     <h3>Prédios com mais ocorrências</h3><div class="panel">${lin(porPredio, k => esc(cName(k)), k => `verPredio('${k}')`)}</div>
     ${cars}
     <div class="muted" style="margin-top:6px">Toque num técnico ou num prédio para ver essas ordens.</div>
+    <div class="actions"><span class="sp"></span><button class="btn" onclick="closeSheet()">Fechar</button></div>`);
+}
+/* ---------- Faturação por técnico (só para quem vê o Stock = o Daniel): horas e material à parte ---------- */
+let fatPer = "mes";
+// ordens fechadas no período que contam para faturação (sem externas, sem custo, já tratadas)
+function fatOrdens(ini, fim){
+  return Object.values(S.ots).filter(o => o.estado === "concluida" && o.concluida && o.concluida >= ini && o.concluida <= fim && !isExt(o) && !o.jaTratada && o.semCusto !== true);
+}
+function fatSoma(os){
+  const a = { n: 0, min: 0, mo: 0, mat: 0, nd: 0, desl: 0, ex: 0, tot: 0, so: 0 };
+  for(const o of os){ const v = valores(o); a.n++; a.mo += v.mo; a.mat += v.mat; a.nd += v.nd; a.desl += v.desl; a.ex += v.ex; a.tot += v.total; if(v.so) a.so++; else a.min += Number(o.tempo) || 0; }
+  for(const k of ["mo", "mat", "desl", "ex", "tot"]) a[k] = r2(a[k]); return a;
+}
+const fatTempo = m => Math.floor(m / 60) + " h" + (m % 60 ? " " + pad(m % 60) : "");
+const fatHorasFolha = t => { const e = S.equipa[t] || {}; return !!(e.folhaHoras || e.soRegistaMaterial); };
+function viewFat(){
+  if(!VE_STOCK()) return emptyBox("Sem acesso.");
+  const [ini, fim, lbl] = periodoRes(fatPer); const os = fatOrdens(ini, fim);
+  const por = {}; for(const o of os){ const t = o.tecnico || ""; (por[t] = por[t] || []).push(o); }
+  const rows = Object.entries(por).map(([t, l]) => [t, fatSoma(l)]).sort((a, b) => b[1].tot - a[1].tot);
+  const T = fatSoma(os);
+  const extra = s => [s.nd ? `${s.nd} deslocaç${s.nd === 1 ? "ão" : "ões"} ${eur(s.desl)}` : "", s.ex ? `Manutenções extra ${eur(s.ex)}` : ""].filter(Boolean).join(" · ");
+  const card = ([t, s]) => { const folha = fatHorasFolha(t) && !s.mo;
+    return `<div class="fat-tec" onclick="openFatTec('${esc(t)}')">
+      <div class="fat-nm"><b>${esc(t ? nm(t) || "—" : "Sem técnico")}</b><span class="muted">${s.n} orde${s.n === 1 ? "m" : "ns"}</span><span class="sp"></span><b class="mono">${eur(s.tot)}</b><span class="chev">›</span></div>
+      <div class="fat-duo"><div><span>Horas</span><b class="mono">${folha ? "—" : eur(s.mo)}</b><small>${folha ? "horas na folha" : fatTempo(s.min)}</small></div><div><span>Material</span><b class="mono">${eur(s.mat)}</b><small>${s.so ? s.so + " só material" : "&nbsp;"}</small></div></div>
+      ${extra(s) ? `<div class="fat-ex">${extra(s)}</div>` : ""}</div>`; };
+  return `<div class="pnov fatp"><h2>Faturação por técnico</h2>
+    <div class="seg" style="margin-bottom:12px">${[["mes","Este mês"],["ant","Mês passado"],["90","90 dias"],["ano","Ano"]].map(([k, l]) => `<button class="${fatPer === k ? "on" : ""}" onclick="fatPer='${k}';render()">${l}</button>`).join("")}</div>
+    <div class="stats">
+      <div class="stat"><b>${eur(T.mo)}</b><span>Horas · ${fatTempo(T.min)}</span></div>
+      <div class="stat"><b>${eur(T.mat)}</b><span>Material</span></div>
+      <div class="stat"><b>${eur(T.desl + T.ex)}</b><span>Deslocações e extras</span></div>
+      <div class="stat"><b>${eur(T.tot)}</b><span>Total · ${T.n} ordens</span></div>
+    </div>
+    <h3>${esc(lbl)} <span class="muted" style="text-transform:none;letter-spacing:0">(${fmtDate(ini)} a ${fmtDate(fim)} · ordens fechadas)</span></h3>
+    ${rows.length ? `<div class="fat-l">${rows.map(card).join("")}</div>` : `<div class="list">${emptyBox("Nenhuma ordem fechada neste período.")}</div>`}
+    <div class="muted" style="font-size:12.5px;margin-top:10px">Contam as ordens fechadas no período, com os valores de cada ordem. Ficam de fora as de empresa externa, sem custo e já tratadas antes da app. Só o senhor vê este separador.</div></div>`;
+}
+function openFatTec(t){
+  if(!VE_STOCK()) return;
+  const [ini, fim, lbl] = periodoRes(fatPer);
+  const os = fatOrdens(ini, fim).filter(o => (o.tecnico || "") === t).sort((a, b) => b.concluida.localeCompare(a.concluida));
+  const s = fatSoma(os); const folha = fatHorasFolha(t) && !s.mo;
+  openSheet("Faturação — " + esc(t ? nm(t) || "—" : "Sem técnico"), `
+    <div class="muted" style="margin-bottom:10px">${esc(lbl)} · ${fmtDate(ini)} a ${fmtDate(fim)}</div>
+    <div class="stats">
+      <div class="stat"><b>${folha ? "—" : eur(s.mo)}</b><span>Horas · ${folha ? "na folha" : fatTempo(s.min)}</span></div>
+      <div class="stat"><b>${eur(s.mat)}</b><span>Material</span></div>
+      <div class="stat"><b>${eur(s.desl + s.ex)}</b><span>Deslocações e extras</span></div>
+      <div class="stat"><b>${eur(s.tot)}</b><span>Total · ${s.n} ordens</span></div>
+    </div>
+    <h3>Ordens</h3><div class="panel">${os.map(o => { const v = valores(o); return `<div class="srow fat-o" style="cursor:pointer" onclick="closeSheet();openOt('${o.id}')"><span><b class="mono">${esc(numOt(o))}</b> ${fmtDate(o.concluida).slice(0, 5)} · ${esc(cName(condoOf(o)))}<br><small class="muted">${esc(o.titulo || "")}</small></span><span class="mono fat-v"><span>${v.so ? "só material" : "Horas " + eur(v.mo)}</span><span>Mat. ${eur(v.mat)}</span>${v.desl + v.ex ? `<span class="muted">+ ${eur(v.desl + v.ex)}</span>` : ""}</span></div>`; }).join("") || '<div class="muted">Sem ordens neste período.</div>'}</div>
     <div class="actions"><span class="sp"></span><button class="btn" onclick="closeSheet()">Fechar</button></div>`);
 }
 /* ---------- serviços pré-definidos (toca e o texto vai para as notas) ---------- */
@@ -5520,7 +5574,7 @@ function dadosPanelNovo(){
     <div class="mini">O Supabase suspende projetos gratuitos sem uso durante uma semana — em férias, abra a app pelo menos uma vez por semana.</div>`;
 }
 
-Object.assign(window, { pTog, dcSet, dcOutra, dcAbrir, dcMud, qStep, chipPick, zVer, mvJuntar, mvQ, mvQset, mvPreco, ftFiltro, rqResumo, rqVer, bSemana, notifsTodasLidas, rcConta, hAgora, openCondoFiltro, cf2Lista, openOrdensMais, openPrintMenu, otSecToggle, agLimparArm, openOt, openFolhaOc, focFechar, focNaoE, setSemCusto, setAcomp, openEqSec, openPainelCondo, openTile, updOt, ctPrintLoc, openLocStock, openStockTudo, openMovs, mvSet, mvMais, openRegContagem, rcSet, rcRever, rcGuardar, openContagem, ctTog, ctSet, printContagem, rqVoltar, openLotacao, guardarLotacao, mrSemana, openMinhaReq, printMinhaReq, openRequisicao, entregarRequisicao, printRequisicao, rqMudar, rqSemana, rqSet, cdmPor, agTec, agSugerir, agLimpar, agSemana, agSel, agPor, agCelula, agTirar, agDrop, agNaoAbrir, agNaoGuardar, agMarcar, agMarcarTipo, agMarcarGuardar, agMarcarTirar, condoSync, condoAbrir, avalAbrir, pedirOrc, setOrc, orcAprovar, orcRecusarAbrir, orcRecusar, fhModo, fhTog, fhDia, fhApagarSel, ftProcurar, jtAbrir, fecharTratada, openFecharTratadas, ftDesenhar, ftUma, ftTodas, ftFechar, markNotifsRead, batchUma, batchGrupo, batchTodas, go, tarefaRapida, setFolhaVer, printSemana, printPeriodo, fecharFolha, abrirFolha, openHora, hTot, guardarHora, apagarHora, openFolha, printFolha, openDeclaracao, printDeclaracao, setFolhaHoras, fhMover, mpkAbrir, mpkLista, mpkEscolher, geoInfo, geoAqui, guardarAqui, detetarPredio, mudarLocalMeteo, procLocalMeteo, escolherLocalMeteo, usarLocalizacaoMeteo, togAlmoco, mudarForn, procCondoF, sugMat, verPredio, openResumos, svcTab, setSoRegMat, poeServico, cdmVoltar, naoTerminado, setFalta, horaDia, limparHoras, tirarDia, maisDia, twDiasMud, onTempo, ajudaNotificacoes, origemEntrega, verAcessos, abrirAcessos, escolherCondo, setOculto, openDesativar, desativarPassar, setZonaResp, passarZona, atribuirPorZona, armMat, togMat, onGrpSel, mudarGrupo, empresaTexto, empresaGuardar, empresaLogo, openEntrega, apagarEntrega, confirmarApagarEntrega, guiaPronta, render, renderListOnly, openSheet, closeSheet, armDelete, filterCondoSel, onCondoChange,
+Object.assign(window, { openFatTec, pTog, dcSet, dcOutra, dcAbrir, dcMud, qStep, chipPick, zVer, mvJuntar, mvQ, mvQset, mvPreco, ftFiltro, rqResumo, rqVer, bSemana, notifsTodasLidas, rcConta, hAgora, openCondoFiltro, cf2Lista, openOrdensMais, openPrintMenu, otSecToggle, agLimparArm, openOt, openFolhaOc, focFechar, focNaoE, setSemCusto, setAcomp, openEqSec, openPainelCondo, openTile, updOt, ctPrintLoc, openLocStock, openStockTudo, openMovs, mvSet, mvMais, openRegContagem, rcSet, rcRever, rcGuardar, openContagem, ctTog, ctSet, printContagem, rqVoltar, openLotacao, guardarLotacao, mrSemana, openMinhaReq, printMinhaReq, openRequisicao, entregarRequisicao, printRequisicao, rqMudar, rqSemana, rqSet, cdmPor, agTec, agSugerir, agLimpar, agSemana, agSel, agPor, agCelula, agTirar, agDrop, agNaoAbrir, agNaoGuardar, agMarcar, agMarcarTipo, agMarcarGuardar, agMarcarTirar, condoSync, condoAbrir, avalAbrir, pedirOrc, setOrc, orcAprovar, orcRecusarAbrir, orcRecusar, fhModo, fhTog, fhDia, fhApagarSel, ftProcurar, jtAbrir, fecharTratada, openFecharTratadas, ftDesenhar, ftUma, ftTodas, ftFechar, markNotifsRead, batchUma, batchGrupo, batchTodas, go, tarefaRapida, setFolhaVer, printSemana, printPeriodo, fecharFolha, abrirFolha, openHora, hTot, guardarHora, apagarHora, openFolha, printFolha, openDeclaracao, printDeclaracao, setFolhaHoras, fhMover, mpkAbrir, mpkLista, mpkEscolher, geoInfo, geoAqui, guardarAqui, detetarPredio, mudarLocalMeteo, procLocalMeteo, escolherLocalMeteo, usarLocalizacaoMeteo, togAlmoco, mudarForn, procCondoF, sugMat, verPredio, openResumos, svcTab, setSoRegMat, poeServico, cdmVoltar, naoTerminado, setFalta, horaDia, limparHoras, tirarDia, maisDia, twDiasMud, onTempo, ajudaNotificacoes, origemEntrega, verAcessos, abrirAcessos, escolherCondo, setOculto, openDesativar, desativarPassar, setZonaResp, passarZona, atribuirPorZona, armMat, togMat, onGrpSel, mudarGrupo, empresaTexto, empresaGuardar, empresaLogo, openEntrega, apagarEntrega, confirmarApagarEntrega, guiaPronta, render, renderListOnly, openSheet, closeSheet, armDelete, filterCondoSel, onCondoChange,
   doLogin, logout, enablePush, openPerfil, openPerfilDados, openPerfilAss, openPerfilPw, savePerfil, changePw, newUser, createUser, openPessoa, savePessoa, resetPw, setAtivo, copyText,
   exportJSON, exportCSV, openNotifs, editCondo, saveCondo, delCondo, openCondo, editEquip, saveEquip, delEquip, openEquip,
   editPlan, savePlan, openPlan, genFromPlan, editOt, saveOt, assignOt, setEstado, toggleCk, addPart, rmPart, onNotes, onTempo,
