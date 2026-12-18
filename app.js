@@ -850,17 +850,18 @@ function viewInicio(){
     const prox = mine.filter(o => ativa(o) && o.data && o.data > t);
     const mes = mine.filter(o => o.estado === "concluida" && (o.concluida||"").slice(0,7) === t.slice(0,7)).length;
     const first = ((S.equipa[ME]||{}).nome||"").split(" ")[0];
+    const md = meuDiaBloco();
     return `<div class="pnov tecn"><h2>Olá${first?", "+esc(first):""} <span class="hoje-data"><i class=ico-cal></i>${dataLonga(t)}</span></h2>${meteoAviso()}${installBanner()}${pushBanner()}${(S.equipa[ME]||{}).assinatura ? "" : `<div class="note" style="display:flex;gap:10px;align-items:center;justify-content:space-between"><span>Guarde a sua assinatura para ela sair nos relatórios.</span><button class="btn sm pri" onclick="openPerfilAss()">Assinar</button></div>`}
     <button class="btn pri tbig" onclick="openTrabalho()">+ Registar trabalho</button>
     <div class="stats">
-      ${statCard(hoje.length, "Hoje / em atraso", "otFilter='ativas';go('ordens')", true)}
+      ${statCard(hoje.length, "Hoje / em atraso", "otFilter='hoje';go('ordens')", true)}
       ${statCard(mine.filter(o=>o.estado==="curso").length, "Em curso", "otFilter='curso';go('ordens')")}
-      ${statCard(prox.length, "Próximos dias", "otFilter='ativas';go('ordens')")}
+      ${statCard(prox.length, "Próximos dias", "otFilter='proximas';go('ordens')")}
       ${statCard(mes, "Feitas este mês", "otFilter='concluida';go('ordens')")}
     </div>
-    ${visitaBloco()}${meuDiaBloco()}${folhaBloco()}
-    <section class="psec"><h3>Atalhos</h3><div class="mvg"><button class="mvb tile" onclick="openMinhaReq()"><i class="ico-clip"></i><span><b>Requisição</b><small>material da semana</small></span></button><button class="mvb tile" onclick="openTrabalho()"><i class="ico-wrench"></i><span><b>Novo trabalho</b><small>com material e fotos</small></span></button></div></section>
-    ${meuDiaBloco() && hoje.length ? `<details class="osec"><summary><span class="ic c-grey"><i class=ico-clip></i></span><span class=t><b>Todas as ordens de hoje e em atraso</b><small>${hoje.length} · as mesmas do plano e as que não estão no plano</small></span></summary><div class="in">${tabTipo(hoje, "")}</div></details>` : `<h3>Para hoje e em atraso</h3>${tabTipo(hoje, "Não tem ordens para hoje.")}`}
+    ${visitaBloco()}${md}${folhaBloco()}
+    <section class="psec"><h3>Atalhos</h3><div class="mvg"><button class="mvb tile" onclick="openMinhaReq()"><i class="ico-clip"></i><span><b>Requisição</b><small>material da semana</small></span></button></div></section>
+    ${md && hoje.length ? `<details class="osec"><summary><span class="ic c-grey"><i class=ico-clip></i></span><span class=t><b>Todas as ordens de hoje e em atraso</b><small>${hoje.length} · as mesmas do plano e as que não estão no plano</small></span></summary><div class="in">${tabTipo(hoje, "")}</div></details>` : `<h3>Para hoje e em atraso</h3>${tabTipo(hoje, "Não tem ordens para hoje.")}`}
     ${prox.length ? `<h3>Próximas</h3>${tabTipo(prox.slice(0, 30), "")}` : ""}</div>`;
   }
   if(!IS_ADMIN){
@@ -954,7 +955,7 @@ function viewOrdens(){
   const chips = [["ativas","Pendentes"],["atraso","Em atraso"],["curso","Em curso"],["orcamento","Orçamento"],["aberta","Abertas"],["concluida","Concluídas"],["todas","Todas"]];
   const any = myOts().length;
   if(TEC_NOVO()){
-    const est = [["ativas","Pendentes"],["atraso","Em atraso"],["curso","Em curso"],["concluida","Feitas"],["todas","Todas"]];
+    const est = [["ativas","Pendentes"],["hoje","Hoje"],["atraso","Em atraso"],["proximas","Próximas"],["curso","Em curso"],["concluida","Feitas"],["todas","Todas"]];
     const mine = otsSorted(); const cnt = k => mine.filter(FEST[k]).filter(o => !condoF || condoOf(o) === condoF).length;
     return `<div class="pnov tecn"><h2>As minhas ordens <button class="btn pri sm" onclick="openTrabalho()">+ Novo trabalho</button></h2>
     <input class="search" placeholder="Procurar prédio ou ocorrência…" value="${esc(q)}" oninput="q=this.value;renderListOnly()">
@@ -966,7 +967,7 @@ function viewOrdens(){
 
 // "As minhas" do administrativo: só as ordens atribuídas a si, como na lista do técnico
 function viewMinhasAdm(){
-  const est = [["ativas","Pendentes"],["atraso","Em atraso"],["curso","Em curso"],["concluida","Feitas"],["todas","Todas"]];
+  const est = [["ativas","Pendentes"],["hoje","Hoje"],["atraso","Em atraso"],["proximas","Próximas"],["curso","Em curso"],["concluida","Feitas"],["todas","Todas"]];
   if(!est.some(([k]) => k === otFilter)) otFilter = "ativas";
   const mine = sortOts(Object.values(S.ots).filter(o => o.tecnico === ME)); const cf = o => !condoF || condoOf(o) === condoF;
   const cnt = k => mine.filter(FEST[k]).filter(cf).length;
@@ -979,7 +980,7 @@ function viewMinhasAdm(){
 
 // Ordens (escritório): pesquisa, uma fila de estados e uma fila de filtros; lista em cartões no telemóvel, tabela no computador
 let otGrp = "";
-const FEST = {ativas:o=>ativa(o), atraso:o=>ativa(o) && !!o.data && o.data < today(), aberta:o=>o.estado==="aberta", curso:o=>o.estado==="curso", orcamento:o=>o.estado==="orcamento", concluida:o=>o.estado==="concluida", todas:()=>true};
+const FEST = {ativas:o=>ativa(o), hoje:o=>ativa(o) && (!o.data || o.data <= today()), proximas:o=>ativa(o) && !!o.data && o.data > today(), atraso:o=>ativa(o) && !!o.data && o.data < today(), aberta:o=>o.estado==="aberta", curso:o=>o.estado==="curso", orcamento:o=>o.estado==="orcamento", concluida:o=>o.estado==="concluida", todas:()=>true};
 const fChip = (on, click, l, n, red) => `<button class="fc${on ? " on" : ""}${red ? " r" : ""}" onclick="${click}">${l}${n !== undefined && n !== "" ? ` <small>${n}</small>` : ""}</button>`;
 const condoChip = () => condoF && S.condos[condoF]
   ? `<button class="fc on" onclick="condoF='';listMax=50;render()"><i class=ico-pin></i>${esc(S.condos[condoF].codigo || "")} ${esc(S.condos[condoF].nome.replace(/^(Edif[ií]cio|Ed\.|Condom[ií]nio|Residencial)\s+/i, ""))} ✕</button>`
@@ -3327,7 +3328,7 @@ function maisDia(elId, mesmo){
 let DIAS_RASC = {};
 const normDias = a => JSON.stringify((a || []).map(x => [x.d || "", Number(x.m) || 0, x.i || "", x.f || "", !!x.sa, x.n || ""]));
 function diasParaMostrar(o, id){
-  const base = o.dias && o.dias.length ? o.dias : [{ d: o.concluida || o.data || today(), m: Number(o.tempo) || 0 }];
+  const base = o.dias && o.dias.length ? o.dias : [{ d: o.concluida || today(), m: Number(o.tempo) || 0 }];   // por fechar: o dia de hoje (não a data prevista)
   const r = DIAS_RASC[id]; if(!r) return base;
   const guardados = o.dias && o.dias.length ? o.dias : null;
   const cheios = r.filter(x => x.m > 0);
