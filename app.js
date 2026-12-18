@@ -3259,8 +3259,10 @@ let FAT_HIST = { ok: false, erro: false, a: false, linhas: [], mes: {} };
 async function fatCarregarHist(){
   if(FAT_HIST.a) return; FAT_HIST.a = true;
   try{
-    const [l, m] = await Promise.all([sb.from("fat_hist").select("*"), sb.from("fat_hist_mes").select("*")]);
-    if(l.error) throw l.error;
+    // o Supabase devolve no máximo 1000 linhas por pedido: ler aos bocados
+    const linhas = [];
+    for(let i = 0; ; i += 1000){ const r = await sb.from("fat_hist").select("*").order("id").range(i, i + 999); if(r.error) throw r.error; linhas.push(...(r.data || [])); if(!r.data || r.data.length < 1000) break; }
+    const l = { data: linhas }, m = await sb.from("fat_hist_mes").select("*");
     const mes = {}; for(const r of m.data || []) (mes[r.ano] = mes[r.ano] || {})[r.mes] = Number(r.total) || 0;
     FAT_HIST = { ok: true, a: true, linhas: (l.data || []).map(r => ({ ano: r.ano, mes: r.mes, tec: r.tecnico_id || "h:" + r.tecnico, predio: r.predio || "", v: Number(r.valor) || 0 })), mes };
   }catch(e){ console.warn("fat hist", e); FAT_HIST = { ok: false, erro: true, a: true, linhas: [], mes: {} }; }
