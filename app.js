@@ -3284,7 +3284,8 @@ function fatOrdens(ini, fim){
 }
 function fatSoma(os){
   const a = { n: 0, min: 0, mo: 0, mat: 0, nd: 0, desl: 0, ex: 0, tot: 0, so: 0 };
-  for(const o of os){ const v = valores(o); a.n++; a.mo += v.mo; a.mat += v.mat; a.nd += v.nd; a.desl += v.desl; a.ex += v.ex; a.tot += v.total; if(v.so) a.so++; else a.min += Number(o.tempo) || 0; }
+  // tot = o que se fatura de serviço (horas + deslocações + extras), como no Excel; o material fica à parte (mat)
+  for(const o of os){ const v = valores(o); const sv = v.mo + v.desl + v.ex; if(sv > 0) a.n++; a.mo += v.mo; a.mat += v.mat; a.nd += v.nd; a.desl += v.desl; a.ex += v.ex; a.tot += sv; if(v.so) a.so++; else a.min += Number(o.tempo) || 0; }
   for(const k of ["mo", "mat", "desl", "ex", "tot"]) a[k] = r2(a[k]); return a;
 }
 const fatTempo = m => Math.floor(m / 60) + " h" + (m % 60 ? " " + pad(m % 60) : "");
@@ -3349,8 +3350,8 @@ function viewFat(){
   const pct = fatPct(agora, antes); const emCurso = today() >= ini && today() <= fim;
   const max = Math.max(1, ...D.rows.map(([, s]) => s.tot));
   // painel de cima
-  const legApp = `<div class="fx-bar"><i style="width:${D.T.tot ? D.T.mo / D.T.tot * 100 : 0}%;background:var(--accent)"></i><i style="width:${D.T.tot ? D.T.mat / D.T.tot * 100 : 0}%;background:#5fa3e0"></i><i style="width:${D.T.tot ? (D.T.desl + D.T.ex) / D.T.tot * 100 : 0}%;background:#9aa3a8"></i></div>
-    <div class="fx-leg"><div><span class="dot" style="background:var(--accent)"></span>Horas<b>${eur(D.T.mo)}</b></div><div><span class="dot" style="background:#5fa3e0"></span>Material<b>${eur(D.T.mat)}</b></div><div><span class="dot" style="background:#9aa3a8"></span>Desl. e extras<b>${eur(D.T.desl + D.T.ex)}</b></div></div>`;
+  const legApp = `<div class="fx-bar"><i style="width:${D.T.tot ? D.T.mo / D.T.tot * 100 : 0}%;background:var(--accent)"></i><i style="width:${D.T.tot ? (D.T.desl + D.T.ex) / D.T.tot * 100 : 0}%;background:#9aa3a8"></i></div>
+    <div class="fx-leg"><div><span class="dot" style="background:var(--accent)"></span>Horas<b>${eur(D.T.mo)}</b></div><div><span class="dot" style="background:#9aa3a8"></span>Desl. e extras<b>${eur(D.T.desl + D.T.ex)}</b></div><div class="mat"><span class="dot" style="background:#5fa3e0"></span>Material (à parte)<b>${eur(D.T.mat)}</b></div></div>`;
   const legHist = `<div class="fx-bar">${D.rows.map(([t, s]) => `<i style="width:${D.T.tot ? s.tot / D.T.tot * 100 : 0}%;background:${fatCor(t)}"></i>`).join("")}</div>
     <div class="fx-leg">${D.rows.slice(0, 6).map(([t, s]) => `<div><span class="dot" style="background:${fatCor(t)}"></span>${esc(fatNome(t).split(" ")[0])}<b>${D.T.tot ? Math.round(s.tot / D.T.tot * 100) : 0}%</b></div>`).join("")}</div>`;
   const hero = `<div class="fx-hero"><div><div class="l">Total faturado · ${esc(lbl)}</div><div class="big">${eur(agora)}</div>
@@ -3360,12 +3361,12 @@ function viewFat(){
   const card = ([t, s]) => {
     const folha = D.app && fatHorasFolha(t) && !s.mo && !s.fmin;
     const chips = D.app
-      ? `<div class="fx-chips"><div class="co"><span>Horas</span><b>${folha ? "—" : eur(s.mo)}</b><small>${folha ? (FAT_H.ok ? "sem horas na folha" : "a ler a folha…") : fatTempo(s.min) + (s.fmin ? " · folha" : "")}</small></div><div class="cb"><span>Material</span><b>${eur(s.mat)}</b><small>${s.so ? s.so + " só material" : s.n + " ordens"}</small></div></div>
+      ? `<div class="fx-chips"><div class="co"><span>Horas</span><b>${folha ? "—" : eur(s.mo)}</b><small>${folha ? (FAT_H.ok ? "sem horas na folha" : "a ler a folha…") : fatTempo(s.min) + (s.fmin ? " · folha" : "")}</small></div><div class="cb"><span>Material · à parte</span><b>${eur(s.mat)}</b><small>${s.so ? s.so + " só material" : "não entra no total"}</small></div></div>
         ${s.fmin ? `<div class="fx-mg"><span>Faturado <b>${eur(s.fv)}</b></span><span>Recebe <b>${eur(s.frec)}</b></span><span>Margem <b class="g">${eur(s.fdif)}</b></span></div>` : ""}
         ${s.nd || s.ex ? `<div class="fx-ex">+ ${[s.nd ? s.nd + " deslocaç" + (s.nd === 1 ? "ão" : "ões") + " " + eur(s.desl) : "", s.ex ? "extras " + eur(s.ex) : ""].filter(Boolean).join(" · ")}</div>` : ""}`
       : `<div class="fx-chips"><div class="co"><span>Ocorrências</span><b>${s.n}</b><small>${fatModo === "ano" ? (s.n / meses.length).toFixed(1).replace(".", ",") + " por mês" : "&nbsp;"}</small></div><div class="cb"><span>Média por ocorrência</span><b>${eur(s.n ? s.tot / s.n : 0)}</b><small>${D.T.tot ? Math.round(s.tot / D.T.tot * 100) : 0}% do total</small></div></div>`;
-    return `<div class="fx-tc" onclick="openFatTec('${esc(t)}')"><div class="top"><div class="av" style="background:${fatCor(t)}">${esc(fatIni(t))}</div><div class="nm"><b>${esc(fatNome(t))}</b><span>${s.n} ocorrência${s.n === 1 ? "" : "s"}${s.fmin ? " · folha de horas" : ""}</span></div><div class="tt">${eur(s.tot)}</div></div>
-      <div class="fx-tbar">${D.app ? `<i style="width:${s.mo / max * 100}%;background:var(--accent)"></i><i style="width:${s.mat / max * 100}%;background:var(--blue)"></i><i style="width:${(s.desl + s.ex) / max * 100}%;background:#9aa3a8"></i>` : `<i style="width:${s.tot / max * 100}%;background:${fatCor(t)}"></i>`}</div>${chips}</div>`; };
+    return `<div class="fx-tc" onclick="openFatTec('${esc(t)}')"><div class="top"><div class="av" style="background:${fatCor(t)}">${esc(fatIni(t))}</div><div class="nm"><b>${esc(fatNome(t))}</b><span>${[s.n || !s.fmin ? s.n + " ocorrência" + (s.n === 1 ? "" : "s") : "", s.fmin ? "folha de horas" : ""].filter(Boolean).join(" · ")}</span></div><div class="tt">${eur(s.tot)}</div></div>
+      <div class="fx-tbar">${D.app ? `<i style="width:${s.mo / max * 100}%;background:var(--accent)"></i><i style="width:${(s.desl + s.ex) / max * 100}%;background:#9aa3a8"></i>` : `<i style="width:${s.tot / max * 100}%;background:${fatCor(t)}"></i>`}</div>${chips}</div>`; };
   // vista ano: mês a mês (gráfico + tabela como a Overview do Excel)
   let anoHtml = "";
   if(fatModo === "ano"){
@@ -3393,7 +3394,7 @@ function viewFat(){
     ${aviso}${hero}
     ${D.rows.length ? `<div class="fx-grid">${D.rows.map(card).join("")}</div>` : `<div class="list">${emptyBox("Sem faturação neste período.")}</div>`}
     ${anoHtml}
-    <div class="muted" style="font-size:12.5px;margin-top:12px">${antesCorte && fonte === "hist" ? "Até dezembro de 2026 os números vêm do Excel. " : ""}Na app contam as ordens fechadas no período, com os valores de cada ordem (sem externas, sem custo e já tratadas). ${VE_STOCK() ? "Quem tem folha de horas (Jorge Meireles) conta as horas da folha à tarifa normal, com o que recebe e a margem. Pode partilhar este separador com um administrativo em Equipa → pessoa → Acesso." : ""}</div></div>`;
+    <div class="muted" style="font-size:12.5px;margin-top:12px">${antesCorte && fonte === "hist" ? "Até dezembro de 2026 os números vêm do Excel. " : ""}Na app contam as ordens fechadas no período: o total faturado é horas + deslocações + extras, como no Excel; o material aparece à parte e não entra no total (sem externas, sem custo e já tratadas). ${VE_STOCK() ? "Quem tem folha de horas (Jorge Meireles) conta as horas da folha à tarifa normal, com o que recebe e a margem. Pode partilhar este separador com um administrativo em Equipa → pessoa → Acesso." : ""}</div></div>`;
 }
 function openFatTec(t){
   if(!VE_FAT()) return;
@@ -3417,9 +3418,9 @@ function openFatTec(t){
     <div class="muted" style="margin-bottom:10px">${esc(lbl)} · ${fmtDate(ini)} a ${fmtDate(fim)}</div>
     <div class="stats">
       <div class="stat"><b>${folha ? "—" : eur(s.mo)}</b><span>Horas · ${folha ? "na folha" : fatTempo(s.min)}</span></div>
-      <div class="stat"><b>${eur(s.mat)}</b><span>Material</span></div>
       <div class="stat"><b>${eur(s.desl + s.ex)}</b><span>Deslocações e extras</span></div>
-      <div class="stat"><b>${eur(s.tot)}</b><span>Total · ${s.n} ordens</span></div>
+      <div class="stat"><b>${eur(s.tot)}</b><span>Total faturado · ${s.n} ordens</span></div>
+      <div class="stat"><b>${eur(s.mat)}</b><span>Material (à parte)</span></div>
     </div>
     ${f ? `<h3>Folha de horas</h3><div class="panel"><div class="srow" style="cursor:pointer" onclick="closeSheet();abrirFolha('${esc(t)}')"><span>${fatTempo(f.min)} na folha</span><span class="muted">abrir ›</span></div>
       <div class="srow"><span>Faturado ao prédio <small class="muted">(${eur(S.tarifas.hora)}/h)</small></span><span class="mono">${eur(f.v)}</span></div>
