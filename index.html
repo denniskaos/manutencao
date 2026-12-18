@@ -192,6 +192,14 @@ table.stk.rc{min-width:0}table.stk.rc td:first-child,table.stk.rc th:first-child
 .sugp .muted{color:var(--muted);font-size:12.5px;margin:8px 0 4px}.sugp .muted span{font-size:12px}
 .schip{display:inline-flex;border:1px solid #c9daf0;background:#fff;border-radius:999px;padding:6px 10px;margin:3px 4px 3px 0;font:600 13px inherit;font-family:inherit;color:var(--ink);cursor:pointer;text-align:left}
 .schip.on{background:#1f2a30;color:#fff;border-color:#1f2a30}
+.fatp .stats{grid-template-columns:repeat(2,minmax(0,1fr))!important}@media(min-width:900px){.fatp .stats{grid-template-columns:repeat(4,minmax(0,1fr))!important}}
+.fat-l{display:grid;gap:10px}@media(min-width:900px){.fat-l{grid-template-columns:repeat(2,minmax(0,1fr))}}
+.fat-tec{background:var(--card);border:1px solid var(--line);border-radius:var(--r);padding:12px 14px;cursor:pointer}
+.fat-nm{display:flex;align-items:center;gap:8px;margin-bottom:8px}.fat-nm .muted{font-size:12.5px}.fat-nm .sp{flex:1}.fat-nm .chev{color:var(--muted)}
+.fat-duo{display:grid;grid-template-columns:1fr 1fr;gap:8px}.fat-duo>div{background:var(--bg);border-radius:10px;padding:8px 10px}
+.fat-duo span{display:block;font-size:12px;color:var(--muted)}.fat-duo b{display:block;font-size:17px}.fat-duo small{font-size:12px;color:var(--muted)}
+.fat-ex{font-size:12.5px;color:var(--muted);margin-top:8px}
+.fat-v{display:flex;flex-direction:column;align-items:flex-end;font-size:12.5px;white-space:nowrap}
 .srow{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:7px 0;border-bottom:1px solid var(--line);font-size:14px}.srow:last-child{border-bottom:0}
 .srow .btn{flex:0 0 auto}
 .rbar{height:7px;background:#f0ebe2;border-radius:6px;overflow:hidden;margin:-2px 0 6px}.rbar i{display:block;height:100%;background:var(--accent)}
@@ -802,7 +810,7 @@ body.dn .mpk-g{padding:10px 10px 2px 38px}
 <nav><div class="in" id="nav"></div><div class="navver" id="navver"></div></nav>
 <div class="scrim" id="scrim"><div class="sheet" id="sheet"></div></div>
 <div class="toast" id="toast"></div>
-<script src="config.js?v=275"></script>
-<script type="module" src="app.js?v=275"></script>
+<script src="config.js?v=276"></script>
+<script type="module" src="app.js?v=276"></script>
 </body>
 </html>
