@@ -193,6 +193,29 @@ table.stk.rc{min-width:0}table.stk.rc td:first-child,table.stk.rc th:first-child
 .schip{display:inline-flex;border:1px solid #c9daf0;background:#fff;border-radius:999px;padding:6px 10px;margin:3px 4px 3px 0;font:600 13px inherit;font-family:inherit;color:var(--ink);cursor:pointer;text-align:left}
 .schip.on{background:#1f2a30;color:#fff;border-color:#1f2a30}
 .fatp .stats{grid-template-columns:repeat(2,minmax(0,1fr))!important}@media(min-width:900px){.fatp .stats{grid-template-columns:repeat(4,minmax(0,1fr))!important}}
+.fx .fx-per{display:flex;gap:10px;align-items:center;margin-bottom:12px;flex-wrap:wrap}.fx .seg2{display:flex;background:#fff;border:1px solid var(--line);border-radius:999px;padding:3px}.fx .seg2 button{border:0;background:none;border-radius:999px;padding:6px 16px;font:600 13.5px inherit;font-family:inherit;color:var(--ink);cursor:pointer}.fx .seg2 .on{background:var(--head);color:#fff}
+.fx .fx-step{display:flex;align-items:center;gap:6px;margin-left:auto}.fx .fx-step b{min-width:130px;text-align:center;font-size:14.5px}.fx .fx-step button{width:34px;height:34px;border-radius:50%;border:1px solid var(--line);background:#fff;font-size:20px;line-height:1;cursor:pointer;color:var(--ink)}
+.fx .fx-src{display:flex;gap:10px;align-items:center;justify-content:space-between;background:var(--amber-bg);color:var(--amber);border-radius:12px;padding:8px 12px;font-size:12.5px;margin-bottom:12px}.fx .fx-src .btn{flex:none}
+.fx .fx-hero{background:linear-gradient(135deg,#1f2a30,#2b3a42);color:#fff;border-radius:18px;padding:18px;margin-bottom:14px;box-shadow:0 8px 24px rgba(31,42,48,.18)}
+.fx .fx-hero .l{font-size:12px;opacity:.7;letter-spacing:.4px;text-transform:uppercase}.fx .fx-hero .big{font:700 34px/1.1 "IBM Plex Mono",monospace;margin:4px 0 2px}.fx .fx-hero .sub{font-size:13px;opacity:.75}
+.fx .fx-hero .cmp{display:inline-block;margin-top:8px;border-radius:99px;padding:3px 10px;font-size:12.5px;font-weight:700}.fx .fx-hero .cmp span{font-weight:400;opacity:.85}.fx .fx-hero .cmp.up{background:rgba(47,125,79,.35);color:#bff0cf}.fx .fx-hero .cmp.down{background:rgba(200,65,47,.35);color:#ffd0c7}
+.fx .fx-bar{display:flex;height:12px;border-radius:99px;overflow:hidden;background:rgba(255,255,255,.12);margin:14px 0 10px}.fx .fx-bar i{display:block}
+.fx .fx-leg{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}.fx .fx-leg div{font-size:12px;opacity:.85}.fx .fx-leg b{display:block;font:600 15px "IBM Plex Mono",monospace;margin-top:2px}
+.fx .dot{display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:5px;vertical-align:1px}
+.fx .fx-grid{display:grid;gap:10px}
+.fx .fx-tc{background:#fff;border:1px solid var(--line);border-radius:16px;padding:14px;cursor:pointer}.fx .fx-tc .top{display:flex;align-items:center;gap:10px}.fx .av{width:38px;height:38px;border-radius:50%;color:#fff;display:grid;place-items:center;font-weight:700;font-size:14px;flex:none}
+.fx .fx-tc .nm{flex:1;min-width:0}.fx .fx-tc .nm b{display:block;font-size:15.5px}.fx .fx-tc .nm span{font-size:12.5px;color:var(--muted)}.fx .fx-tc .tt{font:700 18px "IBM Plex Mono",monospace}
+.fx .fx-tbar{display:flex;height:8px;border-radius:99px;overflow:hidden;background:#f0ede6;margin:12px 0 10px}.fx .fx-tbar i{display:block}
+.fx .fx-chips{display:grid;grid-template-columns:1fr 1fr;gap:8px}.fx .fx-chips>div{border-radius:12px;padding:8px 10px}.fx .fx-chips span{display:block;font-size:12px;color:var(--muted)}.fx .fx-chips b{display:block;font:700 16px "IBM Plex Mono",monospace}.fx .fx-chips small{font-size:11.5px;color:var(--muted)}
+.fx .fx-chips .co{background:#fdf0e2}.fx .fx-chips .co b{color:#b5600f}.fx .fx-chips .cb{background:var(--blue-bg)}.fx .fx-chips .cb b{color:var(--blue)}
+.fx .fx-mg{display:flex;flex-wrap:wrap;gap:4px 12px;margin-top:8px;background:var(--green-bg);border-radius:12px;padding:8px 10px;font-size:12.5px}.fx .fx-mg b{font-family:"IBM Plex Mono",monospace}.fx .fx-mg .g{color:var(--green)}
+.fx .fx-ex{font-size:12px;color:var(--muted);margin-top:8px}
+.fx .fx-graf{display:grid;grid-template-columns:repeat(12,1fr);gap:4px;background:#fff;border:1px solid var(--line);border-radius:16px;padding:14px 10px 8px;height:190px}
+.fx .fx-graf .c{display:flex;flex-direction:column;align-items:center;cursor:pointer;min-width:0}.fx .fx-graf .b{flex:1;width:100%;display:flex;align-items:flex-end;justify-content:center;gap:2px}
+.fx .fx-graf .ant{display:block;width:28%;background:#d9d5cc;border-radius:3px 3px 0 0}.fx .fx-graf .cur{display:flex;flex-direction:column-reverse;width:52%;border-radius:4px 4px 0 0;overflow:hidden}.fx .fx-graf .cur s{display:block;text-decoration:none}.fx .fx-graf span{font-size:10.5px;color:var(--muted);margin-top:4px}
+.fx .fx-tab{background:#fff;border:1px solid var(--line);border-radius:16px;overflow:auto;margin-top:10px}.fx .fx-tab table{border-collapse:collapse;width:100%;font-size:12.5px;white-space:nowrap}.fx .fx-tab th,.fx .fx-tab td{padding:7px 10px;text-align:right;border-bottom:1px solid var(--line)}.fx .fx-tab th:first-child,.fx .fx-tab td:first-child{text-align:left;position:sticky;left:0;background:#fff}
+.fx .fx-tab th{background:#f7f5f0;font-size:11.5px;color:var(--muted)}.fx .fx-tab td{font-family:"IBM Plex Mono",monospace}.fx .fx-tab td:first-child{font-family:inherit;font-weight:600}.fx .fx-tab tfoot td{background:#f7f5f0;font-weight:700}.fx .fx-tab .mu{color:var(--muted)}.fx .fx-tab .up{color:var(--green)}.fx .fx-tab .down{color:var(--red)}
+@media(min-width:900px){.fx .fx-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.fx .fx-hero{display:grid;grid-template-columns:300px 1fr;gap:24px;align-items:center}.fx .fx-hero .fx-bar{margin-top:0}}
 .fat-l{display:grid;gap:10px}@media(min-width:900px){.fat-l{grid-template-columns:repeat(2,minmax(0,1fr))}}
 .fat-tec{background:var(--card);border:1px solid var(--line);border-radius:var(--r);padding:12px 14px;cursor:pointer}
 .fat-nm{display:flex;align-items:center;gap:8px;margin-bottom:8px}.fat-nm .muted{font-size:12.5px}.fat-nm .sp{flex:1}.fat-nm .chev{color:var(--muted)}
@@ -811,7 +834,7 @@ body.dn .mpk-g{padding:10px 10px 2px 38px}
 <nav><div class="in" id="nav"></div><div class="navver" id="navver"></div></nav>
 <div class="scrim" id="scrim"><div class="sheet" id="sheet"></div></div>
 <div class="toast" id="toast"></div>
-<script src="config.js?v=278"></script>
-<script type="module" src="app.js?v=278"></script>
+<script src="config.js?v=279"></script>
+<script type="module" src="app.js?v=279"></script>
 </body>
 </html>
