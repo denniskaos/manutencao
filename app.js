@@ -2749,9 +2749,9 @@ function svcPanel(o, id, locked){
   if(locked) return o.jaTratada ? `<div class="panel svc ok"><i class=ico-check></i><b>Fechada por já estar tratada</b>${o.concluida ? " (fechada em " + fmtDate(o.concluida) + ")" : ""} <span style="color:var(--muted);font-size:13px">— não entra nas semanas</span></div>`
     : `<div class="panel svc ok"><i class=ico-check></i><b>Serviço terminado</b>${o.concluida ? " em " + fmtDate(o.concluida) : ""}${(() => { const f = Object.values(S.ots).find(x => x.orcDe === id); return f ? `<div style="margin-top:6px;font-size:13.5px">Avaliação — pedido de orçamento: ${IS_ADMIN ? `<a href="#" onclick="openOt('${f.id}');return false">ordem ${esc(numOt(f))}</a> (${esc(ESTADOS[f.estado])})` : "enviado ao escritório"}</div>` : ""; })()}</div>`;
   const porTerminar = o.estado === "curso" && (nDias(o) > 0 || o.falta || Number(o.tempo) > 0);
-  return `<div class="panel svc"><b>O serviço ficou terminado?</b>
-    <div class="svcbtns"><button class="btn pri" id="btnConc" onclick="setEstado('${id}','concluida')"><i class=ico-check></i>Sim, está terminado</button>
-    <button class="btn ${porTerminar ? "on" : ""}" onclick="naoTerminado('${id}')">Não, ainda vou terminar</button></div>
+  // um só botão para fechar: o "Concluir" do fundo (id btnConc); aqui só o que é diferente de terminar
+  return `<div class="panel svc"><b>Não ficou terminado?</b>
+    <div class="svcbtns"><button class="btn ${porTerminar ? "on" : ""}" onclick="naoTerminado('${id}')">Ainda vou terminar</button></div>
     <button type="button" class="linkbtn jt-l" onclick="jtAbrir()">Já estava feito antes — só fechar</button>
     <div id="jt_box" class="jt-box" style="display:none"><div style="font-size:13px;margin-bottom:6px">Para ordens que já tinham sido resolvidas há algum tempo e ninguém fechou. <b>Não entram</b> nos relatórios nem no resumo desta semana.</div>
       <label class="f" style="margin:0"><span>Quando foi feito? (opcional)</span><input type="date" id="jt_dia" max="${today()}"></label>
@@ -2762,7 +2762,7 @@ function svcPanel(o, id, locked){
       <label class="f" style="margin:0"><span>O que é preciso fazer / orçamentar *</span><textarea id="av_nota" rows="3" placeholder="Ex.: motor do portão queimado — substituir motor e central"></textarea></label>
       <div class="actions" style="margin:8px 0 0"><span class="sp"></span><button class="btn" onclick="avalAbrir()">Cancelar</button><button class="btn pri" onclick="pedirOrc('${id}')">Fechar visita e pedir orçamento</button></div></div>`}
     <div id="svc_falta" style="${porTerminar ? "" : "display:none"}"><label class="f" style="margin:8px 0 0"><span>O que falta fazer</span><input id="t_falta" value="${esc(o.falta || "")}" placeholder="Ex.: falta pintar; volto quinta-feira com a peça" onchange="setFalta('${id}', this.value)"></label>
-      <div style="font-size:12.5px;color:var(--muted);margin-top:4px">Fica <b>Em curso</b>. Quando voltar, acrescente o dia no tempo gasto e no fim carregue em "Sim, está terminado".</div></div>
+      <div style="font-size:12.5px;color:var(--muted);margin-top:4px">Fica <b>Em curso</b>. Quando voltar, acrescente o dia no tempo gasto e no fim carregue em "Concluir".</div></div>
   </div>`;
 }
 // escritório: fechar de uma vez várias ordens antigas que já estavam resolvidas
@@ -3346,6 +3346,43 @@ function onTempo(id){
   if(Object.keys(patch).length) updOt(id, patch, true);
 }
 
+/* ---------- Comecei / Terminei e tempos rápidos (ficha da ordem) ----------
+   "Comecei" guarda neste telemóvel a hora de início; "Terminei" põe "das … às …" na linha do dia (com o desconto de almoço de sempre) e grava. */
+const ccKey = id => "cc:" + ME + ":" + id;
+function ccLer(id){ const c = lsGet(ccKey(id)); if(c && c.d !== today()){ try{ localStorage.removeItem(ccKey(id)); }catch(_){} return null; } return c; }
+function ccHtml(id){
+  const c = ccLer(id);
+  if(c && c.f) return `<div class="cc"><button type="button" class="btn ok" disabled>✓ Comecei ${esc(c.i)}</button><button type="button" class="btn ok" disabled>✓ Terminei ${esc(c.f)}</button></div><div class="cc-t">Ficou <b>das ${esc(c.i)} às ${esc(c.f)}</b>. Pode corrigir em baixo.</div>`;
+  if(c) return `<div class="cc"><button type="button" class="btn ok" onclick="ccComecei('${id}')">✓ Comecei ${esc(c.i)}</button><button type="button" class="btn pri" onclick="ccTerminei('${id}')">■ Terminei</button></div><div class="cc-t">Começou às <b>${esc(c.i)}</b>. Carregue em <b>Terminei</b> quando acabar.</div>`;
+  return `<div class="cc"><button type="button" class="btn pri" onclick="ccComecei('${id}')">▶ Comecei</button><button type="button" class="btn" disabled>■ Terminei</button></div><div class="cc-t">Carregue em <b>Comecei</b> quando começar e em <b>Terminei</b> no fim: a app põe as horas sozinha.</div>`;
+}
+function ccRedesenhar(id){ const b = document.getElementById("cc_box"); if(b) b.innerHTML = ccHtml(id); }
+function ccComecei(id){
+  const c = ccLer(id);
+  if(c && !c.f){ toast("Já tinha começado às " + c.i + "."); return; }
+  lsSet(ccKey(id), { d: today(), i: horaAgora() });
+  const o = S.ots[id]; if(o && o.estado === "aberta") updOt(id, { estado: "curso" }, true);
+  ccRedesenhar(id); toast("Começou às " + horaAgora() + ".");
+}
+function ccTerminei(id){
+  const c = ccLer(id); if(!c){ ccRedesenhar(id); return; }
+  const f = horaAgora();
+  if(minEntre(c.i, f) < 1){ toast("Ainda não passou nenhum minuto."); return; }
+  const box = document.getElementById("t_dias"); if(!box) return;
+  let r = [...box.querySelectorAll(".drow")].find(x => { const dd = x.querySelector(".dd"); return (!dd || dd.value === c.d) && !x.querySelector(".di").value && !(parseInt(x.querySelector(".dh").value) || 0) && !(parseInt(x.querySelector(".dm").value) || 0); });
+  if(!r){ maisDia("t_dias", true); r = box.querySelector(".drow:last-child"); const dd = r.querySelector(".dd"); if(dd) dd.value = c.d; }
+  r.querySelector(".di").value = c.i; r.querySelector(".df").value = f; horaDia(r.querySelector(".df"));
+  lsSet(ccKey(id), { ...c, f }); ccRedesenhar(id);
+  toast("Tempo posto: das " + c.i + " às " + f + ".");
+}
+const TEMPOS_RAP = [["30 min", 30], ["1 h", 60], ["1 h 30", 90], ["2 h", 120], ["Meio dia", 240]];
+// põe o tempo na última linha (apaga o "das … às …" dessa linha)
+function tempoRapido(m, id){
+  const box = document.getElementById("t_dias"); if(!box) return; const r = box.querySelector(".drow:last-child"); if(!r) return;
+  r.querySelector(".dh").value = Math.floor(m / 60); r.querySelector(".dm").value = m % 60; limparHoras(r.querySelector(".dh")); correrOnch(r);
+  box.classList.remove("falta");
+  const c = id && ccLer(id); if(c && c.f){ try{ localStorage.removeItem(ccKey(id)); }catch(_){} ccRedesenhar(id); }   // o "das … às …" do Terminei deixou de valer
+}
 /* ---------- fotografias ---------- */
 const URLS = {}; const URL_EXP = {};
 async function ensureUrls(paths){
@@ -3465,7 +3502,9 @@ function openOt(id){
         <label class="f" style="margin-top:8px"><span>O que lhe foi indicado para fazer</span><textarea rows="3" placeholder="Ex.: substituir o motor do portão da garagem" ${mine && !locked ? `onchange="setAcomp('${id}','acompNota',this.value)"` : "disabled"}>${esc(o.acompNota||"")}</textarea></label></div>` : ""}</div>
       ${!("extra" in o) ? "" : otSec("ext", "ico-wrench", "c-green", "Manutenção extra", o.extra ? exNome(o.extra) : "nenhuma", `<div class="${segCls(o.extra||"")}">${exOpcoes(o.extra||"").map(([k,l]) => `<button class="${(o.extra||"")===k?"on":""}" ${mine && !locked ? `onclick="setExtra('${id}','${k}')"` : "disabled"}>${l}${IS_ADMIN && k ? ` <span style="font-weight:400">${eur(extraVal(k))}</span>` : ""}</button>`).join("")}</div>`)}
       <div class="panel"><b>Tempo gasto</b>${nDias(o) > 1 ? ` <span style="color:var(--muted);font-size:13px">· total ${tempoTxt(o)}</span>` : ""}
+        ${mine && !locked && S.diasCol ? `<div id="cc_box">${ccHtml(id)}</div>` : ""}
         <div id="t_dias" style="margin-top:6px">${diasRows(S.diasCol ? diasParaMostrar(o, id) : [{ d: "", m: Number(o.tempo) || 0 }], `onTempo('${id}')`, !S.diasCol)}</div>
+        ${mine && !locked ? `<div class="tq-lab">Ou toque no tempo:</div><div class="tq">${TEMPOS_RAP.map(([l, m]) => `<button type="button" onclick="tempoRapido(${m}, '${id}')">${l}</button>`).join("")}</div>` : ""}
         ${S.diasCol ? `<button class="btn sm" style="margin-top:6px" onclick="maisDia('t_dias', true)">+ Mais horas no mesmo dia</button> <button class="btn sm" style="margin-top:6px" onclick="maisDia('t_dias')">+ Mais um dia</button>` : ""}</div>
       ${IS_ADMIN && !o.jaTratada ? (() => { const v = valores(o); return otSec("val", "ico-clip", "c-grey", "Valores", `total ${eur(v.total)} · só administrativos`, `<div class="panel">
         <div class="parts" style="margin-top:0">
@@ -3481,7 +3520,7 @@ function openOt(id){
       ${!IS_ADMIN && locked ? (() => { const to = o.atribuidoPor || o.criadoPor; const tel = phoneOf(to); return tel && to !== ME ? `<div class="panel" style="background:var(--green-bg);border-color:#bfe0cb;font-size:14px"><i class=ico-check></i>Concluída. O escritório já recebeu uma notificação. ${waBtn(tel, waConcl(o), "Avisar também por WhatsApp")}</div>` : ""; })() : ""}
       ${canEditOt(o) || IS_ADMIN || (mine && locked) ? `<div class="actions">${canEditOt(o)?`<button class="btn" onclick="editOt('${id}')">Editar</button>`:""}${IS_ADMIN?`<button class="btn" onclick="showReport('${id}')">Relatório</button>`:""}${IS_ADMIN && !isExt(o)?`<button class="btn${isEntrega(o)?" pri":""}" onclick="printOt('${id}')"><i class=ico-print></i>Imprimir${isEntrega(o)?" guia":""}</button>`:""}<span class="sp"></span>
       ${mine && locked ? `<button class="btn" onclick="setEstado('${id}','curso')">Reabrir</button>` : ""}</div>` : ""}
-      ${mine && !locked ? `<div class="ofoot"><button class="btn" onclick="saveClose('${id}')"><i class=ico-save></i>Guardar e sair</button>${isExt(o) ? `<button class="btn pri" id="btnConc" onclick="setEstado('${id}','concluida')">Resolvida pela empresa</button>` : o.estado !== "orcamento" ? `<button class="btn pri" onclick="const b=document.getElementById('btnConc');if(b)b.click()"><i class=ico-check></i>Concluir</button>` : ""}</div>` : ""}`;
+      ${mine && !locked ? `<div class="ofoot"><button class="btn" onclick="saveClose('${id}')"><i class=ico-save></i>Guardar e sair</button>${isExt(o) ? `<button class="btn pri" id="btnConc" onclick="setEstado('${id}','concluida')">Resolvida pela empresa</button>` : o.estado !== "orcamento" ? (sm ? `<button class="btn pri" onclick="const b=document.getElementById('btnConc');if(b)b.click()"><i class=ico-check></i>Concluir</button>` : `<button class="btn pri" id="btnConc" onclick="setEstado('${id}','concluida')"><i class=ico-check></i>Concluir</button>`) : ""}</div>` : ""}`;
   };
   openSheet((numOt(S.ots[id]) ? `<span class="mono" style="color:var(--muted);font-weight:500">${numOt(S.ots[id])}</span> ` : "") + esc(S.ots[id].titulo), draw(), () => {
     const b = $("#sheet .body"); if(!b) return; if(!S.ots[id]){ closeSheet(); return; }
@@ -5247,7 +5286,7 @@ function dadosPanelNovo(){
     <div class="mini">O Supabase suspende projetos gratuitos sem uso durante uma semana — em férias, abra a app pelo menos uma vez por semana.</div>`;
 }
 
-Object.assign(window, { openFatTec, fatPasso, fatAtualizar, setVeFat, printFat, pTog, dcSet, dcOutra, dcAbrir, dcMud, qStep, chipPick, zVer, mvJuntar, mvQ, mvQset, mvPreco, ftFiltro, rqResumo, rqVer, bSemana, notifsTodasLidas, rcConta, hAgora, openCondoFiltro, cf2Lista, openOrdensMais, openPrintMenu, otSecToggle, agLimparArm, openOt, openFolhaOc, focFechar, focNaoE, setSemCusto, setAcomp, openEqSec, openPainelCondo, openTile, updOt, ctPrintLoc, openLocStock, openStockTudo, openMovs, mvSet, mvMais, openRegContagem, rcSet, rcRever, rcGuardar, openContagem, ctTog, ctSet, printContagem, rqVoltar, openLotacao, guardarLotacao, mrSemana, openMinhaReq, printMinhaReq, openRequisicao, entregarRequisicao, printRequisicao, rqMudar, rqSemana, rqSet, cdmPor, agTec, agSugerir, agLimpar, agSemana, agSel, agPor, agCelula, agTirar, agDrop, agNaoAbrir, agNaoGuardar, agMarcar, agMarcarTipo, agMarcarGuardar, agMarcarTirar, condoSync, condoAbrir, avalAbrir, pedirOrc, setOrc, orcAprovar, orcRecusarAbrir, orcRecusar, fhModo, fhTog, fhDia, fhApagarSel, ftProcurar, jtAbrir, fecharTratada, openFecharTratadas, ftDesenhar, ftUma, ftTodas, ftFechar, markNotifsRead, batchUma, batchGrupo, batchTodas, go, tarefaRapida, setFolhaVer, printSemana, printPeriodo, fecharFolha, abrirFolha, openHora, hTot, guardarHora, apagarHora, openFolha, printFolha, openDeclaracao, printDeclaracao, setFolhaHoras, fhMover, mpkAbrir, mpkLista, mpkEscolher, geoInfo, geoAqui, guardarAqui, detetarPredio, mudarLocalMeteo, procLocalMeteo, escolherLocalMeteo, usarLocalizacaoMeteo, togAlmoco, mudarForn, procCondoF, sugMat, verPredio, openResumos, svcTab, setSoRegMat, poeServico, cdmVoltar, naoTerminado, setFalta, horaDia, limparHoras, tirarDia, maisDia, twDiasMud, onTempo, ajudaNotificacoes, origemEntrega, verAcessos, abrirAcessos, escolherCondo, setOculto, openDesativar, desativarPassar, setZonaResp, passarZona, atribuirPorZona, armMat, togMat, onGrpSel, mudarGrupo, empresaTexto, empresaGuardar, empresaLogo, openEntrega, apagarEntrega, confirmarApagarEntrega, guiaPronta, render, renderListOnly, openSheet, closeSheet, armDelete, filterCondoSel, onCondoChange,
+Object.assign(window, { ccComecei, ccTerminei, tempoRapido, openFatTec, fatPasso, fatAtualizar, setVeFat, printFat, pTog, dcSet, dcOutra, dcAbrir, dcMud, qStep, chipPick, zVer, mvJuntar, mvQ, mvQset, mvPreco, ftFiltro, rqResumo, rqVer, bSemana, notifsTodasLidas, rcConta, hAgora, openCondoFiltro, cf2Lista, openOrdensMais, openPrintMenu, otSecToggle, agLimparArm, openOt, openFolhaOc, focFechar, focNaoE, setSemCusto, setAcomp, openEqSec, openPainelCondo, openTile, updOt, ctPrintLoc, openLocStock, openStockTudo, openMovs, mvSet, mvMais, openRegContagem, rcSet, rcRever, rcGuardar, openContagem, ctTog, ctSet, printContagem, rqVoltar, openLotacao, guardarLotacao, mrSemana, openMinhaReq, printMinhaReq, openRequisicao, entregarRequisicao, printRequisicao, rqMudar, rqSemana, rqSet, cdmPor, agTec, agSugerir, agLimpar, agSemana, agSel, agPor, agCelula, agTirar, agDrop, agNaoAbrir, agNaoGuardar, agMarcar, agMarcarTipo, agMarcarGuardar, agMarcarTirar, condoSync, condoAbrir, avalAbrir, pedirOrc, setOrc, orcAprovar, orcRecusarAbrir, orcRecusar, fhModo, fhTog, fhDia, fhApagarSel, ftProcurar, jtAbrir, fecharTratada, openFecharTratadas, ftDesenhar, ftUma, ftTodas, ftFechar, markNotifsRead, batchUma, batchGrupo, batchTodas, go, tarefaRapida, setFolhaVer, printSemana, printPeriodo, fecharFolha, abrirFolha, openHora, hTot, guardarHora, apagarHora, openFolha, printFolha, openDeclaracao, printDeclaracao, setFolhaHoras, fhMover, mpkAbrir, mpkLista, mpkEscolher, geoInfo, geoAqui, guardarAqui, detetarPredio, mudarLocalMeteo, procLocalMeteo, escolherLocalMeteo, usarLocalizacaoMeteo, togAlmoco, mudarForn, procCondoF, sugMat, verPredio, openResumos, svcTab, setSoRegMat, poeServico, cdmVoltar, naoTerminado, setFalta, horaDia, limparHoras, tirarDia, maisDia, twDiasMud, onTempo, ajudaNotificacoes, origemEntrega, verAcessos, abrirAcessos, escolherCondo, setOculto, openDesativar, desativarPassar, setZonaResp, passarZona, atribuirPorZona, armMat, togMat, onGrpSel, mudarGrupo, empresaTexto, empresaGuardar, empresaLogo, openEntrega, apagarEntrega, confirmarApagarEntrega, guiaPronta, render, renderListOnly, openSheet, closeSheet, armDelete, filterCondoSel, onCondoChange,
   doLogin, logout, enablePush, openPerfil, openPerfilDados, openPerfilAss, openPerfilPw, savePerfil, changePw, newUser, createUser, openPessoa, savePessoa, resetPw, setAtivo, copyText,
   exportJSON, exportCSV, openNotifs, editCondo, saveCondo, delCondo, openCondo, editEquip, saveEquip, delEquip, openEquip,
   editPlan, savePlan, openPlan, genFromPlan, editOt, saveOt, assignOt, setEstado, toggleCk, addPart, rmPart, onNotes, onTempo,
