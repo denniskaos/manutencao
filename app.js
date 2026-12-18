@@ -3338,6 +3338,43 @@ function fatTotalMes(a, m){
   const l = FAT_HIST.linhas.filter(x => x.ano === a && x.mes === m); return l.length ? r2(l.reduce((s, x) => s + x.v, 0)) : null;
 }
 const fatPct = (a, b) => (a === null || b === null || !b) ? "" : (a >= b ? "▲ " : "▼ ") + Math.abs(Math.round((a / b - 1) * 100)) + "%";
+// mês a mês de um ano: valor por técnico, total e ano anterior
+function fatMeses(ano){
+  const cel = {}; const totM = []; const antM = [];
+  for(let m = 1; m <= 12; m++){
+    const a = ano + "-" + pad(m) + "-01", b = iso(new Date(ano, m, 0));
+    const d = fatFonte(a, b) === "hist" ? fatDados(a, b) : { rows: Object.entries(fatOrdens(a, b).reduce((r, o) => { const t = o.tecnico || ""; (r[t] = r[t] || []).push(o); return r; }, {})).map(([t, l]) => [t, fatSoma(l)]), T: fatSoma(fatOrdens(a, b)) };
+    cel[m] = Object.fromEntries(d.rows.map(([t, s]) => [t, s.tot])); totM[m] = d.T.tot || (d.rows.length ? 0 : fatTotalMes(ano, m) || 0); antM[m] = fatTotalMes(ano - 1, m);
+  }
+  return { cel, totM, antM };
+}
+// impressão (A4): resumo, tabela por técnico e, no ano, o mês a mês
+async function printFat(){
+  if(!VE_FAT()) return;
+  const [ini, fim, lbl] = fatPeriodo(); const D = fatDados(ini, fim); const ano = +ini.slice(0, 4);
+  const fonteTxt = fatFonte(ini, fim) === "hist" ? "Números do Excel" : ini < FAT_CORTE ? "Cálculo da app (teste)" : "Ordens fechadas na app";
+  const T = D.T; const media = T.n ? T.tot / T.n : 0;
+  const n1 = v => v ? eur(v) : "—";
+  const linhas = D.rows.map(([t, s]) => D.app
+    ? `<tr><td>${esc(fatNome(t))}</td><td class="c">${s.n}</td><td class="c">${s.fmin || s.min ? fatTempo(s.min) : "—"}</td><td class="r">${n1(s.mo)}</td><td class="r">${n1(s.desl + s.ex)}</td><td class="r"><b>${eur(s.tot)}</b></td><td class="r">${n1(s.mat)}</td></tr>`
+    : `<tr><td>${esc(fatNome(t))}</td><td class="c">${s.n}</td><td class="r">${eur(s.n ? s.tot / s.n : 0)}</td><td class="c">${T.tot ? Math.round(s.tot / T.tot * 100) : 0}%</td><td class="r"><b>${eur(s.tot)}</b></td></tr>`).join("");
+  const cab = D.app ? `<th>Técnico</th><th class="c">Ocorr.</th><th class="c">Tempo</th><th class="r">Horas</th><th class="r">Desl. e extras</th><th class="r">Total faturado</th><th class="r">Material (à parte)</th>`
+    : `<th>Técnico</th><th class="c">Ocorrências</th><th class="r">Média / ocorrência</th><th class="c">% do total</th><th class="r">Total faturado</th>`;
+  const rodape = D.app ? `<td>Total</td><td class="c">${T.n}</td><td class="c">${fatTempo(T.min)}</td><td class="r">${eur(T.mo)}</td><td class="r">${eur(T.desl + T.ex)}</td><td class="r">${eur(T.tot)}</td><td class="r">${eur(T.mat)}</td>`
+    : `<td>Total</td><td class="c">${T.n}</td><td class="r">${eur(media)}</td><td class="c">100%</td><td class="r">${eur(T.tot)}</td>`;
+  const folha = D.app && VE_STOCK() ? D.rows.filter(([, s]) => s.fmin).map(([t, s]) => `<div class="prf-nota"><b>${esc(fatNome(t))}</b> (folha de horas, ${fatTempo(s.fmin)}): faturado ${eur(s.fv)} · recebe ${eur(s.frec)} · margem ${eur(s.fdif)}</div>`).join("") : "";
+  let mesHtml = "";
+  if(fatModo === "ano"){
+    const tecs = D.rows.map(([t]) => t); const { cel, totM, antM } = fatMeses(ano);
+    mesHtml = `<h2 class="prf-h">Mês a mês</h2><table class="prh-t prf-t"><thead><tr><th>Mês</th>${tecs.map(t => `<th class="r">${esc(fatNome(t).split(" ")[0])}</th>`).join("")}<th class="r">Total</th><th class="r">${ano - 1}</th><th class="c">Var.</th></tr></thead><tbody>
+      ${Array.from({ length: 12 }, (_, i) => i + 1).map(m => `<tr><td>${MESES[m - 1].charAt(0).toUpperCase() + MESES[m - 1].slice(1)}</td>${tecs.map(t => `<td class="r">${cel[m][t] ? eur(cel[m][t]) : ""}</td>`).join("")}<td class="r"><b>${totM[m] ? eur(totM[m]) : ""}</b></td><td class="r">${antM[m] !== null ? eur(antM[m]) : ""}</td><td class="c">${totM[m] ? fatPct(totM[m], antM[m]) : ""}</td></tr>`).join("")}</tbody>
+      <tfoot><tr><td>Total</td>${tecs.map(t => `<td class="r">${eur(D.rows.find(r => r[0] === t)[1].tot)}</td>`).join("")}<td class="r">${eur(T.tot)}</td><td class="r">${eur(antM.slice(1).reduce((a, b) => a + (b || 0), 0))}</td><td></td></tr></tfoot></table>`;
+  }
+  await printHtml(`<div class="pr prh prf${fatModo === "ano" ? " deitado fit1" : ""}">${prhCab("Faturação por técnico", esc(lbl), fonteTxt + " · impresso a " + fmtDate(today()))}
+    <div class="prh-res"><div><b>${eur(T.tot)}</b><span>Total faturado</span></div><div><b>${T.n}</b><span>Ocorrências</span></div><div><b>${eur(media)}</b><span>Média por ocorrência</span></div>${D.app ? `<div><b>${eur(T.mat)}</b><span>Material (à parte)</span></div>` : ""}</div>
+    <table class="prh-t prf-t"><thead><tr>${cab}</tr></thead><tbody>${linhas || `<tr><td colspan="7" class="c">Sem faturação neste período.</td></tr>`}</tbody><tfoot><tr>${rodape}</tr></tfoot></table>
+    ${folha}${mesHtml}</div>`);
+}
 function viewFat(){
   if(!VE_FAT()) return emptyBox("Sem acesso.");
   fatCarregarHist(); fatHoje();
@@ -3372,13 +3409,7 @@ function viewFat(){
   // vista ano: mês a mês (gráfico + tabela como a Overview do Excel)
   let anoHtml = "";
   if(fatModo === "ano"){
-    const tecs = D.rows.map(([t]) => t);
-    const cel = {}; const totM = []; const antM = [];
-    for(let m = 1; m <= 12; m++){
-      const a = ano + "-" + pad(m) + "-01", b = iso(new Date(ano, m, 0));
-      const d = fatFonte(a, b) === "hist" ? fatDados(a, b) : { rows: Object.entries(fatOrdens(a, b).reduce((r, o) => { const t = o.tecnico || ""; (r[t] = r[t] || []).push(o); return r; }, {})).map(([t, l]) => [t, fatSoma(l)]), T: fatSoma(fatOrdens(a, b)) };
-      cel[m] = Object.fromEntries(d.rows.map(([t, s]) => [t, s.tot])); totM[m] = d.T.tot || (d.rows.length ? 0 : fatTotalMes(ano, m) || 0); antM[m] = fatTotalMes(ano - 1, m);
-    }
+    const tecs = D.rows.map(([t]) => t); const { cel, totM, antM } = fatMeses(ano);
     const mx = Math.max(1, ...totM.slice(1), ...antM.slice(1).map(x => x || 0));
     const comDados = totM.slice(1).filter(x => x > 0);
     anoHtml = `<h3>Mês a mês <span class="muted" style="text-transform:none;letter-spacing:0">· barra cinzenta = ${ano - 1}</span></h3>
@@ -3392,7 +3423,8 @@ function viewFat(){
     : antesCorte ? `<div class="fx-src"><span>${fonte === "hist" ? "📊 Números do Excel (só o total de cada ocorrência)." : "🧪 Teste: números calculados pela app a partir das ordens. Contam a sério a partir de janeiro de 2027."}</span><button class="btn sm" onclick="fatTeste=!fatTeste;render()">${fatTeste ? "Ver o Excel" : "Ver cálculo da app"}</button></div>` : "";
   return `<div class="pnov fx"><h2>Faturação</h2>
     <div class="fx-per"><div class="seg2">${[["mes","Mês"],["ano","Ano"]].map(([k, l]) => `<button class="${fatModo === k ? "on" : ""}" onclick="fatModo='${k}';render()">${l}</button>`).join("")}</div>
-      <div class="fx-step"><button onclick="fatPasso(-1)" aria-label="Anterior">‹</button><b>${esc(lbl)}</b><button onclick="fatPasso(1)" aria-label="Seguinte">›</button></div></div>
+      <div class="fx-step"><button onclick="fatPasso(-1)" aria-label="Anterior">‹</button><b>${esc(lbl)}</b><button onclick="fatPasso(1)" aria-label="Seguinte">›</button></div>
+      <button class="btn sm fx-print" onclick="printFat()"><i class=ico-print></i>Imprimir</button></div>
     ${aviso}${hero}
     ${D.rows.length ? `<div class="fx-grid">${D.rows.map(card).join("")}</div>` : `<div class="list">${emptyBox("Sem faturação neste período.")}</div>`}
     ${anoHtml}
@@ -5731,7 +5763,7 @@ function dadosPanelNovo(){
     <div class="mini">O Supabase suspende projetos gratuitos sem uso durante uma semana — em férias, abra a app pelo menos uma vez por semana.</div>`;
 }
 
-Object.assign(window, { openFatTec, fatPasso, setVeFat, pTog, dcSet, dcOutra, dcAbrir, dcMud, qStep, chipPick, zVer, mvJuntar, mvQ, mvQset, mvPreco, ftFiltro, rqResumo, rqVer, bSemana, notifsTodasLidas, rcConta, hAgora, openCondoFiltro, cf2Lista, openOrdensMais, openPrintMenu, otSecToggle, agLimparArm, openOt, openFolhaOc, focFechar, focNaoE, setSemCusto, setAcomp, openEqSec, openPainelCondo, openTile, updOt, ctPrintLoc, openLocStock, openStockTudo, openMovs, mvSet, mvMais, openRegContagem, rcSet, rcRever, rcGuardar, openContagem, ctTog, ctSet, printContagem, rqVoltar, openLotacao, guardarLotacao, mrSemana, openMinhaReq, printMinhaReq, openRequisicao, entregarRequisicao, printRequisicao, rqMudar, rqSemana, rqSet, cdmPor, agTec, agSugerir, agLimpar, agSemana, agSel, agPor, agCelula, agTirar, agDrop, agNaoAbrir, agNaoGuardar, agMarcar, agMarcarTipo, agMarcarGuardar, agMarcarTirar, condoSync, condoAbrir, avalAbrir, pedirOrc, setOrc, orcAprovar, orcRecusarAbrir, orcRecusar, fhModo, fhTog, fhDia, fhApagarSel, ftProcurar, jtAbrir, fecharTratada, openFecharTratadas, ftDesenhar, ftUma, ftTodas, ftFechar, markNotifsRead, batchUma, batchGrupo, batchTodas, go, tarefaRapida, setFolhaVer, printSemana, printPeriodo, fecharFolha, abrirFolha, openHora, hTot, guardarHora, apagarHora, openFolha, printFolha, openDeclaracao, printDeclaracao, setFolhaHoras, fhMover, mpkAbrir, mpkLista, mpkEscolher, geoInfo, geoAqui, guardarAqui, detetarPredio, mudarLocalMeteo, procLocalMeteo, escolherLocalMeteo, usarLocalizacaoMeteo, togAlmoco, mudarForn, procCondoF, sugMat, verPredio, openResumos, svcTab, setSoRegMat, poeServico, cdmVoltar, naoTerminado, setFalta, horaDia, limparHoras, tirarDia, maisDia, twDiasMud, onTempo, ajudaNotificacoes, origemEntrega, verAcessos, abrirAcessos, escolherCondo, setOculto, openDesativar, desativarPassar, setZonaResp, passarZona, atribuirPorZona, armMat, togMat, onGrpSel, mudarGrupo, empresaTexto, empresaGuardar, empresaLogo, openEntrega, apagarEntrega, confirmarApagarEntrega, guiaPronta, render, renderListOnly, openSheet, closeSheet, armDelete, filterCondoSel, onCondoChange,
+Object.assign(window, { openFatTec, fatPasso, setVeFat, printFat, pTog, dcSet, dcOutra, dcAbrir, dcMud, qStep, chipPick, zVer, mvJuntar, mvQ, mvQset, mvPreco, ftFiltro, rqResumo, rqVer, bSemana, notifsTodasLidas, rcConta, hAgora, openCondoFiltro, cf2Lista, openOrdensMais, openPrintMenu, otSecToggle, agLimparArm, openOt, openFolhaOc, focFechar, focNaoE, setSemCusto, setAcomp, openEqSec, openPainelCondo, openTile, updOt, ctPrintLoc, openLocStock, openStockTudo, openMovs, mvSet, mvMais, openRegContagem, rcSet, rcRever, rcGuardar, openContagem, ctTog, ctSet, printContagem, rqVoltar, openLotacao, guardarLotacao, mrSemana, openMinhaReq, printMinhaReq, openRequisicao, entregarRequisicao, printRequisicao, rqMudar, rqSemana, rqSet, cdmPor, agTec, agSugerir, agLimpar, agSemana, agSel, agPor, agCelula, agTirar, agDrop, agNaoAbrir, agNaoGuardar, agMarcar, agMarcarTipo, agMarcarGuardar, agMarcarTirar, condoSync, condoAbrir, avalAbrir, pedirOrc, setOrc, orcAprovar, orcRecusarAbrir, orcRecusar, fhModo, fhTog, fhDia, fhApagarSel, ftProcurar, jtAbrir, fecharTratada, openFecharTratadas, ftDesenhar, ftUma, ftTodas, ftFechar, markNotifsRead, batchUma, batchGrupo, batchTodas, go, tarefaRapida, setFolhaVer, printSemana, printPeriodo, fecharFolha, abrirFolha, openHora, hTot, guardarHora, apagarHora, openFolha, printFolha, openDeclaracao, printDeclaracao, setFolhaHoras, fhMover, mpkAbrir, mpkLista, mpkEscolher, geoInfo, geoAqui, guardarAqui, detetarPredio, mudarLocalMeteo, procLocalMeteo, escolherLocalMeteo, usarLocalizacaoMeteo, togAlmoco, mudarForn, procCondoF, sugMat, verPredio, openResumos, svcTab, setSoRegMat, poeServico, cdmVoltar, naoTerminado, setFalta, horaDia, limparHoras, tirarDia, maisDia, twDiasMud, onTempo, ajudaNotificacoes, origemEntrega, verAcessos, abrirAcessos, escolherCondo, setOculto, openDesativar, desativarPassar, setZonaResp, passarZona, atribuirPorZona, armMat, togMat, onGrpSel, mudarGrupo, empresaTexto, empresaGuardar, empresaLogo, openEntrega, apagarEntrega, confirmarApagarEntrega, guiaPronta, render, renderListOnly, openSheet, closeSheet, armDelete, filterCondoSel, onCondoChange,
   doLogin, logout, enablePush, openPerfil, openPerfilDados, openPerfilAss, openPerfilPw, savePerfil, changePw, newUser, createUser, openPessoa, savePessoa, resetPw, setAtivo, copyText,
   exportJSON, exportCSV, openNotifs, editCondo, saveCondo, delCondo, openCondo, editEquip, saveEquip, delEquip, openEquip,
   editPlan, savePlan, openPlan, genFromPlan, editOt, saveOt, assignOt, setEstado, toggleCk, addPart, rmPart, onNotes, onTempo,
