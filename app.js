@@ -401,7 +401,7 @@ function avisosLista(){
 }
 function avisosTec(){
   const l = avisosLista();
-  if(l.length < 2) return l.map(a => a[1]).join("");
+  if(l.length < 2 || !VIS27()) return l.map(a => a[1]).join("");
   return `<button class="avcfg" onclick="openAvisos()"><span class="n">${l.length}</span><span class="t"><b>Falta configurar</b><small>${l.map(a => a[0]).join(" · ")}</small></span><span class="v">Ver ›</span></button>`;
 }
 function openAvisos(){
@@ -582,6 +582,8 @@ const ICONS = {
 };
 // atalho só para o Daniel: folha de horas do Jorge Meireles
 const DANIEL_ID = "62145059-1ea3-4c04-8c37-c1cbee438d08";
+// Visual 2027 (modo escuro, avisos do técnico, filtros dos Prédios, topo da ordem): por agora só para o Daniel.
+const VIS27 = () => ME === DANIEL_ID;
 // Estilo novo (botões e tabelas) para todos desde 14/12/2026; o antigo foi retirado a 16/12/2026
 const TEC_NOVO = () => !IS_ADMIN;
 const ESTILO_NOVO = () => IS_ADMIN;
@@ -1233,11 +1235,19 @@ function viewCondosNovo(){
   const grupos = Object.entries(g).sort((a, b) => a[0] === "Outras" ? 1 : b[0] === "Outras" ? -1 : b[1].length - a[1].length);
   const linha = c => `<tr onclick="openCondo('${c.id}')"><td class="mono n" style="color:var(--head-t,var(--head));font-weight:700">${esc(c.codigo || "")}</td><td class="tt" title="${esc(c.nome)}">${esc(c.nome.replace(/^(Edif[ií]cio|Ed\.|Condom[ií]nio)\s+/i, ""))}<small class="som">${esc(moradaCurta(c))}</small></td><td class="pr hm" title="${esc(c.morada || "")}">${esc(c.morada || "")}</td><td class="mono" style="${pendOf[c.id] ? "color:var(--amber);font-weight:700" : "color:#bbb"}">${pendOf[c.id] || "—"}</td><td class="mono hm" style="${imp.has(c.id) ? "color:var(--kt-2e7d32,#2e7d32)" : "color:var(--muted)"}">${imp.has(c.id) ? cdmN[c.id] : "falta"}</td>${temGeo(c) ? "<td class=hm style='color:var(--kt-2e7d32,#2e7d32)'>✓</td>" : "<td class=hm style='color:#bbb'>—</td>"}</tr>`;
   return `<div class="pnov ordn"><h2>Condomínios <span class="mono" style="font-size:14px;color:var(--muted);margin-right:auto;margin-left:8px">${tot}</span>${IS_ADMIN ? '<button class="btn pri sm" onclick="editCondo()">+ Novo</button>' : ""}</h2>
+${VIS27() ? `
   <div class="fchips">
     <button class="fc${!condoPend ? " on" : ""}" onclick="condoPend=false;render()">Todos <small>${tot}</small></button>
     <button class="fc${condoPend ? " on" : ""}" onclick="condoPend=true;render()">Com pendentes <small style="color:${condoPend ? "#ffd38a" : "var(--amber)"};opacity:1">${nPend}</small></button>
     <select class="fc${czSel ? " on" : ""}" onchange="czSel=this.value;render()"><option value="">Todas as zonas (${tot})</option>${zonas.map(([z, cs]) => `<option value="${esc(z)}" ${czSel === z ? "selected" : ""}>${esc(z)} (${cs.length})</option>`).join("")}</select>
   </div>
+` : `
+  <div class="pgrid">
+    <section class="psec"><h3>Mostrar</h3><div class="mvg">${tile(!condoPend, "condoPend=false;render()", "Todos", tot)}${tile(condoPend, "condoPend=true;render()", "Com pendentes", `<span style="color:var(--amber)">${nPend}</span>`)}</div></section>
+
+  </div>
+  <section class="psec" style="margin-top:4px"><h3>Zona</h3><div class="mvg gtip">${[["", "Todas", tot, 0], ...zonas.map(([z, cs]) => [z, z, cs.length, cs.filter(c => pendOf[c.id]).length])].map(([z, l, n, p]) => `<button class="mvb tile ${czSel === z ? "on" : ""}" onclick="czSel='${esc(z).replace(/'/g, "\\'")}';render()"><span><b>${esc(l)}</b><small>${n}${p ? ` · <span style="color:var(--amber)">${p}</span>` : ""}</small></span></button>`).join("")}</div></section>
+`}
   <input class="search" placeholder="Procurar por código, nome, morada ou NIF…" value="${esc(q)}" oninput="q=this.value;renderListOnly()">
   <div id="lst">${list.length ? `<div class="panel" style="padding:0;overflow-x:auto"><table class="otab"><thead><tr><th>Código</th><th>Prédio</th><th class=hm>Morada</th><th>Pend.</th><th class=hm>Condóminos</th><th class=hm>Local.</th></tr></thead><tbody>${grupos.map(([z, cs]) => (grupos.length > 1 ? `<tr class="gcab"><td colspan="6">${esc(z)} <span>${cs.length}</span>${(S.zonas || {})[z] ? ` <span style="color:var(--blue)"><i class=ico-worker></i>${esc(nm(S.zonas[z]))}</span>` : ""}</td></tr>` : "") + cs.map(linha).join("")).join("")}</tbody></table></div>` : emptyBox("Nenhum condomínio encontrado.")}</div>
   ${VE_STOCK() ? `<section class="psec" style="margin-top:18px"><h3><i class=ico-lock></i> Por completar (só eu vejo)</h3><div class="mvg">${tile(false, "openPainelCondo('cdm')", "Listas de condóminos", `${nLis} de ${tot} · ${tot ? Math.round(nLis * 100 / tot) : 0}%`, barra(nLis))}${tile(false, "openPainelCondo('loc')", "Localização", `${nLoc} de ${tot} · ${tot ? Math.round(nLoc * 100 / tot) : 0}%`, barra(nLoc))}${tile(false, "openPainelCondo('zr')", "Responsáveis por zona", nZr ? `${nZr} de ${zs.length}` : `<span style="color:var(--amber)">${nZr} de ${zs.length}</span>`)}</div></section>` : ""}</div>`;
@@ -1437,6 +1447,7 @@ function natalMensagem(){
 }
 function render(){
   document.documentElement.classList.add("fundoC");
+  document.documentElement.classList.toggle("v27", VIS27());
   natalTema();
   if(mode === "ok" && ME) snapDepois();
   renderNav(); renderWho();
@@ -3498,9 +3509,10 @@ function openOt(id){
     const segE = `<div class="seg" style="margin-bottom:12px">${Object.entries(ESTADOS).map(([k,l]) => k==="concluida"
         ? `<button class="${o.estado===k?"on":""}" onclick="${o.estado===k||!mine?"":`setEstado('${id}','concluida',true)`}">${l}</button>`
         : `<button class="${o.estado===k?"on":""}" onclick="setEstado('${id}','${k}')">${k === "orcamento" ? "Orçamento" : l}</button>`).join("")}</div>`;
-    return `${IS_ADMIN ? segE : ""}
+    return `${IS_ADMIN || !VIS27() ? segE : ""}
       ${IS_ADMIN?`<div class="panel"><label class="f" style="margin:0"><span>${isExt(o) ? "Responsável" : "Atribuída a"}</span><select onchange="assignOt('${id}', this.value)">${techOptions(o.tecnico)}</select></label>
         ${o.tecnico && o.tecnico !== ME && !locked && phoneOf(o.tecnico) ? `<div style="margin-top:10px">${waBtn(phoneOf(o.tecnico), waOrdem(o), "Enviar também por WhatsApp")}</div>` : ""}</div>`:""}
+${VIS27() ? `
       <div class="panel otop">
         <div class="otop-tg"><span class="badge ${EST_CLS[o.estado] || ""}">${ESTADOS[o.estado] || esc(o.estado || "")}</span><span class="badge ${p[1]}">${p[0]}</span><span class="badge">${esc(tipoNome(o.tipo))}</span><span class="otop-dt">${o.data ? (ativa(o) && o.data < today() ? `<span class="warnTxt" style="font-weight:600">${fmtCurta(o.data)} · em atraso</span>` : "prevista " + fmtCurta(o.data)) : ""}</span></div>
         <a href="#" class="otop-nm" onclick="event.preventDefault();openCondo('${condoOf(o)}')">${esc(cName(condoOf(o)))}</a>
@@ -3515,6 +3527,19 @@ function openOt(id){
         ${(() => { const kv = `${o.equipId && S.equip[o.equipId]?`<dt>Equipamento</dt><dd><a href="#" onclick="event.preventDefault();openEquip('${o.equipId}')" style="color:inherit">${esc(eqName(o.equipId))}</a></dd>`:""}${o.zona?`<dt>Zona</dt><dd>${esc(o.zona)}</dd>`:""}${o.solicitante?`<dt>Pedido por</dt><dd>${esc(o.solicitante)}</dd>`:""}${!IS_ADMIN && o.criadoPor && o.criadoPor !== ME?`<dt>Criada por</dt><dd>${esc(nm(o.criadoPor))}</dd>`:""}${agPodeMarcar(o) ? `<dt>No plano</dt><dd>${o.agendaDia ? fmtDate(o.agendaDia) + (o.agendaFixa ? " 📌" : "") : "—"} <button class="btn sm" style="margin-left:6px" onclick="agMarcar('${id}')">${o.agendaDia ? "Mudar dia" : "+ Pôr no plano"}</button></dd>` : ""}${o.concluida?`<dt>Concluída</dt><dd>${fmtDate(o.concluida)}${o.concluidoPor && IS_ADMIN?" por "+esc(nm(o.concluidoPor)):""}</dd>`:""}${condoOf(o) && Object.values(S.cdm).some(x => x.condoId === condoOf(o)) ? `<dt>Condóminos</dt><dd><a href="#" onclick="event.preventDefault();editCdm(null,'${condoOf(o)}','${id}')" style="color:var(--blue)">+ condómino</a></dd>` : ""}`;
           return !IS_ADMIN || kv.trim() ? `<details class="otop-mais" ${window.otMais ? "open" : ""} ontoggle="window.otMais=this.open"><summary>Mais detalhes</summary>${IS_ADMIN ? "" : segE}${kv.trim() ? `<dl class="kv">${kv}</dl>` : ""}</details>` : ""; })()}
       </div>
+` : `
+      <div class="panel"><dl class="kv">
+        <dt>Condomínio</dt><dd><a href="#" onclick="event.preventDefault();openCondo('${condoOf(o)}')" style="color:inherit">${esc(cName(condoOf(o)))}</a>${Object.values(S.cdm).some(x => x.condoId === condoOf(o)) ? ` <a href="#" onclick="event.preventDefault();openCondo('${condoOf(o)}','cdm')" style="color:var(--blue);font-size:13px;white-space:nowrap"><i class=ico-users></i>condóminos</a>` : ""}${condoOf(o) ? ` <a href="#" onclick="event.preventDefault();editCdm(null,'${condoOf(o)}','${id}')" style="color:var(--blue);font-size:13px;white-space:nowrap">+ condómino</a>` : ""}</dd>
+        ${c.morada?`<dt>Morada</dt><dd>${esc(c.morada)}${maps}</dd>`:""}
+        ${o.equipId && S.equip[o.equipId]?`<dt>Equipamento</dt><dd><a href="#" onclick="event.preventDefault();openEquip('${o.equipId}')" style="color:inherit">${esc(eqName(o.equipId))}</a></dd>`:""}
+        ${o.zona?`<dt>Zona</dt><dd>${esc(o.zona)}</dd>`:""}
+        <dt>Tipo</dt><dd>${esc(tipoNome(o.tipo))}</dd><dt>Urgência</dt><dd><span class="badge ${p[1]}">${p[0]}</span></dd>
+        ${o.solicitante?`<dt>Pedido por</dt><dd>${esc(o.solicitante)}</dd>`:""}
+        ${!IS_ADMIN && o.criadoPor && o.criadoPor !== ME?`<dt>Criada por</dt><dd>${esc(nm(o.criadoPor))}</dd>`:""}
+        <dt>Prevista</dt><dd>${o.data ? (ativa(o) && o.data < today() ? `<span class="warnTxt" style="font-weight:600">${fmtCurta(o.data)} · em atraso</span>` : fmtCurta(o.data)) : "—"}</dd>${agPodeMarcar(o) ? `<dt>No plano</dt><dd>${o.agendaDia ? fmtDate(o.agendaDia) + (o.agendaFixa ? " 📌" : "") : "—"} <button class="btn sm" style="margin-left:6px" onclick="agMarcar('${id}')">${o.agendaDia ? "Mudar dia" : "+ Pôr no plano"}</button></dd>` : ""}${o.concluida?`<dt>Concluída</dt><dd>${fmtDate(o.concluida)}${o.concluidoPor && IS_ADMIN?" por "+esc(nm(o.concluidoPor)):""}</dd>`:""}
+      </dl>${o.descricao?`<div style="margin-top:10px;white-space:pre-wrap;font-size:14px">${esc(o.descricao)}</div>`:""}
+      ${c.notas?`<details style="margin-top:10px;font-size:14px"><summary style="cursor:pointer;color:var(--muted)">Acessos do condomínio</summary><div style="white-space:pre-wrap;margin-top:4px">${esc(c.notas)}</div></details>`:""}</div>
+`}
       ${isExt(o) ? extPanel(o, id, mine && !locked) : ""}
       ${sugestoesPanel(o, id, mine, locked, sm)}
       ${ck.length?`<div class="panel"><div style="display:flex;justify-content:space-between"><b>Checklist</b><span class="mono" style="color:var(--muted)">${done}/${ck.length}</span></div>
