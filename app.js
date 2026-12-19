@@ -75,6 +75,53 @@ const chains = {};
 
 // Depois de atribuída a alguém, a nota "Responsável no Gecond: …" já não é precisa
 const semNotaGecond = n => (n || "").replace(/^\s*Responsável no Gecond:[^\n]*\n?/m, "").replace(/^\n+/, "").replace(/\n+$/, "");
+/* ---------- sem rede (em teste, só o dono): o que se grava sem rede fica numa fila no telemóvel e segue quando a rede voltar ---------- */
+const OFF_ON = () => VE_STOCK();
+const semRedeErr = e => !navigator.onLine || /fetch|network|load failed|internet|offline|timed? ?out/i.test(String((e && (e.message || e.details)) || e));
+let FILA = (() => { try{ return JSON.parse(localStorage.getItem("fila:v1") || "[]"); }catch(_){ return []; } })();
+function filaGravar(){ try{ localStorage.setItem("fila:v1", JSON.stringify(FILA)); }catch(_){} filaAviso(); }
+function filaJuntar(item){
+  // várias alterações seguidas ao mesmo registo juntam-se numa só (a ordem entre registos mantém-se)
+  const u = FILA[FILA.length - 1];
+  if(u && !u.foto && !item.foto && u.k === item.k && item.op === "update") Object.assign(u.row, item.row); else FILA.push(item);
+  filaGravar();
+}
+// as alterações ainda por enviar voltam a ser postas por cima do que veio do servidor
+function filaReaplicar(){ for(const f of FILA) if(f.col && S[f.col]){ const r = fromRow(f.row); S[f.col][f.id] = { ...(S[f.col][f.id] || {}), ...r }; } }
+function filaAviso(){
+  let el = document.getElementById("fila"); const sy = document.getElementById("sync");
+  if(!el && sy){ el = document.createElement("span"); el.id = "fila"; el.className = "fila-pill"; sy.after(el); }
+  if(!el) return; const n = FILA.length;
+  el.textContent = n ? (navigator.onLine ? "A enviar " : "Sem rede · ") + n + " por enviar" : ""; el.style.display = n ? "" : "none";
+}
+// fotografias tiradas sem rede: guardadas no telemóvel (IndexedDB) até se conseguirem enviar
+const fotoDb = () => new Promise((res, rej) => { const r = indexedDB.open("manut-fotos", 1); r.onupgradeneeded = () => r.result.createObjectStore("f"); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); });
+const fotoOp = (modo, fn) => fotoDb().then(db => new Promise((res, rej) => { const t = db.transaction("f", modo); const q = fn(t.objectStore("f")); t.oncomplete = () => res(q && q.result); t.onerror = () => rej(t.error); }));
+const fotoGuardar = (p, b) => fotoOp("readwrite", s => s.put(b, p));
+const fotoLer = p => fotoOp("readonly", s => s.get(p));
+const fotoApagar = p => fotoOp("readwrite", s => s.delete(p));
+let filaAEnviar = false;
+async function filaEnviar(){
+  if(filaAEnviar || !FILA.length || !navigator.onLine || mode !== "ok") return; filaAEnviar = true; let n = 0, falhou = false;
+  try{
+    while(FILA.length){
+      const f = FILA[0];
+      if(f.foto){
+        const blob = await fotoLer(f.foto).catch(() => null);
+        if(blob){ const { error } = await sb.storage.from("fotos").upload(f.foto, blob, { contentType: "image/jpeg", upsert: true }); if(error){ if(semRedeErr(error)){ falhou = true; break; } console.warn(error); } }
+        await fotoApagar(f.foto).catch(() => {});
+      } else {
+        const q = f.op === "update" ? sb.from(f.table).update(f.row).eq("id", f.id) : sb.from(f.table).upsert(f.row);
+        const { error } = await q; if(error){ if(semRedeErr(error)){ falhou = true; break; } writeErr(error); }
+      }
+      FILA.shift(); n++; filaGravar();
+    }
+  } finally { filaAEnviar = false; filaAviso(); }
+  if(n){ toast(n === 1 ? "Enviada 1 alteração feita sem rede." : "Enviadas " + n + " alterações feitas sem rede."); try{ flushPush(); }catch(_){} if(!falhou) refreshQuiet(); }
+}
+window.addEventListener("online", () => setTimeout(filaEnviar, 1500));
+window.addEventListener("offline", filaAviso);
+setInterval(filaEnviar, 30000);
 async function put(col, obj, quiet){
   if(col === "ots" && obj.tecnico && /Responsável no Gecond:/.test(obj.notas || "")) obj = { ...obj, notas: semNotaGecond(obj.notas) };
   // ordens já existentes: envia só os campos que mudaram, para um aparelho desatualizado
@@ -88,8 +135,12 @@ async function put(col, obj, quiet){
   const row = mud ? Object.fromEntries(Object.entries(full).filter(([k]) => mud.some(m => snake(m) === k))) : full;
   if(mud && !Object.keys(row).length) return chains[key] || Promise.resolve();
   chains[key] = (chains[key] || Promise.resolve()).then(async () => {
+    const item = { k: key, col, id: obj.id, table, op: mud ? "update" : "upsert", row };
+    // sem rede, ou já há alterações deste registo à espera: vai para a fila (mantém a ordem)
+    if(OFF_ON() && (!navigator.onLine || FILA.some(f => f.k === key))){ filaJuntar(item); return; }
     const q = mud ? sb.from(table).update(row).eq("id", obj.id) : sb.from(table).upsert(row);
     const { data, error } = col === "ots" ? await q.select("numero").maybeSingle() : await q;
+    if(error && OFF_ON() && semRedeErr(error)){ filaJuntar(item); return; }
     if(error){ writeErr(error); await reloadRow(col, obj.id); }
     else if(col === "ots"){ if(data && data.numero && S.ots[obj.id] && S.ots[obj.id].numero !== data.numero){ S.ots[obj.id] = { ...S.ots[obj.id], numero: data.numero }; render(); } flushPush(); }
   });
@@ -211,7 +262,7 @@ async function loadAll(uid){
     S.empresa = (emR && emR.data) || {};
     S.zonasOk = !!(zrR && !zrR.error); S.zonas = Object.fromEntries(((zrR && zrR.data) || []).map(r => [r.zona, r.tecnico]));
     window.__adm = { pr: prR.data, tf: tfR.data, tt: ttR.data };
-  }catch(e){ console.error(e); if(mode !== "ok"){ mode = "error"; render(); } else { const sy = $("#sync"); if(sy) sy.textContent = "Sem ligação"; } return; }
+  }catch(e){ console.error(e); if(mode !== "ok"){ mode = "error"; render(); } else { const sy = $("#sync"); if(sy) sy.textContent = "Sem ligação"; filaAviso(); } return; }
   const me = S.equipa[ME];
   if(!me){ mode = "noprofile"; render(); return; }
   if(!me.ativo){ mode = "inactive"; render(); return; }
@@ -229,9 +280,9 @@ async function loadAll(uid){
   if(temFolha(ME)){ fhIni = segDe(today()); try{ await carregarHoras(ME, addDays(fhIni, -28), addDays(fhIni, 6)); }catch(e){ console.warn(e); } }
   const sy = $("#sync"); if(sy && sy.textContent === "A atualizar…") sy.textContent = "";
   loadMeteo(); setInterval(() => loadMeteo(), 30 * 60 * 1000);
-  mode = "ok";
+  mode = "ok"; filaReaplicar();
   subscribeRealtime();
-  render(); guardarSnap();
+  render(); guardarSnap(); filaAviso(); setTimeout(filaEnviar, 2000);
   registarAcesso(); geoIniciar();
   autoReadNotifs();
   const q = new URLSearchParams(location.search).get("ordem");
@@ -302,6 +353,7 @@ async function refreshQuiet(){
     if(condos && condos.length) S.condos = Object.fromEntries(condos.map(r => [r.id, fromRow(r)]));
     if(ots) S.ots = Object.fromEntries(ots.map(r => [r.id, fromRow(r)])); if(ots && ots.length) S.diasCol = ots.some(r => "dias" in r); if(ots && ots.length){ S.faltaCol = ots.some(r => "falta" in r); S.folhaCol = ots.some(r => "de_folha" in r); }
     if(notifs) S.notifs = notifs.map(fromRow);
+    filaReaplicar();
     // o próprio perfil pode ter mudado no escritório (ex.: folha de horas ligada) — apanha sem ter de sair da app
     try{ const { data: eu } = await sb.from("perfis").select("*").eq("id", ME).maybeSingle();
       if(eu){ const tinha = temFolha(ME); S.equipa[ME] = { ...S.equipa[ME], ...fromRow(eu) }; IS_ADMIN = S.equipa[ME].papel === "admin";
@@ -487,7 +539,6 @@ const r2 = v => Math.round(v * 100) / 100;
 // Tempo por dias: o.dias = [{d:"AAAA-MM-DD", m:minutos}]. Sem dias, conta como um só dia com o.tempo.
 const diasDe = o => Array.isArray(o.dias) && o.dias.length ? o.dias : (Number(o.tempo) ? [{ d: o.concluida || o.data || "", m: Number(o.tempo) }] : []);
 const nDias = o => Array.isArray(o.dias) ? new Set(o.dias.filter(x => Number(x.m) > 0).map(x => x.d || "")).size : 0;
-const diaTxt = x => (x.d ? fmtDate(x.d).slice(0, 5) + " " : "") + (x.i && x.f ? x.i + "–" + x.f : fmtTempo(x.m));
 // notas por dia (só quando há mais de um dia): "14/12 — verificar infiltração"
 const notasDias = o => { const l = Array.isArray(o.dias) ? o.dias.filter(x => (x.n || "").trim()) : []; if(new Set((o.dias || []).map(x => x.d || "")).size < 2) return []; return l.map(x => (x.d ? fmtDate(x.d).slice(0, 5) + " — " : "") + x.n.trim()); };
 // "Quarta, 16 de dezembro"
@@ -777,7 +828,6 @@ function porTipo(lista, pref){
   return blocosTipo(lista, pref || "tph");
 }
 // lista de um técnico (escritório): agrupada por tipo, cada grupo com as suas linhas
-function porTipoAdm(lista){ return blocosTipo(lista, "tp:" + techF + ":" + otFilter); }
 // grupos por tipo que abrem e fecham (como os outros grupos do Painel)
 function blocosTipo(lista, pref){
   const t = today(); const g = {}; for(const o of lista){ const k = grupoOc(o); (g[k] ||= []).push(o); }
@@ -1268,7 +1318,6 @@ function viewEquipaVelha(){
 }
 
 const VERSAO = (() => { try{ return new URL(import.meta.url).searchParams.get("v") || ""; }catch(_){ return ""; } })();
-const versaoHtml = () => VERSAO ? `<div class="versao">Versão ${esc(VERSAO)}</div>` : "";
 const prLogo = () => (S.empresa || {}).logo ? `<img src="${esc(S.empresa.logo)}" alt="">` : "";
 // caixa em branco para apontar à mão o(s) nº(s) de lançamento no Gecond
 const gecondBox = () => `<br><span class="gecl">Lançamento Gecond: <span></span></span>`;
@@ -3355,13 +3404,6 @@ const SERVICOS = [
   ["Ventilação e exaustão", ["Substituição de rolamentos do motor de exaustão", "Verificação do motor de exaustão / ventilador", "Substituição de correia do ventilador", "Limpeza de grelhas e condutas de ventilação"]],
 ];
 const svcTabSel = {};
-function servicosPicker(alvo, notas){
-  const sel = svcTabSel[alvo] || 0; const tem = t => (notas || "").split("\n").some(l => l.replace(/^[•\-]\s*/, "").trim() === t);
-  return `<div class="svcpick2" data-alvo="${alvo}"><div class="sph">Serviços frequentes <span>toque para pôr nas notas</span></div>
-    <div class="sptabs">${SERVICOS.map(([g], i) => `<button type="button" class="${i === sel ? "on" : ""}" onclick="svcTab(this, ${i})">${esc(g.replace(" e porta de entrada", "").replace(" e garagem", "").replace(" e águas", "").replace(" e conservação", ""))}</button>`).join("")}</div>
-    ${SERVICOS.map(([g, l], i) => `<div class="splist" data-i="${i}" style="${i !== sel ? "display:none" : ""}">${l.map(t => `<button type="button" class="spit${tem(t) ? " on" : ""}" onclick="poeServico('${alvo}', this)"><span class="t">${esc(t)}</span><span class="mais">+</span></button>`).join("")}</div>`).join("")}
-  </div>`;
-}
 function svcTab(btn, i){ const w = btn.closest(".svcpick2"); svcTabSel[w.dataset.alvo] = i; w.querySelectorAll(".sptabs button").forEach(b => b.classList.toggle("on", b === btn)); w.querySelectorAll(".splist").forEach(l => l.style.display = l.dataset.i == i ? "" : "none"); }
 function poeServico(alvo, btn){
   const ta = document.getElementById(alvo); if(!ta) return; const t = (btn.querySelector(".t") || btn).textContent.trim();
@@ -3525,6 +3567,10 @@ async function addFotos(id, input){
     try{
       const blob = await compress(f); const path = `${id}/${Date.now()}-${Math.random().toString(36).slice(2,6)}.jpg`;
       const { error } = await sb.storage.from("fotos").upload(path, blob, { contentType: "image/jpeg" });
+      if(error && OFF_ON() && semRedeErr(error)){
+        // sem rede: fica guardada no telemóvel e segue depois; aparece já na ordem
+        await fotoGuardar(path, blob); filaJuntar({ foto: path }); URLS[path] = URL.createObjectURL(blob); URL_EXP[path] = Infinity; novos.push(path); continue;
+      }
       if(error) throw error; novos.push(path);
     }catch(e){ console.error(e); toast("Falhou o envio de uma foto: " + e.message); }
   }
@@ -4189,32 +4235,6 @@ function movLinha(m){
 }
 let stkMovN = 60;
 const LOC_ABR = id => { const l = S.stk.locais[id]; return l ? locCurto(l) : id; };
-function movRow(m){
-  const o = m.ordemId ? S.ots[m.ordemId] : null;
-  const sinal = m.tipo === "ajuste" ? (m.destino ? "+" : "−") : "";
-  const cor = m.tipo === "compra" ? "var(--green)" : m.tipo === "servico" ? "#d97706" : m.tipo === "ajuste" ? (m.destino ? "var(--green)" : "#b42318") : "var(--blue)";
-  const rota = [m.origem ? LOC_ABR(m.origem) : "", m.destino ? LOC_ABR(m.destino) : ""].filter(Boolean).join(" → ");
-  const obra = m.condoId ? ((S.condos[m.condoId] || {}).codigo || cName(m.condoId)) : "";
-  const extra = [m.fornecedor, m.documento, m.preco ? eur(Number(m.preco)) + "/un" : "", m.obs].filter(Boolean).join(" · ");
-  return `<tr><td class="mono">${fmtDate(m.data).slice(0, 5)}</td><td class="r mono b">${sinal}${numTxt(Number(m.qtd))}</td><td>${esc((S.mat[m.codigo] || {}).nome || m.codigo)}</td>
-    <td><span class="mvdot" style="background:${cor}"></span>${esc(TIPOS_MOV[m.tipo] || m.tipo)}</td><td>${esc(rota)}</td>
-    <td>${o ? `<a href="#" onclick="event.preventDefault();openOt('${o.id}')" style="color:var(--blue)">${esc(numOt(o))}</a> ` : ""}<span title="${esc(m.condoId ? cName(m.condoId) : "")}">${esc(obra)}</span></td>
-    <td class="ob" title="${esc(extra)}">${esc(extra)}</td>
-    <td>${m.tipo !== "servico" ? `<button class="mvx" data-label="✕" onclick="event.stopPropagation();armDelete(this,()=>delMov(${m.id}))" aria-label="Apagar">✕</button>` : ""}</td></tr>`;
-}
-function movItem(m){
-  const o = m.ordemId ? S.ots[m.ordemId] : null;
-  const de = m.origem ? locNome(m.origem) : "", para = m.destino ? locNome(m.destino) : "";
-  const sinal = m.tipo === "ajuste" ? (m.destino ? "+" : "−") : "";
-  const obra = m.condoId ? cName(m.condoId) : "";
-  return `<div class="item"><div class="bar ${m.tipo==="compra"?"green":m.tipo==="servico"?"amber":"blue"}"></div><div class="main">
-    <div class="t">${sinal}${numTxt(Number(m.qtd))} × ${esc((S.mat[m.codigo] || {}).nome || m.codigo)}</div>
-    <div class="s">${esc(TIPOS_MOV[m.tipo] || m.tipo)} · ${fmtDate(m.data)}${de || para ? " · " + esc([de, para].filter(Boolean).join(" → ")) : ""}</div>
-    ${o || obra ? `<div class="s">${o ? `<a href="#" onclick="event.preventDefault();openOt('${o.id}')" style="color:var(--blue)">Ordem ${esc(numOt(o))}</a> · ` : ""}${esc(obra)}${m.criadoPor ? " · " + esc(nm(m.criadoPor)) : ""}</div>` : ""}
-    ${m.fornecedor || m.documento || m.preco ? `<div class="s">${esc([m.fornecedor, m.documento, m.preco ? eur(Number(m.preco)) + "/un" : ""].filter(Boolean).join(" · "))}</div>` : ""}
-    ${m.obs ? `<div class="s">${esc(m.obs)}</div>` : ""}</div>
-    ${m.tipo !== "servico" ? `<button class="btn sm" data-label="✕" onclick="event.stopPropagation();armDelete(this,()=>delMov(${m.id}))" aria-label="Apagar">✕</button>` : ""}</div>`;
-}
 async function delMov(id){ const { error } = await sb.from("stock_mov").delete().eq("id", id); if(error) return writeErr(error); S.stk.mov = S.stk.mov.filter(m => m.id !== id); render(); toast("Movimento apagado."); }
 async function setCarTec(loc, tec){
   const { error } = await sb.from("stock_locais").update({ tecnico: tec || null }).eq("id", loc); if(error) return writeErr(error);

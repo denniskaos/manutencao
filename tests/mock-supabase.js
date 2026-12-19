@@ -3,7 +3,7 @@ const DB = window.__MOCKDB;
 const ME = window.__MOCKME;
 class Q {
   constructor(t){ this.t = t; this.f = []; this.op = "select"; this.single = 0; this.lim = null; this.rng = null; this.ord = null; }
-  select(){ return this; } insert(){ this.op = "w"; return this; } upsert(){ this.op = "w"; return this; } update(){ this.op = "w"; return this; } delete(){ this.op = "w"; return this; }
+  select(){ return this; } insert(){ this.op = "w"; return this; } upsert(r){ this.op = "w"; this.pl = r; return this; } update(r){ this.op = "w"; this.pl = r; return this; } delete(){ this.op = "w"; return this; }
   eq(k, v){ this.f.push(r => String(r[k]) === String(v)); return this; }
   neq(k, v){ this.f.push(r => String(r[k]) !== String(v)); return this; }
   in(k, a){ this.f.push(r => a.map(String).includes(String(r[k]))); return this; }
@@ -15,6 +15,9 @@ class Q {
   maybeSingle(){ this.single = 1; return this; } single(){ this.single = 1; return this; }
   then(res, rej){
     let data;
+    // sem rede (teste do trabalho sem rede): como o supabase-js, devolve um erro em vez de rebentar
+    if(!navigator.onLine) return Promise.resolve({ data: null, error: { message: "TypeError: Failed to fetch" } }).then(res, rej);
+    if(this.op === "w") (window.__MOCK_WRITES = window.__MOCK_WRITES || []).push([this.t, this.pl]);
     if(this.op === "w") data = this.single ? null : [];
     else {
       if(!(this.t in DB)) return Promise.resolve({ data: null, error: { message: "no table" } }).then(res, rej);
@@ -44,7 +47,7 @@ export function createClient(){
     },
     channel: () => ch, removeChannel(){},
     functions: { invoke: async () => ({ data: null, error: null }) },
-    storage: { from: () => ({ createSignedUrls: async () => ({ data: [], error: null }), upload: async () => ({}), remove: async () => ({}) }) },
+    storage: { from: () => ({ createSignedUrls: async () => ({ data: [], error: null }), upload: async () => (navigator.onLine ? ((window.__MOCK_WRITES = window.__MOCK_WRITES || []).push("foto"), {}) : { error: { message: "Failed to fetch" } }), remove: async () => ({}) }) },
     auth: {
       getSession: async () => ({ data: { session: { user: { id: ME, email: "x@x.pt" } } } }),
       onAuthStateChange(){ return { data: { subscription: { unsubscribe(){} } } }; },
