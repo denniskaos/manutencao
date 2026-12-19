@@ -112,7 +112,9 @@ async function filaEnviar(){
         await fotoApagar(f.foto).catch(() => {});
       } else {
         const q = f.op === "update" ? sb.from(f.table).update(f.row).eq("id", f.id) : sb.from(f.table).upsert(f.row);
-        const { error } = await q; if(error){ if(semRedeErr(error)){ falhou = true; break; } writeErr(error); }
+        const { error } = await q; if(error){ if(semRedeErr(error)){ falhou = true; break; } writeErr(error);
+          // recusada pelo servidor (permissão/regra): não se perde, fica guardada à parte no telemóvel
+          try{ const r = JSON.parse(localStorage.getItem("fila:rejeitadas") || "[]"); r.push({ ...f, erro: String(error.message || error), em: nowIso() }); localStorage.setItem("fila:rejeitadas", JSON.stringify(r.slice(-50))); }catch(_){} }
       }
       FILA.shift(); n++; filaGravar();
     }
@@ -3122,7 +3124,8 @@ async function printResumoAno(cid, a, fotos){
   let ids = cid ? [cid] : [...new Set(Object.values(S.ots).filter(o => o.estado === "concluida" && (o.concluida || "").startsWith(a + "-")).map(o => condoOf(o)).filter(Boolean))].sort((x, y) => cLabel(S.condos[x] || {}).localeCompare(cLabel(S.condos[y] || {}), "pt", { numeric: true }));
   if(!ids.length){ toast("Não há ordens fechadas em " + a + "."); return; }
   if(fotos && cid){ const ps = raDados(cid, a).linhas.map(l => (l.o.fotos || [])[0]).filter(Boolean); if(ps.length){ toast("A preparar as fotografias…"); try{ await ensureUrls(ps); }catch(_){} } }
-  closeSheet(); await printHtml(ids.map(id => raPagina(id, a, fotos && !!cid)).join(""));
+  // no iPhone, fechar a janela antes de imprimir faz um "voltar atrás" que cancela a impressão: fecha-se depois
+  await printHtml(ids.map(id => raPagina(id, a, fotos && !!cid)).join("")); closeSheet();
 }
 /* ---------- Painel do mês (só o dono): números do trabalho da equipa ---------- */
 let pnMes = "";
