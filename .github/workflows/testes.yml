@@ -1,0 +1,22 @@
+name: Testes
+on:
+  pull_request:
+  push:
+    branches: [main]
+jobs:
+  testes:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: Versão igual em sw.js e index.html
+        run: node tests/versao.js
+      - name: Instalar o navegador de testes
+        run: |
+          npm install --no-save --no-package-lock playwright@1
+          npx playwright install --with-deps chromium
+      - name: Abrir todos os ecrãs (dados inventados)
+        run: node tests/smoke.js

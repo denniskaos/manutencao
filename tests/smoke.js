@@ -1,0 +1,49 @@
+// Teste automático: abre todos os separadores e várias janelas da app, como dono, administrativo e técnicos,
+// no telemóvel e no PC, com um Supabase falso e dados inventados (tests/dados.js). Falha com qualquer erro.
+// Correr: node tests/smoke.js   (precisa de: npm i playwright && npx playwright install chromium)
+const { chromium } = require("playwright");
+const http = require("http"), fs = require("fs"), path = require("path");
+const ROOT = path.join(__dirname, ".."), T = __dirname;
+const mime = { ".js": "text/javascript", ".html": "text/html", ".png": "image/png", ".webmanifest": "application/json", ".css": "text/css" };
+const PAPEIS = [
+  ["dono", "62145059-1ea3-4c04-8c37-c1cbee438d08"],
+  ["administrativo", "00000000-0000-4000-8000-000000000005"],
+  ["técnico", "00000000-0000-4000-8000-000000000001"],
+  ["técnico com folha", "00000000-0000-4000-8000-000000000003"],
+];
+const JANELAS = [
+  ["ficha da ordem", "(() => { go('ordens'); const e = document.querySelector('[onclick*=\"openOt(\"]'); if(!e) throw new Error('sem ordens na lista'); e.click(); })()"],
+  ["perfil", "openPerfil()"],
+  ["notificações", "openNotifs()"],
+];
+const DATAS = (process.env.DATAS || "2026-12-17T10:30:00Z,2027-01-20T10:30:00Z").split(",");
+(async () => {
+  const srv = http.createServer((q, r) => { let p = decodeURIComponent(q.url.split("?")[0]); if(p === "/") p = "/index.html"; const f = path.join(ROOT, p);
+    if(!f.startsWith(ROOT)){ r.writeHead(403); r.end(); return; }
+    fs.readFile(f, (e, b) => { if(e){ r.writeHead(404); r.end(); return; } r.writeHead(200, { "content-type": mime[path.extname(f)] || "application/octet-stream" }); r.end(b); }); });
+  await new Promise(r => srv.listen(0, r)); const port = srv.address().port;
+  const b = await chromium.launch(); const erros = []; let n = 0;
+  for(const dt of DATAS) for(const [papel, me] of PAPEIS) for(const w of [390, 1400]){
+    const onde = `${papel} · ${w < 500 ? "telemóvel" : "PC"} · ${dt.slice(0, 10)}`;
+    const ctx = await b.newContext({ viewport: { width: w, height: 900 }, serviceWorkers: "block", locale: "pt-PT", timezoneId: "Europe/Lisbon", isMobile: w < 500, hasTouch: w < 500 });
+    await ctx.addInitScript({ content: fs.readFileSync(T + "/dados.js", "utf8") + `;window.__MOCKME=${JSON.stringify(me)};try{localStorage.setItem("natal-msg-2026-"+${JSON.stringify(me)},"1")}catch(e){};(()=>{const F=Date;const t=new F(${JSON.stringify(dt)}).getTime();const o=F.now();class D extends F{constructor(...a){if(a.length)super(...a);else super(t+(F.now()-o));}static now(){return t+(F.now()-o);}}window.Date=D;})();` });
+    await ctx.route(/^https?:\/\/(?!localhost)/, r => r.abort());   // sem internet: só a app e o Supabase falso
+    await ctx.route(/cdn\.jsdelivr\.net/, r => r.fulfill({ contentType: "text/javascript", body: fs.readFileSync(T + "/mock-supabase.js", "utf8") }));
+    const pg = await ctx.newPage(); let aqui = "";
+    pg.on("pageerror", e => erros.push(`${onde} · ${aqui}: ${e.message}`));
+    pg.on("console", m => { if(m.type() === "error" && !/Failed to load resource|net::ERR_FAILED/.test(m.text())) erros.push(`${onde} · ${aqui}: consola: ${m.text()}`); });
+    await pg.goto(`http://localhost:${port}/`); await pg.waitForTimeout(1200);
+    const tabs = await pg.evaluate(() => [...document.querySelectorAll("#nav button")].map(x => (x.getAttribute("onclick") || "").match(/go\('([^']+)'\)/)).filter(Boolean).map(m => m[1]));
+    if(!tabs.length) erros.push(`${onde}: a barra de separadores não apareceu`);
+    for(const t of tabs){
+      aqui = "separador " + t; await pg.evaluate(t => go(t), t).catch(e => erros.push(`${onde} · ${aqui}: ${e.message.split("\n")[0]}`)); await pg.waitForTimeout(350); n++;
+      const vazio = await pg.evaluate(() => (document.getElementById("app").innerText || "").trim().length < 10);
+      if(vazio) erros.push(`${onde} · ${aqui}: ecrã vazio`);
+    }
+    for(const [nome, js] of JANELAS){ aqui = nome; await pg.evaluate(js).catch(e => erros.push(`${onde} · ${nome}: ${e.message.split("\n")[0]}`)); await pg.waitForTimeout(300); await pg.evaluate(() => { try{ closeSheet(); }catch(_){} }); n++; }
+    await ctx.close();
+  }
+  await b.close(); srv.close();
+  if(erros.length){ console.log(`✗ ${erros.length} erro(s) em ${n} ecrãs:\n` + [...new Set(erros)].join("\n")); process.exit(1); }
+  console.log(`✓ ${n} ecrãs abertos sem erros`);
+})().catch(e => { console.error(e); process.exit(1); });
