@@ -41,6 +41,18 @@ const DATAS = (process.env.DATAS || "2026-12-17T10:30:00Z,2027-01-20T10:30:00Z")
       if(vazio) erros.push(`${onde} · ${aqui}: ecrã vazio`);
     }
     for(const [nome, js] of JANELAS){ aqui = nome; await pg.evaluate(js).catch(e => erros.push(`${onde} · ${nome}: ${e.message.split("\n")[0]}`)); await pg.waitForTimeout(300); await pg.evaluate(() => { try{ closeSheet(); }catch(_){} }); n++; }
+    if(papel === "dono"){   // Resumo do ano: os botões têm de chegar mesmo a imprimir
+      aqui = "resumo do ano";
+      try{
+        await pg.evaluate(() => { window.__imprimiu = 0; window.print = () => { window.__imprimiu++; }; go("condos"); });
+        await pg.waitForTimeout(300);
+        await pg.evaluate(() => { const e = document.querySelector('[onclick*="openCondo("]'); if(!e) throw new Error("sem prédios"); e.click(); });
+        await pg.waitForTimeout(400); await pg.click("text=Resumo do ano"); await pg.waitForTimeout(300);
+        await pg.click("text=Imprimir / PDF"); await pg.waitForTimeout(800);
+        const tst = await pg.evaluate(() => (document.getElementById("toast") || {}).textContent || "");
+        if(!(await pg.evaluate(() => window.__imprimiu)) && !/Não há ordens/.test(tst)) erros.push(`${onde} · ${aqui}: o botão Imprimir não imprimiu`);
+      }catch(e){ erros.push(`${onde} · ${aqui}: ${e.message.split("\n")[0]}`); }
+    }
     await ctx.close();
   }
   await b.close(); srv.close();
