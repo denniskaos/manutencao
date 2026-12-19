@@ -35,7 +35,7 @@ const ESTADOS = {aberta:"Aberta", curso:"Em curso", concluida:"Concluída", orca
 const ativa = o => o.estado === "aberta" || o.estado === "curso";
 /* Tipos iguais aos do Gecond (as chaves antigas mantêm-se para não mexer nos dados) */
 const TIPOS_OT = {corretiva:"Avaria", elevadores:"Elevadores", infiltracoes:"Infiltrações", informacoes:"Informações", manutencao:"Manutenção", obras:"Obras", inspecao:"Visita de rotina", externa:"Empresa externa"};
-const PREV_ON = () => VE_STOCK();   // preventivas: só o dono vê, em teste (os planos ficam guardados; as ordens só se criam com o botão)
+const PREV_ON = () => VE_STOCK() || !!(S.empresa || {}).prev_todos;   // preventivas: o dono vê sempre; administrativos e técnicos quando o dono liga o interruptor (empresa.prev_todos). As ordens só se criam com o botão
 const TIPOS_OT_ANTIGOS = {preventiva:"Manutenção preventiva", pedido:"Pedido de condómino"};
 const tipoNome = t => TIPOS_OT[t] || TIPOS_OT_ANTIGOS[t] || t || "";
 // elevadores: tratados por empresa externa (fecha alguém daqui), por isso abrem com o bloco de acompanhamento
@@ -356,6 +356,8 @@ async function refreshQuiet(){
     if(ots) S.ots = Object.fromEntries(ots.map(r => [r.id, fromRow(r)])); if(ots && ots.length) S.diasCol = ots.some(r => "dias" in r); if(ots && ots.length){ S.faltaCol = ots.some(r => "falta" in r); S.folhaCol = ots.some(r => "de_folha" in r); }
     if(notifs) S.notifs = notifs.map(fromRow);
     filaReaplicar();
+    // interruptor da Preventiva (e outros dados da empresa) mudados pelo dono
+    try{ const { data: em } = await sb.from("empresa").select("*").maybeSingle(); if(em) S.empresa = em; }catch(_){}
     // o próprio perfil pode ter mudado no escritório (ex.: folha de horas ligada) — apanha sem ter de sair da app
     try{ const { data: eu } = await sb.from("perfis").select("*").eq("id", ME).maybeSingle();
       if(eu){ const tinha = temFolha(ME); S.equipa[ME] = { ...S.equipa[ME], ...fromRow(eu) }; IS_ADMIN = S.equipa[ME].papel === "admin";
@@ -649,7 +651,7 @@ function atalhoMeireles(){
 const minhasAdm = () => IS_ADMIN && Object.values(S.ots || {}).some(o => o.tecnico === ME && ativa(o));
 const tabsFor = () => IS_ADMIN
   ? [["inicio","Início"],["ordens","Ordens"],...(minhasAdm() ? [["minhas","As minhas"]] : []),...(PREV_ON() ? [["prev","Preventiva"]] : []),["condos","Condomínios"],...(VE_STOCK() ? [["stock","Stock"]] : []),...(VE_FAT() ? [["fat","Faturação"]] : []),...(VE_PLANO() ? [["plano","Plano"]] : []),["equipa","Equipa"]]
-  : [["inicio","Hoje"],["ordens","As minhas"],["condos","Condomínios"]];
+  : [["inicio","Hoje"],["ordens","As minhas"],...(PREV_ON() ? [["prev","Preventiva"]] : []),["condos","Condomínios"]];
 function go(t){
   if(t !== "inicio" && !tabHist){ try{ history.pushState({ tab: 1 }, ""); tabHist = true; }catch(e){} }
   else if(t === "inicio" && tabHist){ tabHist = false; histBack(); }
@@ -1131,7 +1133,7 @@ let prevF = "", prevTec = "", prevQ = "", prevOpen = null;
 const semanaDe = d => { const x = new Date(d + "T12:00:00"); const dow = (x.getDay() + 6) % 7; x.setDate(x.getDate() - dow); return iso(x); };
 function viewPrev(){
   const t = today();
-  const all = Object.values(S.plans).filter(p => !condoF || condoOf(p) === condoF)
+  const all = Object.values(S.plans).filter(p => IS_ADMIN || p.tecnico === ME).filter(p => !condoF || condoOf(p) === condoF)
     .filter(p => !prevTec || (prevTec === "-" ? !p.tecnico : p.tecnico === prevTec))
     .filter(p => !prevQ || hit([cName(condoOf(p)), p.titulo, nm(p.tecnico)].join(" "), prevQ));
   const dd = p => diffDays(planNext(p), t);
@@ -1143,10 +1145,11 @@ function viewPrev(){
   if(prevOpen === null) prevOpen = new Set(prevF === "atraso" || prevF === "semana" ? groups.map(g => g[0]) : []);
   const tecs = [...new Set(Object.values(S.plans).map(p => p.tecnico || ""))];
   const fmtCurto = d => d.slice(8, 10) + "/" + d.slice(5, 7);
-  return `<h2>Manutenção preventiva <button class="btn pri sm" onclick="editPlan()">+ Novo plano</button></h2>
+  const sw = VE_STOCK() ? `<label class="note prev-sw" style="display:flex;gap:10px;align-items:center;justify-content:space-between;cursor:pointer"><span><b>Mostrar a Preventiva à equipa</b><br><small>${(S.empresa || {}).prev_todos ? "Ligado: administrativos e técnicos veem este separador." : "Desligado: só você vê."} As ordens só se criam com o botão.</small></span><input type="checkbox" ${(S.empresa || {}).prev_todos ? "checked" : ""} onchange="setPrevTodos(this.checked)" style="width:22px;height:22px"></label>` : "";
+  return `<h2>Manutenção preventiva ${IS_ADMIN ? `<button class="btn pri sm" onclick="editPlan()">+ Novo plano</button>` : ""}</h2>${sw}
   <div class="chips">${[["atraso","Em atraso"],["semana","Esta semana"],["mes","Próximos 30 dias"],["","Todas"]].map(([k,l]) => `<button class="chip ${prevF===k?"on":""}" onclick="prevF='${k}';prevOpen=null;render()">${l} <span class="mono" style="opacity:.7">${cnt[k]}</span></button>`).join("")}</div>
   <div class="grid2" style="gap:8px"><input class="search" placeholder="Procurar prédio…" value="${esc(prevQ)}" oninput="prevQ=this.value;prevOpen=null;renderListOnly()" style="margin:0">
-  <select class="search" style="margin:0" onchange="prevTec=this.value;prevOpen=null;render()"><option value="">Todos os técnicos</option>${tecs.includes("") ? `<option value="-" ${prevTec==="-"?"selected":""}>Sem técnico</option>` : ""}${pessoasAgrupadas(prevTec)}</select></div>
+  ${IS_ADMIN ? `<select class="search" style="margin:0" onchange="prevTec=this.value;prevOpen=null;render()"><option value="">Todos os técnicos</option>${tecs.includes("") ? `<option value="-" ${prevTec==="-"?"selected":""}>Sem técnico</option>` : ""}${pessoasAgrupadas(prevTec)}</select>` : ""}</div>
   ${condoF ? `<div class="note" style="margin-top:8px">Filtrado por ${esc(cName(condoF))} <button class="btn sm" onclick="condoF='';render()">Ver todos</button></div>` : ""}
   <div id="lst" style="margin-top:10px">${groups.length ? groups.map(([k, ps]) => {
     const label = k === "atraso" ? "Em atraso" : (() => { const fim = addDays(k, 6); return `Semana de ${fmtCurto(k)} a ${fmtCurto(fim)}${k === semanaDe(t) ? " (esta semana)" : ""}`; })();
@@ -1154,7 +1157,7 @@ function viewPrev(){
     const semOrdem = ps.filter(p => !openOtForPlan(p.id));
     const aberto = prevOpen.has(k) || !!prevQ || !!condoF;
     return `<details class="pgrp" ${aberto ? "open" : ""} ontoggle="prevToggle('${k}', this.open)"><summary><span class="pg-t ${k === "atraso" ? "warnTxt" : ""}">${label}</span><span class="badge">${ps.length}</span><span class="pg-s">${Object.entries(porTec).map(([n, c]) => `${esc(n)} ${c}`).join(" · ")}</span></summary>
-      ${semOrdem.length ? `<div class="actions" style="margin:6px 0"><span style="font-size:13px;color:var(--muted)">${semOrdem.length} sem ordem criada</span><span class="sp"></span><button class="btn sm" onclick="event.stopPropagation();genPlans('${k}')">Criar ${semOrdem.length} ${semOrdem.length === 1 ? "ordem" : "ordens"}</button></div>` : ""}
+      ${semOrdem.length && IS_ADMIN ? `<div class="actions" style="margin:6px 0"><span style="font-size:13px;color:var(--muted)">${semOrdem.length} sem ordem criada</span><span class="sp"></span><button class="btn sm" onclick="event.stopPropagation();genPlans('${k}')">Criar ${semOrdem.length} ${semOrdem.length === 1 ? "ordem" : "ordens"}</button></div>` : ""}
       <div class="plist">${ps.map(p => { const st = planStatus(p); const o = openOtForPlan(p.id); return `<div class="prow" onclick="openPlan('${p.id}')"><span class="mono pd">${fmtCurto(planNext(p))}</span><span class="pn">${esc(cName(condoOf(p)))}<small>${esc(p.titulo)}${p.tecnico ? " · " + esc(nm(p.tecnico)) : ""}</small></span>${o ? `<span class="badge b-blue">Ordem ${esc(numOt(o) || "")}</span>` : `<span class="badge ${st[1]}">${st[0]}</span>`}</div>`; }).join("")}</div></details>`;
   }).join("") : emptyBox(Object.keys(S.plans).length ? (prevF === "semana" || prevF === "atraso" ? "Nada para esta semana." : "Nenhum plano com estes filtros.") + (prevF ? ` <button class="btn sm" onclick="prevF='';render()">Ver todas</button>` : "") : "Crie planos periódicos — ex.: ronda mensal às áreas comuns — com um técnico responsável.", Object.keys(S.plans).length ? "" : '<button class="btn pri" onclick="editPlan()">+ Criar plano</button>')}</div>`;
 }
@@ -1507,7 +1510,7 @@ function render(){
   if(mode === "login"){ $("#app").innerHTML = viewLogin(); return; }
   if(mode !== "ok"){ $("#app").innerHTML = viewEstado(); return; }
   setTimeout(natalMensagem, 600);
-  if((!IS_ADMIN || !PREV_ON()) && tab === "prev") tab = "inicio";
+  if(!PREV_ON() && tab === "prev") tab = "inicio";
   if(!IS_ADMIN && tab === "equipa") tab = "inicio";
   if(tab === "stock" && !VE_STOCK()) tab = "inicio";
   if(tab === "fat" && !VE_FAT()) tab = "inicio";
@@ -2673,7 +2676,7 @@ function openCondo(id, startSub){
       <button class="btn pri bigbtn" style="background:var(--head);border-color:var(--head);margin-bottom:12px" onclick="${IS_ADMIN ? `editOt(null,'${id}')` : `openTrabalho('${id}')`}">+ ${IS_ADMIN ? "Nova ordem neste prédio" : "Novo trabalho neste prédio"}</button>
       <div class="seg" style="margin-bottom:10px">
         <button class="${sub==="ordens"?"on":""}" onclick="condoSub('ordens')">Ordens${pend.length?` (${pend.length})`:""}</button>
-        ${IS_ADMIN && PREV_ON()?`<button class="${sub==="prev"?"on":""}" onclick="condoSub('prev')">Preventiva (${plans.length})</button>`:""}
+        ${PREV_ON()?`<button class="${sub==="prev"?"on":""}" onclick="condoSub('prev')">Preventiva (${plans.length})</button>`:""}
         <button class="${sub==="cdm"?"on":""}" onclick="condoSub('cdm')">Condóminos (${cdms.length})</button>
         ${eqs.length ? `<button class="${sub==="equip"?"on":""}" onclick="condoSub('equip')">Equip. (${eqs.length})</button>` : ""}</div>
       ${content}`;
@@ -2788,7 +2791,9 @@ function savePlan(id){
   put("plans", p); toast("Plano guardado."); openPlan(p.id);
 }
 function openPlan(id){
-  if(!IS_ADMIN || !S.plans[id]) return;
+  if(!S.plans[id]) return;
+  // técnicos: abre a ordem desta preventiva, se já foi criada
+  if(!IS_ADMIN){ const o = openOtForPlan(id); if(o) openOt(o.id); else toast("O escritório ainda não criou a ordem desta preventiva."); return; }
   const draw = () => {
     const p = S.plans[id]; if(!p) return "";
     const st = planStatus(p); const open = openOtForPlan(id);
@@ -3128,6 +3133,13 @@ async function printResumoAno(cid, a, fotos){
   if(fotos && cid){ const ps = raDados(cid, a).linhas.map(l => (l.o.fotos || [])[0]).filter(Boolean); if(ps.length){ toast("A preparar as fotografias…"); try{ await ensureUrls(ps); }catch(_){} } }
   // no iPhone, fechar a janela antes de imprimir faz um "voltar atrás" que cancela a impressão: fecha-se depois
   await printHtml(ids.map(id => raPagina(id, a, fotos && !!cid)).join("")); closeSheet();
+}
+// interruptor da Preventiva (só o dono): mostra-a a administrativos e técnicos
+async function setPrevTodos(v){
+  if(!VE_STOCK()) return;
+  const { error } = await sb.from("empresa").update({ prev_todos: v }).eq("id", (S.empresa || {}).id || 1);
+  if(error){ writeErr(error); render(); return; }
+  S.empresa = { ...(S.empresa || {}), prev_todos: v }; render(); toast(v ? "Preventiva visível para a equipa." : "Preventiva só para si.");
 }
 /* ---------- Painel do mês (só o dono): números do trabalho da equipa ---------- */
 let pnMes = "";
@@ -5487,7 +5499,7 @@ function dadosPanelNovo(){
     <div class="mini">O Supabase suspende projetos gratuitos sem uso durante uma semana — em férias, abra a app pelo menos uma vez por semana.</div>`;
 }
 
-Object.assign(window, { openAvisos, raImprimir, openResumoAno, printResumoAno, pnPasso, ccComecei, ccTerminei, tempoRapido, openFatTec, fatPasso, fatAtualizar, setVeFat, printFat, pTog, dcSet, dcOutra, dcAbrir, dcMud, qStep, chipPick, zVer, mvJuntar, mvQ, mvQset, mvPreco, ftFiltro, rqResumo, rqVer, bSemana, notifsTodasLidas, rcConta, hAgora, openCondoFiltro, cf2Lista, openOrdensMais, openPrintMenu, otSecToggle, agLimparArm, openOt, openFolhaOc, focFechar, focNaoE, setSemCusto, setAcomp, openEqSec, openPainelCondo, openTile, updOt, ctPrintLoc, openLocStock, openStockTudo, openMovs, mvSet, mvMais, openRegContagem, rcSet, rcRever, rcGuardar, openContagem, ctTog, ctSet, printContagem, rqVoltar, openLotacao, guardarLotacao, mrSemana, openMinhaReq, printMinhaReq, openRequisicao, entregarRequisicao, printRequisicao, rqMudar, rqSemana, rqSet, cdmPor, agTec, agSugerir, agLimpar, agSemana, agSel, agPor, agCelula, agTirar, agDrop, agNaoAbrir, agNaoGuardar, agMarcar, agMarcarTipo, agMarcarGuardar, agMarcarTirar, condoSync, condoAbrir, avalAbrir, pedirOrc, setOrc, orcAprovar, orcRecusarAbrir, orcRecusar, fhModo, fhTog, fhDia, fhApagarSel, ftProcurar, jtAbrir, fecharTratada, openFecharTratadas, ftDesenhar, ftUma, ftTodas, ftFechar, markNotifsRead, batchUma, batchGrupo, batchTodas, go, tarefaRapida, setFolhaVer, printSemana, printPeriodo, fecharFolha, abrirFolha, openHora, hTot, guardarHora, apagarHora, openFolha, printFolha, openDeclaracao, printDeclaracao, setFolhaHoras, fhMover, mpkAbrir, mpkLista, mpkEscolher, geoInfo, geoAqui, guardarAqui, detetarPredio, mudarLocalMeteo, procLocalMeteo, escolherLocalMeteo, usarLocalizacaoMeteo, togAlmoco, mudarForn, procCondoF, sugMat, verPredio, openResumos, svcTab, setSoRegMat, poeServico, cdmVoltar, naoTerminado, setFalta, horaDia, limparHoras, tirarDia, maisDia, twDiasMud, onTempo, ajudaNotificacoes, origemEntrega, verAcessos, abrirAcessos, escolherCondo, setOculto, openDesativar, desativarPassar, setZonaResp, passarZona, atribuirPorZona, armMat, togMat, onGrpSel, mudarGrupo, empresaTexto, empresaGuardar, empresaLogo, openEntrega, apagarEntrega, confirmarApagarEntrega, guiaPronta, render, renderListOnly, openSheet, closeSheet, armDelete, filterCondoSel, onCondoChange,
+Object.assign(window, { openAvisos, setPrevTodos, raImprimir, openResumoAno, printResumoAno, pnPasso, ccComecei, ccTerminei, tempoRapido, openFatTec, fatPasso, fatAtualizar, setVeFat, printFat, pTog, dcSet, dcOutra, dcAbrir, dcMud, qStep, chipPick, zVer, mvJuntar, mvQ, mvQset, mvPreco, ftFiltro, rqResumo, rqVer, bSemana, notifsTodasLidas, rcConta, hAgora, openCondoFiltro, cf2Lista, openOrdensMais, openPrintMenu, otSecToggle, agLimparArm, openOt, openFolhaOc, focFechar, focNaoE, setSemCusto, setAcomp, openEqSec, openPainelCondo, openTile, updOt, ctPrintLoc, openLocStock, openStockTudo, openMovs, mvSet, mvMais, openRegContagem, rcSet, rcRever, rcGuardar, openContagem, ctTog, ctSet, printContagem, rqVoltar, openLotacao, guardarLotacao, mrSemana, openMinhaReq, printMinhaReq, openRequisicao, entregarRequisicao, printRequisicao, rqMudar, rqSemana, rqSet, cdmPor, agTec, agSugerir, agLimpar, agSemana, agSel, agPor, agCelula, agTirar, agDrop, agNaoAbrir, agNaoGuardar, agMarcar, agMarcarTipo, agMarcarGuardar, agMarcarTirar, condoSync, condoAbrir, avalAbrir, pedirOrc, setOrc, orcAprovar, orcRecusarAbrir, orcRecusar, fhModo, fhTog, fhDia, fhApagarSel, ftProcurar, jtAbrir, fecharTratada, openFecharTratadas, ftDesenhar, ftUma, ftTodas, ftFechar, markNotifsRead, batchUma, batchGrupo, batchTodas, go, tarefaRapida, setFolhaVer, printSemana, printPeriodo, fecharFolha, abrirFolha, openHora, hTot, guardarHora, apagarHora, openFolha, printFolha, openDeclaracao, printDeclaracao, setFolhaHoras, fhMover, mpkAbrir, mpkLista, mpkEscolher, geoInfo, geoAqui, guardarAqui, detetarPredio, mudarLocalMeteo, procLocalMeteo, escolherLocalMeteo, usarLocalizacaoMeteo, togAlmoco, mudarForn, procCondoF, sugMat, verPredio, openResumos, svcTab, setSoRegMat, poeServico, cdmVoltar, naoTerminado, setFalta, horaDia, limparHoras, tirarDia, maisDia, twDiasMud, onTempo, ajudaNotificacoes, origemEntrega, verAcessos, abrirAcessos, escolherCondo, setOculto, openDesativar, desativarPassar, setZonaResp, passarZona, atribuirPorZona, armMat, togMat, onGrpSel, mudarGrupo, empresaTexto, empresaGuardar, empresaLogo, openEntrega, apagarEntrega, confirmarApagarEntrega, guiaPronta, render, renderListOnly, openSheet, closeSheet, armDelete, filterCondoSel, onCondoChange,
   doLogin, logout, enablePush, openPerfil, openPerfilDados, openPerfilAss, openPerfilPw, savePerfil, changePw, newUser, createUser, openPessoa, savePessoa, resetPw, setAtivo, copyText,
   exportJSON, exportCSV, openNotifs, editCondo, saveCondo, delCondo, openCondo, editEquip, saveEquip, delEquip, openEquip,
   editPlan, savePlan, openPlan, genFromPlan, editOt, saveOt, assignOt, setEstado, toggleCk, addPart, rmPart, onNotes, onTempo,
