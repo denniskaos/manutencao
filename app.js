@@ -35,7 +35,7 @@ const ESTADOS = {aberta:"Aberta", curso:"Em curso", concluida:"Concluída", orca
 const ativa = o => o.estado === "aberta" || o.estado === "curso";
 /* Tipos iguais aos do Gecond (as chaves antigas mantêm-se para não mexer nos dados) */
 const TIPOS_OT = {corretiva:"Avaria", elevadores:"Elevadores", infiltracoes:"Infiltrações", informacoes:"Informações", manutencao:"Manutenção", obras:"Obras", inspecao:"Visita de rotina", externa:"Empresa externa"};
-const PREV_ON = false;   // preventivas escondidas por agora (os planos ficam guardados)
+const PREV_ON = () => VE_STOCK();   // preventivas: só o dono vê, em teste (os planos ficam guardados; as ordens só se criam com o botão)
 const TIPOS_OT_ANTIGOS = {preventiva:"Manutenção preventiva", pedido:"Pedido de condómino"};
 const tipoNome = t => TIPOS_OT[t] || TIPOS_OT_ANTIGOS[t] || t || "";
 // elevadores: tratados por empresa externa (fecha alguém daqui), por isso abrem com o bloco de acompanhamento
@@ -573,7 +573,7 @@ function atalhoMeireles(){
 // administrativo com ordens em aberto atribuídas a si (ex.: Nelson, elevadores): separador próprio para não as procurar no meio das dos técnicos
 const minhasAdm = () => IS_ADMIN && Object.values(S.ots || {}).some(o => o.tecnico === ME && ativa(o));
 const tabsFor = () => IS_ADMIN
-  ? [["inicio","Início"],["ordens","Ordens"],...(minhasAdm() ? [["minhas","As minhas"]] : []),...(PREV_ON ? [["prev","Preventiva"]] : []),["condos","Condomínios"],...(VE_STOCK() ? [["stock","Stock"]] : []),...(VE_FAT() ? [["fat","Faturação"]] : []),...(VE_PLANO() ? [["plano","Plano"]] : []),["equipa","Equipa"]]
+  ? [["inicio","Início"],["ordens","Ordens"],...(minhasAdm() ? [["minhas","As minhas"]] : []),...(PREV_ON() ? [["prev","Preventiva"]] : []),["condos","Condomínios"],...(VE_STOCK() ? [["stock","Stock"]] : []),...(VE_FAT() ? [["fat","Faturação"]] : []),...(VE_PLANO() ? [["plano","Plano"]] : []),["equipa","Equipa"]]
   : [["inicio","Hoje"],["ordens","As minhas"],["condos","Condomínios"]];
 function go(t){
   if(t !== "inicio" && !tabHist){ try{ history.pushState({ tab: 1 }, ""); tabHist = true; }catch(e){} }
@@ -824,6 +824,7 @@ function viewInicioAdm(){
     if(fe.length){ const g = {}; for(const o of fe){ const k = isExt(o) ? "Empresa externa" : o.tecnico ? nm(o.tecnico).split(" ")[0] : "Sem técnico"; g[k] = (g[k] || 0) + 1; }
       const sub = Object.entries(g).sort((a, b) => b[1] - a[1]).map(([k, n]) => `${esc(k)} ${n}`).join(" · "); const hoje = fe.filter(o => o.concluida === t).length;
       reg("fe:7d", "Fechadas nos últimos 7 dias", sub, fe); L.push(linha("ico-check", "c-green", "Fechadas nos últimos 7 dias", (hoje ? `${hoje} hoje · ` : "") + sub, fe.length, "g", "openTile('fe:7d')")); } }
+  if(VE_STOCK()) L.push(linha("ico-cal", "c-blue", "Painel do mês", "abertas, fechadas, tempo até fechar, prédios · só você vê", "", "", "go('painel')"));
   if(VE_STOCK()){ const desde = addDays(t, -30); const jt = ots.filter(o => o.estado === "concluida" && o.jaTratada && (S.equipa[o.concluidoPor] || {}).papel === "tec" && (o.concluida || "") >= desde).sort((a,b) => (b.concluida||"").localeCompare(a.concluida||""));
     if(jt.length){ reg("jt:30d", "Fechadas pelos técnicos como já feitas", "últimos 30 dias · só você vê", jt); L.push(linha("ico-lock", "c-grey", "Fechadas como já feitas", "pelos técnicos · últimos 30 dias · só você vê", jt.length, "", "openTile('jt:30d')")); } }
   const tl = tecs.map(x => {
@@ -839,7 +840,7 @@ function viewInicioAdm(){
 }
 const openPrintMenu = () => openPendPrint();
 function viewInicio(){
-  if(IS_ADMIN && !PREV_ON) return viewInicioAdm();
+  if(IS_ADMIN) return viewInicioAdm();
   if(ESTILO_NOVO() && !TILE_MODE){
     TILE_MODE = true; let h; try{ h = viewInicio(); } finally { TILE_MODE = false; }
     h = h.replace(/(<button class="mvb tile"[\s\S]*?<\/button>\s*)+/g, m => `<div class="mvg">${m}</div>`);
@@ -899,7 +900,7 @@ function viewInicio(){
   const plans = Object.values(S.plans);
   const atrasadas = plans.filter(p => planStatus(p)[3] < 0).length;
   const late = sortOts(ots.filter(o => ativa(o) && o.tecnico && o.data && o.data < t));
-  const due = !PREV_ON ? [] : plans.filter(p => planStatus(p)[3] <= 7 && !openOtForPlan(p.id)).sort((a,b) => planNext(a).localeCompare(planNext(b)));
+  const due = !PREV_ON() ? [] : plans.filter(p => planStatus(p)[3] <= 7 && !openOtForPlan(p.id)).sort((a,b) => planNext(a).localeCompare(planNext(b)));
   const tecs = tecnicos().filter(x => x.papel === "tec");
   return `<h2>Painel <span style="display:flex;gap:8px;align-items:center"><button class="btn sm" onclick="openResumos()"><i class=ico-clip></i>Resumos</button><button class="btn sm" onclick="openSaidaDireta()"><i class=ico-box></i>Entrega de material</button><span class="hoje-data"><i class=ico-cal></i>${dataLonga(t)}</span></span></h2>${installBanner()}${pushBanner()}${copiaBanner()}${folhaOcBanner()}${meteoAviso()}
   <div class="actions" style="margin:4px 0 14px"><button class="btn dark" onclick="editOt()">+ Nova ocorrência</button><button class="btn" onclick="openBatchPrint()"><i class=ico-print></i>Imprimir relatórios da semana</button><button class="btn" onclick="openPendPrint()"><i class=ico-print></i>Imprimir em aberto por técnico</button></div>
@@ -907,7 +908,7 @@ function viewInicio(){
     ${statCard(porAtribuir.length, "Por atribuir", "techF='-';otFilter='ativas';go('ordens')", true)}
     ${statCard(ots.filter(o=>o.estado==="aberta").length, "Ordens abertas", "techF='';otFilter='aberta';go('ordens')")}
     ${statCard(ots.filter(o=>o.estado==="curso").length, "Em curso", "techF='';otFilter='curso';go('ordens')")}
-    ${PREV_ON ? statCard(atrasadas, "Preventivas em atraso", "go('prev')", true) : ""}
+    ${PREV_ON() ? statCard(atrasadas, "Preventivas em atraso", "go('prev')", true) : ""}
   </div>
   ${(() => { const desde = addDays(t, -7); const tr = Object.values(S.ots).filter(o => isTrab(o) && !o.jaTratada && o.estado === "concluida" && (o.concluida || "") >= desde).sort((a,b) => (b.concluida||"").localeCompare(a.concluida||""));
     if(!tr.length) return ""; window.__grp = window.__grp || {};
@@ -1424,13 +1425,14 @@ function render(){
   if(mode === "login"){ $("#app").innerHTML = viewLogin(); return; }
   if(mode !== "ok"){ $("#app").innerHTML = viewEstado(); return; }
   setTimeout(natalMensagem, 600);
-  if((!IS_ADMIN || !PREV_ON) && tab === "prev") tab = "inicio";
+  if((!IS_ADMIN || !PREV_ON()) && tab === "prev") tab = "inicio";
   if(!IS_ADMIN && tab === "equipa") tab = "inicio";
   if(tab === "stock" && !VE_STOCK()) tab = "inicio";
   if(tab === "fat" && !VE_FAT()) tab = "inicio";
+  if(tab === "painel" && !VE_STOCK()) tab = "inicio";
   if(tab === "plano" && !(IS_ADMIN && VE_PLANO())) tab = "inicio";
   if(tab === "minhas" && !minhasAdm()) tab = IS_ADMIN ? "ordens" : "inicio";
-  const v = {inicio:viewInicio, ordens:viewOrdens, minhas:viewMinhasAdm, prev:viewPrev, condos:viewCondos, equipa:viewEquipa, stock:viewStock, fat:viewFat, plano:viewPlano}[tab];
+  const v = {painel:viewPainel, inicio:viewInicio, ordens:viewOrdens, minhas:viewMinhasAdm, prev:viewPrev, condos:viewCondos, equipa:viewEquipa, stock:viewStock, fat:viewFat, plano:viewPlano}[tab];
   const active = document.activeElement && document.activeElement.tagName === "INPUT" && document.activeElement.classList.contains("search");
   $("#app").innerHTML = v();
   if(active){ const s = $("input.search"); if(s){ s.focus(); s.setSelectionRange(s.value.length, s.value.length); } }
@@ -2582,14 +2584,14 @@ function openCondo(id, startSub){
     return `<div class="panel" style="padding:14px"><div style="display:flex;justify-content:space-between;gap:10px;align-items:flex-start"><div style="min-width:0">
         <small class="mono" style="color:var(--muted)">${esc([c.codigo, c.fracoes ? c.fracoes + " frações" : "", c.nif ? "NIF " + c.nif : ""].filter(Boolean).join(" · "))}</small>
         <div style="font-weight:700;font-size:18px;margin-top:2px">${esc(c.nome)}</div><div style="color:var(--muted);font-size:14px">${esc(casoNormal(moradaCurta(c)) || "Sem morada")}</div></div>
-        ${IS_ADMIN ? `<button class="btn sm" onclick="editCondo('${id}')">Editar</button>` : ""}</div>
+        <div style="display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end">${VE_STOCK() ? `<button class="btn sm" onclick="openResumoAno('${id}')"><i class=ico-print></i>Resumo do ano</button>` : ""}${IS_ADMIN ? `<button class="btn sm" onclick="editCondo('${id}')">Editar</button>` : ""}</div></div>
         ${c.admin || c.contacto ? `<div style="font-size:13.5px;margin-top:8px;color:var(--muted)">${esc([c.admin, c.contacto].filter(Boolean).join(" · "))}</div>` : ""}
         ${c.notas ? `<div class="note" style="margin:10px 0 0;white-space:pre-wrap;font-size:13.5px"><b>Acessos:</b> ${esc(c.notas)}</div>` : ""}
         <div style="display:flex;gap:8px;margin-top:12px">${rotaUrl(c) ? `<a class="btn pri" style="flex:1;justify-content:center" href="${rotaUrl(c)}" target="_blank" rel="noopener"><i class=ico-pin></i>Como chegar</a>` : ""}${c.geoFonte === "local" ? `<span class="btn" style="flex:1;justify-content:center;color:var(--green);pointer-events:none"><i class=ico-check></i>Local guardado</span>` : `<button class="btn" style="flex:1;justify-content:center" onclick="guardarAqui('${id}')"><i class=ico-pin></i>Estou aqui</button>`}</div></div>
       <button class="btn pri bigbtn" style="background:var(--head);border-color:var(--head);margin-bottom:12px" onclick="${IS_ADMIN ? `editOt(null,'${id}')` : `openTrabalho('${id}')`}">+ ${IS_ADMIN ? "Nova ordem neste prédio" : "Novo trabalho neste prédio"}</button>
       <div class="seg" style="margin-bottom:10px">
         <button class="${sub==="ordens"?"on":""}" onclick="condoSub('ordens')">Ordens${pend.length?` (${pend.length})`:""}</button>
-        ${IS_ADMIN && PREV_ON?`<button class="${sub==="prev"?"on":""}" onclick="condoSub('prev')">Preventiva (${plans.length})</button>`:""}
+        ${IS_ADMIN && PREV_ON()?`<button class="${sub==="prev"?"on":""}" onclick="condoSub('prev')">Preventiva (${plans.length})</button>`:""}
         <button class="${sub==="cdm"?"on":""}" onclick="condoSub('cdm')">Condóminos (${cdms.length})</button>
         ${eqs.length ? `<button class="${sub==="equip"?"on":""}" onclick="condoSub('equip')">Equip. (${eqs.length})</button>` : ""}</div>
       ${content}`;
@@ -3001,6 +3003,94 @@ function openResumos(k){
     <div class="muted" style="margin-top:6px">Toque num técnico ou num prédio para ver essas ordens.</div>
     <div class="actions"><span class="sp"></span><button class="btn" onclick="closeSheet()">Fechar</button></div>`);
 }
+/* ---------- Resumo anual por prédio (para as assembleias; só o dono) ---------- */
+function openResumoAno(cid){
+  if(!VE_STOCK()) return;
+  const a0 = +today().slice(0, 4); const anos = [a0, a0 - 1, a0 - 2];
+  const c = S.condos[cid];
+  openSheet("Resumo do ano", `<div class="muted" style="margin-bottom:10px">${c ? esc(cLabel(c)) : "Todos os prédios com trabalho no ano"}</div>
+    <label class="f"><span>Ano</span><select id="ra_ano">${anos.map(a => `<option value="${a}" ${a === (+today().slice(5, 7) <= 3 ? a0 - 1 : a0) ? "selected" : ""}>${a}</option>`).join("")}</select></label>
+    ${c ? `<label class="chk" style="display:flex;gap:8px;align-items:center;margin:10px 0"><input type="checkbox" id="ra_fotos"> Juntar fotografias no fim (uma por intervenção)</label>` : ""}
+    <div class="muted" style="font-size:12.5px">Contam as ordens fechadas no ano. Ficam de fora, numa linha à parte, as de empresas externas (elevadores) e as sem custo.</div>
+    <div class="actions"><button class="btn" onclick="closeSheet()">Cancelar</button>${c ? `<button class="btn" onclick="printResumoAno('', +val('ra_ano'))">Todos os prédios</button>` : ""}<button class="btn pri" onclick="printResumoAno('${c ? esc(cid) : ""}', +val('ra_ano'), !!(document.getElementById('ra_fotos') || {}).checked)"><i class=ico-print></i>Imprimir / PDF</button></div>`);
+}
+function raDados(cid, a){
+  const ini = a + "-01-01", fim = a + "-12-31";
+  const os = Object.values(S.ots).filter(o => condoOf(o) === cid && o.estado === "concluida" && o.concluida && o.concluida >= ini && o.concluida <= fim && !isEntrega(o)).sort((x, y) => x.concluida.localeCompare(y.concluida));
+  const fora = os.filter(o => isExt(o) || o.semCusto === true), conta = os.filter(o => !fora.includes(o));
+  const linhas = conta.map(o => { const v = valores(o); return { o, v, custo: r2(v.mo + v.desl + v.ex + v.mat) }; });
+  const tot = r2(linhas.reduce((s, l) => s + l.custo, 0)); const tipos = {}; for(const o of os) tipos[tipoNome(o.tipo) || "Outro"] = (tipos[tipoNome(o.tipo) || "Outro"] || 0) + 1;
+  return { os, fora, linhas, tot, tipos };
+}
+function raPagina(cid, a, fotos){
+  const c = S.condos[cid] || {}; const D = raDados(cid, a), B = raDados(cid, a - 1);
+  const pct = B.tot ? fatPct(D.tot, B.tot) : "";
+  const tabela = D.linhas.length ? `<table class="prh-t ra-t"><thead><tr><th>Data</th><th>Nº</th><th>Intervenção</th><th>Técnico</th><th class="c">Tempo</th><th class="r">Custo</th></tr></thead><tbody>
+    ${D.linhas.map(({ o, v, custo }) => `<tr><td>${fmtDate(o.concluida)}</td><td class="mono">${esc(numOt(o))}</td><td>${esc(o.titulo || "")}<br><small>${esc(tipoNome(o.tipo))}${v.jt ? " · já tratada" : ""}</small></td><td>${esc(o.tecnico ? nm(o.tecnico) : "")}</td><td class="c">${Number(o.tempo) > 0 ? fatTempo(Number(o.tempo)) : "—"}</td><td class="r">${custo ? eur(custo) : "—"}</td></tr>`).join("")}</tbody>
+    <tfoot><tr><td colspan="5">Total do ano</td><td class="r">${eur(D.tot)}</td></tr></tfoot></table>` : `<p>Sem intervenções com custo neste ano.</p>`;
+  const fotosHtml = fotos ? D.linhas.filter(l => (l.o.fotos || []).length && URLS[l.o.fotos[0]]).map(l => `<figure class="ra-f"><img src="${esc(URLS[l.o.fotos[0]])}" alt=""><figcaption>${fmtDate(l.o.concluida)} · ${esc(l.o.titulo || "")}</figcaption></figure>`).join("") : "";
+  return `<div class="pr prh ra">${prhCab("Resumo do ano " + a, esc(cLabel(c)), esc(casoNormal(moradaCurta(c)) || ""))}
+    <div class="prh-res"><div><b>${D.os.length}</b><span>Intervenções</span></div><div><b>${eur(D.tot)}</b><span>Custo total</span></div><div><b>${B.os.length ? eur(B.tot) : "—"}</b><span>Em ${a - 1}${pct ? " · " + pct : ""}</span></div></div>
+    ${Object.keys(D.tipos).length ? `<div class="ra-tp">${Object.entries(D.tipos).sort((x, y) => y[1] - x[1]).map(([k, n]) => `<span>${esc(k)} <b>${n}</b></span>`).join("")}</div>` : ""}
+    ${tabela}
+    ${D.fora.length ? `<p class="ra-nota">Mais ${D.fora.length} intervenç${D.fora.length === 1 ? "ão" : "ões"} sem custo para o condomínio (empresas externas, como elevadores, ou acompanhamento).</p>` : ""}
+    ${fotosHtml ? `<h2 class="prh-h ra-fh">Fotografias</h2><div class="ra-fs">${fotosHtml}</div>` : ""}
+    <div class="ft">Impresso em ${fmtDate(today())} ${prMarca()}</div></div>`;
+}
+async function printResumoAno(cid, a, fotos){
+  if(!VE_STOCK()) return;
+  let ids = cid ? [cid] : [...new Set(Object.values(S.ots).filter(o => o.estado === "concluida" && (o.concluida || "").startsWith(a + "-")).map(o => condoOf(o)).filter(Boolean))].sort((x, y) => cLabel(S.condos[x] || {}).localeCompare(cLabel(S.condos[y] || {}), "pt", { numeric: true }));
+  if(!ids.length){ toast("Não há ordens fechadas em " + a + "."); return; }
+  if(fotos && cid){ const ps = raDados(cid, a).linhas.map(l => (l.o.fotos || [])[0]).filter(Boolean); if(ps.length){ toast("A preparar as fotografias…"); try{ await ensureUrls(ps); }catch(_){} } }
+  closeSheet(); await printHtml(ids.map(id => raPagina(id, a, fotos && !!cid)).join(""));
+}
+/* ---------- Painel do mês (só o dono): números do trabalho da equipa ---------- */
+let pnMes = "";
+const pnGecond = o => (o.descricao || "").startsWith("Ocorrência Gecond");
+function pnPasso(d){ let [y, m] = pnMes.split("-").map(Number); m += d; if(m < 1){ m = 12; y--; } if(m > 12){ m = 1; y++; } pnMes = y + "-" + pad(m); render(); }
+function pnDados(ym){
+  const [y, m] = ym.split("-").map(Number); const ini = ym + "-01", fim = iso(new Date(y, m, 0));
+  const ots = Object.values(S.ots).filter(o => !isEntrega(o));
+  const fech = ots.filter(o => o.estado === "concluida" && o.concluida && o.concluida >= ini && o.concluida <= fim);
+  // tempo entre abrir e fechar: só as que nasceram na app (as do Gecond trazem datas antigas)
+  const dias = fech.filter(o => !pnGecond(o) && o.criada).map(o => Math.max(0, diffDays(o.concluida, o.criada)));
+  const semTempo = fech.filter(o => !isExt(o) && !o.jaTratada && o.semCusto !== true && !o.soMaterial && !smOt(o) && !(Number(o.tempo) > 0));
+  const novas = ots.filter(o => o.criada && o.criada >= ini && o.criada <= fim);
+  return { ini, fim, fech, med: dias.length ? dias.reduce((a, b) => a + b, 0) / dias.length : null, semTempo, novas };
+}
+function viewPainel(){
+  if(!VE_STOCK()) return emptyBox("Sem acesso.");
+  if(!pnMes) pnMes = today().slice(0, 7); fatCarregarHist();
+  const [y, m] = pnMes.split("-").map(Number); const ant = (m === 1 ? (y - 1) + "-12" : y + "-" + pad(m - 1));
+  const A = pnDados(pnMes), B = pnDados(ant); const t = today();
+  const reg = (key, label, sub, items) => { TILES[key] = { label, sub, ids: items.map(o => o.id), extra: "" }; return `openTile('${key}')`; };
+  const abertas = Object.values(S.ots).filter(o => ativa(o));
+  const fat = (() => { try{ return fatDados(A.ini, A.fim).T.tot; }catch(_){ return null; } })();
+  const dif = (a, b, inv) => b === null || b === undefined || a === null ? "" : (() => { const d = a - b; if(Math.abs(d) < 0.05) return `<small class="muted">igual ao mês anterior</small>`; const bom = inv ? d < 0 : d > 0; return `<small style="color:${bom ? "var(--green)" : "var(--red)"}">${d > 0 ? "▲" : "▼"} ${numTxt(Math.abs(Math.round(d * 10) / 10))} vs ${MESES_C[(m + 10) % 12].toLowerCase()}</small>`; })();
+  const kpi = (n, l, sub, onc) => `<button class="pn-k" onclick="${onc || ""}"><b>${n}</b><span>${l}</span>${sub || ""}</button>`;
+  const tecs = tecnicos().filter(x => x.papel === "tec" && x.ativo !== false);
+  const linhas = tecs.map(x => {
+    const ab = abertas.filter(o => o.tecnico === x.id); const velha = ab.filter(o => !pnGecond(o) && o.criada).map(o => diffDays(t, o.criada)).sort((a, b) => b - a)[0];
+    const fe = A.fech.filter(o => o.tecnico === x.id), st = A.semTempo.filter(o => o.tecnico === x.id);
+    return `<tr><td>${esc(x.nome)}</td><td class="lk" onclick="${reg("pn:ab:" + x.id, "Abertas · " + esc(x.nome), "", ab)}">${ab.length}</td><td>${velha !== undefined ? velha + " d" : "—"}</td><td class="lk" onclick="${reg("pn:fe:" + x.id, "Fechadas em " + MESES[m - 1] + " · " + esc(x.nome), "", fe)}">${fe.length}</td><td class="lk${st.length ? " rd" : ""}" onclick="${reg("pn:st:" + x.id, "Fechadas sem tempo · " + esc(x.nome), "valem 0 € na faturação", st)}">${st.length || ""}</td></tr>`; }).join("");
+  const porPredio = {}; for(const o of A.novas){ const c = condoOf(o); if(c) (porPredio[c] = porPredio[c] || []).push(o); }
+  const top = Object.entries(porPredio).sort((a, b) => b[1].length - a[1].length).slice(0, 10); const mx = Math.max(1, ...top.map(([, l]) => l.length));
+  return `<div class="pnov fx pn"><h2>Painel do mês <span class="muted" style="font-size:12.5px;font-weight:500">só você vê</span></h2>
+    <div class="fx-per"><div class="fx-step" style="margin-left:0"><button onclick="pnPasso(-1)" aria-label="Anterior">‹</button><b>${MESES[m - 1].charAt(0).toUpperCase() + MESES[m - 1].slice(1)} ${y}</b><button onclick="pnPasso(1)" aria-label="Seguinte">›</button></div></div>
+    <div class="pn-ks">
+      ${kpi(abertas.length, "Ordens abertas agora", "", reg("pn:ab", "Ordens abertas", "", abertas))}
+      ${kpi(A.fech.length, "Fechadas no mês", dif(A.fech.length, B.fech.length), reg("pn:fe", "Fechadas em " + MESES[m - 1], "", A.fech))}
+      ${kpi(A.med === null ? "—" : numTxt(Math.round(A.med * 10) / 10) + " d", "Tempo médio até fechar", dif(A.med, B.med, true))}
+      ${kpi(A.semTempo.length, "Fechadas sem tempo", `<small class="muted">valem 0 € na faturação</small>`, reg("pn:st", "Fechadas sem tempo", "valem 0 € na faturação", A.semTempo))}
+      ${kpi(A.novas.length, "Ocorrências novas", dif(A.novas.length, B.novas.length, true), reg("pn:nv", "Novas em " + MESES[m - 1], "", A.novas))}
+      ${kpi(fat === null ? "—" : eur(fat), "Faturado no mês", "", "go('fat')")}
+    </div>
+    <h3>Por técnico</h3>
+    <div class="fx-tab"><table><thead><tr><th></th><th>Abertas</th><th>Mais antiga</th><th>Fechadas</th><th>Sem tempo</th></tr></thead><tbody>${linhas || `<tr><td colspan="5">Sem técnicos.</td></tr>`}</tbody></table></div>
+    <h3>Prédios com mais ocorrências novas</h3>
+    <div class="panel">${top.map(([c, l]) => `<div class="srow pn-p" onclick="${reg("pn:pr:" + c, "Ocorrências em " + MESES[m - 1] + " · " + esc(cName(c)), "", l)}"><span>${esc(cName(c))}</span><span class="pn-b"><i style="width:${l.length / mx * 100}%"></i></span><b class="mono">${l.length}</b></div>`).join("") || '<div class="muted">Sem ocorrências novas neste mês.</div>'}</div>
+    <div class="muted" style="font-size:12.5px;margin-top:12px">Toque num número para ver as ordens. O tempo até fechar conta só as ordens criadas na app (as importadas do Gecond trazem datas antigas). «Sem tempo»: ordens fechadas sem tempo registado, que não sejam externas, sem custo, já tratadas ou só material.</div></div>`;
+}
 /* ---------- Faturação por técnico (só para quem vê o Stock = o Daniel) ----------
    Até ao fim de 2026 os números vêm do Excel do Daniel (tabelas fat_hist e fat_hist_mes, só valor total por ocorrência).
    A partir de FAT_CORTE vêm das ordens fechadas na app, com horas e material à parte.
@@ -3034,7 +3124,7 @@ async function fatCarregarHist(){
     const mes = {}; for(const r of m.data || []) (mes[r.ano] = mes[r.ano] || {})[r.mes] = Number(r.total) || 0;
     FAT_HIST = { ok: true, a: true, linhas: (l.data || []).map(r => ({ ano: r.ano, mes: r.mes, tec: r.tecnico_id || "h:" + r.tecnico, predio: r.predio || "", v: Number(r.valor) || 0 })), mes };
   }catch(e){ console.warn("fat hist", e); FAT_HIST = { ok: false, erro: true, a: true, linhas: [], mes: {} }; }
-  if(tab === "fat") render();
+  if(tab === "fat" || tab === "painel") render();
 }
 // volta a ler o Excel (ex.: depois de carregar o Excel final do mês), a folha de horas e as ordens, sem fechar a app
 async function fatAtualizar(){
@@ -3084,7 +3174,7 @@ async function fatCarregarFolhaAno(a){
     // o que o técnico recebe (folha_valor) só aparece ao dono
     if(VE_STOCK() && !FAT_FV){ const fv = await sb.from("folha_valor").select("user_id,valor"); FAT_FV = Object.fromEntries((fv.data || []).map(x => [x.user_id, Number(x.valor) || 0])); }
   }catch(e){ console.warn("fat folha", e); }
-  FAT_FH[a] = { ok: true, min }; if(tab === "fat") render(); if(sheetRefresh) sheetRefresh();
+  FAT_FH[a] = { ok: true, min }; if(tab === "fat" || tab === "painel") render(); if(sheetRefresh) sheetRefresh();
 }
 const fatFolhaOk = a => !!(FAT_FH[a] && FAT_FH[a].ok);
 // folha de um período (mês ou ano): { tec: { min, v (faturado à tarifa normal) [, vh, rec, dif só para o dono] } }
@@ -5322,7 +5412,7 @@ function dadosPanelNovo(){
     <div class="mini">O Supabase suspende projetos gratuitos sem uso durante uma semana — em férias, abra a app pelo menos uma vez por semana.</div>`;
 }
 
-Object.assign(window, { ccComecei, ccTerminei, tempoRapido, openFatTec, fatPasso, fatAtualizar, setVeFat, printFat, pTog, dcSet, dcOutra, dcAbrir, dcMud, qStep, chipPick, zVer, mvJuntar, mvQ, mvQset, mvPreco, ftFiltro, rqResumo, rqVer, bSemana, notifsTodasLidas, rcConta, hAgora, openCondoFiltro, cf2Lista, openOrdensMais, openPrintMenu, otSecToggle, agLimparArm, openOt, openFolhaOc, focFechar, focNaoE, setSemCusto, setAcomp, openEqSec, openPainelCondo, openTile, updOt, ctPrintLoc, openLocStock, openStockTudo, openMovs, mvSet, mvMais, openRegContagem, rcSet, rcRever, rcGuardar, openContagem, ctTog, ctSet, printContagem, rqVoltar, openLotacao, guardarLotacao, mrSemana, openMinhaReq, printMinhaReq, openRequisicao, entregarRequisicao, printRequisicao, rqMudar, rqSemana, rqSet, cdmPor, agTec, agSugerir, agLimpar, agSemana, agSel, agPor, agCelula, agTirar, agDrop, agNaoAbrir, agNaoGuardar, agMarcar, agMarcarTipo, agMarcarGuardar, agMarcarTirar, condoSync, condoAbrir, avalAbrir, pedirOrc, setOrc, orcAprovar, orcRecusarAbrir, orcRecusar, fhModo, fhTog, fhDia, fhApagarSel, ftProcurar, jtAbrir, fecharTratada, openFecharTratadas, ftDesenhar, ftUma, ftTodas, ftFechar, markNotifsRead, batchUma, batchGrupo, batchTodas, go, tarefaRapida, setFolhaVer, printSemana, printPeriodo, fecharFolha, abrirFolha, openHora, hTot, guardarHora, apagarHora, openFolha, printFolha, openDeclaracao, printDeclaracao, setFolhaHoras, fhMover, mpkAbrir, mpkLista, mpkEscolher, geoInfo, geoAqui, guardarAqui, detetarPredio, mudarLocalMeteo, procLocalMeteo, escolherLocalMeteo, usarLocalizacaoMeteo, togAlmoco, mudarForn, procCondoF, sugMat, verPredio, openResumos, svcTab, setSoRegMat, poeServico, cdmVoltar, naoTerminado, setFalta, horaDia, limparHoras, tirarDia, maisDia, twDiasMud, onTempo, ajudaNotificacoes, origemEntrega, verAcessos, abrirAcessos, escolherCondo, setOculto, openDesativar, desativarPassar, setZonaResp, passarZona, atribuirPorZona, armMat, togMat, onGrpSel, mudarGrupo, empresaTexto, empresaGuardar, empresaLogo, openEntrega, apagarEntrega, confirmarApagarEntrega, guiaPronta, render, renderListOnly, openSheet, closeSheet, armDelete, filterCondoSel, onCondoChange,
+Object.assign(window, { openResumoAno, printResumoAno, pnPasso, ccComecei, ccTerminei, tempoRapido, openFatTec, fatPasso, fatAtualizar, setVeFat, printFat, pTog, dcSet, dcOutra, dcAbrir, dcMud, qStep, chipPick, zVer, mvJuntar, mvQ, mvQset, mvPreco, ftFiltro, rqResumo, rqVer, bSemana, notifsTodasLidas, rcConta, hAgora, openCondoFiltro, cf2Lista, openOrdensMais, openPrintMenu, otSecToggle, agLimparArm, openOt, openFolhaOc, focFechar, focNaoE, setSemCusto, setAcomp, openEqSec, openPainelCondo, openTile, updOt, ctPrintLoc, openLocStock, openStockTudo, openMovs, mvSet, mvMais, openRegContagem, rcSet, rcRever, rcGuardar, openContagem, ctTog, ctSet, printContagem, rqVoltar, openLotacao, guardarLotacao, mrSemana, openMinhaReq, printMinhaReq, openRequisicao, entregarRequisicao, printRequisicao, rqMudar, rqSemana, rqSet, cdmPor, agTec, agSugerir, agLimpar, agSemana, agSel, agPor, agCelula, agTirar, agDrop, agNaoAbrir, agNaoGuardar, agMarcar, agMarcarTipo, agMarcarGuardar, agMarcarTirar, condoSync, condoAbrir, avalAbrir, pedirOrc, setOrc, orcAprovar, orcRecusarAbrir, orcRecusar, fhModo, fhTog, fhDia, fhApagarSel, ftProcurar, jtAbrir, fecharTratada, openFecharTratadas, ftDesenhar, ftUma, ftTodas, ftFechar, markNotifsRead, batchUma, batchGrupo, batchTodas, go, tarefaRapida, setFolhaVer, printSemana, printPeriodo, fecharFolha, abrirFolha, openHora, hTot, guardarHora, apagarHora, openFolha, printFolha, openDeclaracao, printDeclaracao, setFolhaHoras, fhMover, mpkAbrir, mpkLista, mpkEscolher, geoInfo, geoAqui, guardarAqui, detetarPredio, mudarLocalMeteo, procLocalMeteo, escolherLocalMeteo, usarLocalizacaoMeteo, togAlmoco, mudarForn, procCondoF, sugMat, verPredio, openResumos, svcTab, setSoRegMat, poeServico, cdmVoltar, naoTerminado, setFalta, horaDia, limparHoras, tirarDia, maisDia, twDiasMud, onTempo, ajudaNotificacoes, origemEntrega, verAcessos, abrirAcessos, escolherCondo, setOculto, openDesativar, desativarPassar, setZonaResp, passarZona, atribuirPorZona, armMat, togMat, onGrpSel, mudarGrupo, empresaTexto, empresaGuardar, empresaLogo, openEntrega, apagarEntrega, confirmarApagarEntrega, guiaPronta, render, renderListOnly, openSheet, closeSheet, armDelete, filterCondoSel, onCondoChange,
   doLogin, logout, enablePush, openPerfil, openPerfilDados, openPerfilAss, openPerfilPw, savePerfil, changePw, newUser, createUser, openPessoa, savePessoa, resetPw, setAtivo, copyText,
   exportJSON, exportCSV, openNotifs, editCondo, saveCondo, delCondo, openCondo, editEquip, saveEquip, delEquip, openEquip,
   editPlan, savePlan, openPlan, genFromPlan, editOt, saveOt, assignOt, setEstado, toggleCk, addPart, rmPart, onNotes, onTempo,

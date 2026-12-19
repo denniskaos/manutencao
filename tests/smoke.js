@@ -35,7 +35,7 @@ const DATAS = (process.env.DATAS || "2026-12-17T10:30:00Z,2027-01-20T10:30:00Z")
     await pg.goto(`http://localhost:${port}/`); await pg.waitForTimeout(1200);
     const tabs = await pg.evaluate(() => [...document.querySelectorAll("#nav button")].map(x => (x.getAttribute("onclick") || "").match(/go\('([^']+)'\)/)).filter(Boolean).map(m => m[1]));
     if(!tabs.length) erros.push(`${onde}: a barra de separadores não apareceu`);
-    for(const t of tabs){
+    for(const t of [...tabs, "painel", "prev"]){   // painel e preventiva não estão na barra para todos
       aqui = "separador " + t; await pg.evaluate(t => go(t), t).catch(e => erros.push(`${onde} · ${aqui}: ${e.message.split("\n")[0]}`)); await pg.waitForTimeout(350); n++;
       const vazio = await pg.evaluate(() => (document.getElementById("app").innerText || "").trim().length < 10);
       if(vazio) erros.push(`${onde} · ${aqui}: ecrã vazio`);
