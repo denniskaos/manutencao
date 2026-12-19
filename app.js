@@ -610,23 +610,31 @@ const WX = { 1:"☀️", 2:"🌤️", 3:"⛅", 4:"☁️", 5:"🌥️", 6:"🌦�
 let meteo = null, meteoPos = null, meteoNegado = false;
 const lsGet = k => { try{ return JSON.parse(localStorage.getItem(k) || "null"); }catch(e){ return null; } };
 const lsSet = (k, v) => { try{ localStorage.setItem(k, JSON.stringify(v)); }catch(e){} };
-function obterPosicao(){
+// iPhone: as apps do ecrã principal esquecem a autorização ao fim de algum tempo; a meteorologia só usa a localização
+// se já estiver autorizada (ou se a pessoa carregar em "Usar a localização"); senão usa a última posição guardada ou Freamunde.
+const POS_FREAMUNDE = { lat: 41.29, lon: -8.33 };
+async function geoJaAutorizada(){
+  try{ if(navigator.permissions && navigator.permissions.query){ const r = await navigator.permissions.query({ name: "geolocation" }); return r.state === "granted"; } }catch(_){}
+  return false;
+}
+async function obterPosicao(pedir){
+  if(!navigator.geolocation) return null;
+  if(!pedir && !(await geoJaAutorizada())) return { ...(lsGet("meteoUltPos") || POS_FREAMUNDE), ult: true };
   return new Promise(res => {
-    if(!navigator.geolocation){ res(null); return; }
     navigator.geolocation.getCurrentPosition(
-      p => { meteoNegado = false; res({ lat: Math.round(p.coords.latitude * 100) / 100, lon: Math.round(p.coords.longitude * 100) / 100 }); },
-      e => { meteoNegado = e && e.code === 1; res(null); },
+      p => { meteoNegado = false; const pos = { lat: Math.round(p.coords.latitude * 100) / 100, lon: Math.round(p.coords.longitude * 100) / 100 }; lsSet("meteoUltPos", pos); res(pos); },
+      e => { meteoNegado = e && e.code === 1; res(lsGet("meteoUltPos") || null); },
       { enableHighAccuracy: false, timeout: 10000, maximumAge: 30 * 60 * 1000 });
   });
 }
-async function loadMeteo(force){
+async function loadMeteo(force, pedir){
   const c = lsGet("meteo2");
   if(!force && c && Date.now() - c.t < 30 * 60 * 1000){ meteo = c.d; meteoPos = c.pos; renderWho(); return; }
   if(c && !meteo){ meteo = c.d; meteoPos = c.pos; renderWho(); }
   const fixo = lsGet("meteoLocal"); // localidade escolhida à mão neste aparelho
-  const pos = fixo ? null : await obterPosicao(); meteoPos = pos || null;
+  const pos = fixo ? null : await obterPosicao(pedir); meteoPos = pos || null;
   try{
-    const { data, error } = await sb.functions.invoke("meteo", { body: fixo ? { local: fixo.id } : (pos || {}) });
+    const { data, error } = await sb.functions.invoke("meteo", { body: fixo ? { local: fixo.id } : (pos ? { lat: pos.lat, lon: pos.lon } : {}) });
     if(error || !data || data.erro || !data.dias) throw (error || new Error(data && data.erro));
     meteo = data; lsSet("meteo2", { t: Date.now(), d: data, pos: meteoPos });
     renderWho(); if(sheetRefresh && document.getElementById("wxSheet")) sheetRefresh();
@@ -650,7 +658,7 @@ function procLocalMeteo(v){
   r.innerHTML = l.length ? l.map(x => `<button type="button" onclick="escolherLocalMeteo('${esc(x.id)}', this.textContent)">${esc(x.local)}</button>`).join("") : `<div class="mais">Nenhuma localidade com esse nome.</div>`;
 }
 function escolherLocalMeteo(id, nome){ lsSet("meteoLocal", { id, local: nome }); lsSet("meteo2", null); meteo = null; if(sheetRefresh) sheetRefresh(); loadMeteo(true); toast("Meteorologia de " + nome + " neste aparelho."); }
-function usarLocalizacaoMeteo(){ lsSet("meteoLocal", null); lsSet("meteo2", null); meteo = null; if(sheetRefresh) sheetRefresh(); loadMeteo(true); }
+function usarLocalizacaoMeteo(){ lsSet("meteoLocal", null); lsSet("meteo2", null); meteo = null; if(sheetRefresh) sheetRefresh(); loadMeteo(true, true); }
 function meteoHoje(){ if(!meteo || !meteo.dias) return null; const t = today(); return meteo.dias.find(d => d.data === t) || meteo.dias[0]; }
 function meteoChip(){
   const d = meteoHoje(); if(!d) return "";
@@ -663,7 +671,7 @@ function openMeteo(){
     if(!meteo) return `<div id="wxSheet">${emptyBox("A carregar a previsão…")}</div>`;
     const t = today(); const am = addDays(t, 1); const a = meteo.agora;
     const fixo = lsGet("meteoLocal");
-    const ondeTxt = fixo ? `<i class=ico-pin></i>Localidade escolhida neste aparelho · <a href="#" onclick="event.preventDefault();usarLocalizacaoMeteo()">usar a localização</a>` : meteoPos ? `<i class=ico-pin></i>Pela sua localização${meteo.km != null ? ` (estação de previsão a ~${meteo.km} km)` : ""}` : meteoNegado ? "<i class=ico-pin></i>A localização não está autorizada — a mostrar o Porto. Para usar a sua zona, autorize a localização para esta app nas definições do telemóvel." : "<i class=ico-pin></i>Sem localização — a mostrar o Porto.";
+    const ondeTxt = fixo ? `<i class=ico-pin></i>Localidade escolhida neste aparelho · <a href="#" onclick="event.preventDefault();usarLocalizacaoMeteo()">usar a localização</a>` : meteoPos && meteoPos.ult ? `<i class=ico-pin></i>Pela última localização guardada${meteo.km != null ? ` (estação a ~${meteo.km} km)` : ""} · <a href="#" onclick="event.preventDefault();usarLocalizacaoMeteo()">atualizar</a>` : meteoPos ? `<i class=ico-pin></i>Pela sua localização${meteo.km != null ? ` (estação de previsão a ~${meteo.km} km)` : ""}` : meteoNegado ? "<i class=ico-pin></i>A localização não está autorizada — a mostrar o Porto. Para usar a sua zona, autorize a localização para esta app nas definições do telemóvel." : "<i class=ico-pin></i>Sem localização — a mostrar o Porto.";
     return `<div id="wxSheet">
       <div style="display:flex;align-items:center;gap:12px;margin-bottom:6px"><span style="font-size:44px;line-height:1">${WX[a ? a.tipo : meteoHoje().tipo] || "🌡️"}</span><div><div style="font-size:22px;font-weight:700">${esc(meteo.local)}${a ? ` · ${Math.round(a.temp)}°` : ""}</div><div style="color:var(--muted);font-size:14px">${esc(a ? a.desc : meteoHoje().desc)}${a && a.prob >= 0 ? ` · 💧 ${Math.round(a.prob)}%` : ""}</div></div></div>
       <div style="font-size:13px;color:var(--muted);margin-bottom:10px">${ondeTxt} <button class="btn sm" onclick="loadMeteo(true)" style="margin-left:4px">Atualizar</button> <button class="btn sm" onclick="mudarLocalMeteo()">Mudar localidade</button></div>
