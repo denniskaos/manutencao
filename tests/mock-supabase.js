@@ -1,0 +1,57 @@
+// Supabase falso para capturas (dados inventados)
+const DB = window.__MOCKDB;
+const ME = window.__MOCKME;
+class Q {
+  constructor(t){ this.t = t; this.f = []; this.op = "select"; this.single = 0; this.lim = null; this.rng = null; this.ord = null; }
+  select(){ return this; } insert(){ this.op = "w"; return this; } upsert(r){ this.op = "w"; this.pl = r; return this; } update(r){ this.op = "w"; this.pl = r; return this; } delete(){ this.op = "w"; return this; }
+  eq(k, v){ this.f.push(r => String(r[k]) === String(v)); return this; }
+  neq(k, v){ this.f.push(r => String(r[k]) !== String(v)); return this; }
+  in(k, a){ this.f.push(r => a.map(String).includes(String(r[k]))); return this; }
+  gte(k, v){ this.f.push(r => r[k] >= v); return this; } lte(k, v){ this.f.push(r => r[k] <= v); return this; }
+  gt(k, v){ this.f.push(r => r[k] > v); return this; } lt(k, v){ this.f.push(r => r[k] < v); return this; }
+  is(k, v){ this.f.push(r => r[k] == v); return this; } not(){ return this; } or(){ return this; } filter(){ return this; } match(){ return this; } ilike(){ return this; } like(){ return this; }
+  order(k, o){ this.ord = [k, !o || o.ascending !== false]; return this; }
+  limit(n){ this.lim = n; return this; } range(a, b){ this.rng = [a, b]; return this; }
+  maybeSingle(){ this.single = 1; return this; } single(){ this.single = 1; return this; }
+  then(res, rej){
+    let data;
+    // sem rede (teste do trabalho sem rede): como o supabase-js, devolve um erro em vez de rebentar
+    if(!navigator.onLine) return Promise.resolve({ data: null, error: { message: "TypeError: Failed to fetch" } }).then(res, rej);
+    if(this.op === "w") (window.__MOCK_WRITES = window.__MOCK_WRITES || []).push([this.t, this.pl]);
+    if(this.op === "w") data = this.single ? null : [];
+    else {
+      if(!(this.t in DB)) return Promise.resolve({ data: null, error: { message: "no table" } }).then(res, rej);
+      data = DB[this.t].filter(r => this.f.every(f => f(r)));
+      if(this.ord){ const [k, asc] = this.ord; data = data.slice().sort((a, b) => (a[k] > b[k] ? 1 : a[k] < b[k] ? -1 : 0) * (asc ? 1 : -1)); }
+      if(this.rng) data = data.slice(this.rng[0], this.rng[1] + 1);
+      if(this.lim != null) data = data.slice(0, this.lim);
+      if(data.length > 1000) data = data.slice(0, 1000);   // como o Supabase (max rows)
+      if(this.single) data = data[0] || null;
+    }
+    return Promise.resolve({ data, error: null }).then(res, rej);
+  }
+}
+const ch = { on(){ return ch; }, subscribe(cb){ setTimeout(() => cb && cb("SUBSCRIBED"), 10); return ch; }, unsubscribe(){} };
+export function createClient(){
+  return {
+    from: t => new Q(t),
+    rpc: async (fn, a) => {
+      if(fn === "fat_folha"){   // como a função fat_folha (supabase/42_fat_folha.sql)
+        if(window.__MOCK_SEM_FAT_FOLHA) return { data: null, error: { message: "function not found" } };
+        const eu = DB.perfis.find(p => p.id === ME) || {}; if(!(eu.ve_stock || (eu.ve_fat && eu.papel === "admin"))) return { data: [], error: null };
+        const fol = new Set(DB.perfis.filter(p => p.folha_horas).map(p => p.id)), g = {};
+        for(const h of DB.horas) if(fol.has(h.tecnico) && h.dia >= a.p_ini && h.dia <= a.p_fim){ const k = h.tecnico + "|" + h.dia.slice(0, 7); g[k] = (g[k] || 0) + (h.minutos || 0); }
+        return { data: Object.entries(g).map(([k, m]) => { const [t, ym] = k.split("|"); return { tecnico: t, ano: +ym.slice(0, 4), mes: +ym.slice(5, 7), minutos: m }; }), error: null };
+      }
+      return { data: null, error: null };
+    },
+    channel: () => ch, removeChannel(){},
+    functions: { invoke: async () => ({ data: null, error: null }) },
+    storage: { from: () => ({ createSignedUrls: async () => ({ data: [], error: null }), upload: async () => (navigator.onLine ? ((window.__MOCK_WRITES = window.__MOCK_WRITES || []).push("foto"), {}) : { error: { message: "Failed to fetch" } }), remove: async () => ({}) }) },
+    auth: {
+      getSession: async () => ({ data: { session: { user: { id: ME, email: "x@x.pt" } } } }),
+      onAuthStateChange(){ return { data: { subscription: { unsubscribe(){} } } }; },
+      signInWithPassword: async () => ({}), signOut: async () => ({}), updateUser: async () => ({}),
+    },
+  };
+}
