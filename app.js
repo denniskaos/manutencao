@@ -2647,12 +2647,12 @@ function openCondo(id, startSub){
   const draw = () => {
     const c = S.condos[id]; if(!c) return "";
     const ots = otsSorted().filter(o => condoOf(o) === id);
-    const plans = Object.values(S.plans).filter(p => condoOf(p) === id).sort((a,b) => planNext(a).localeCompare(planNext(b)));
+    const plans = Object.values(S.plans).filter(p => condoOf(p) === id && (IS_ADMIN || p.tecnico === ME)).sort((a,b) => planNext(a).localeCompare(planNext(b)));
     const eqs = Object.values(S.equip).filter(e => e.condoId === id).sort((a,b)=>a.nome.localeCompare(b.nome, "pt"));
     const pend = ots.filter(o => ativa(o));
     let content = "";
     if(sub === "ordens") content = `${ots.length ? `<div class="ocl">${ots.map(o=>otItem(o,true)).join("")}</div>` : `<div class="list">${emptyBox(IS_ADMIN?"Sem ordens de trabalho neste condomínio.":"Não tem ordens neste condomínio.")}</div>`}`;
-    if(sub === "prev") content = `<div class="list">${plans.length ? plans.map(p=>planItem(p,true)).join("") : emptyBox("Sem planos preventivos.")}</div><div class="actions" style="margin-top:10px"><button class="btn" onclick="editPlan(null,'${id}')">+ Plano preventivo</button></div>`;
+    if(sub === "prev") content = `<div class="list">${plans.length ? plans.map(p=>planItem(p,true)).join("") : emptyBox("Sem planos preventivos.")}</div>${IS_ADMIN ? `<div class="actions" style="margin-top:10px"><button class="btn" onclick="editPlan(null,'${id}')">+ Plano preventivo</button></div>` : ""}`;
     const cdms = Object.values(S.cdm).filter(x => x.condoId === id).sort((a,b) => (a.fracao ? 0 : 1) - (b.fracao ? 0 : 1) || (a.fracao||"").localeCompare(b.fracao||"", "pt", {numeric:true}) || a.nome.localeCompare(b.nome, "pt"));
     if(sub === "cdm"){
       const list = cdms.filter(x => !cq || hit([x.fracao, x.nome, x.telefone, x.email, x.notas].join(" "), cq));
