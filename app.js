@@ -3878,7 +3878,11 @@ async function printHtml(html){
     const antes = pa.style.cssText; const mm = 96 / 25.4;
     for(const el of fits){
       const deitado = el.classList.contains("deitado"), a5 = el.classList.contains("a5"); const maxH = (a5 ? 148 : deitado ? 210 : 297) * mm;
-      pa.style.cssText = `display:block;position:absolute;left:-10000px;top:0;width:${a5 ? 210 : deitado ? 297 : 210}mm;visibility:hidden;font:11pt/1.4 "IBM Plex Sans",Arial,sans-serif`; el.style.zoom = ""; el.style.padding = a5 ? "44mm 12mm 12mm" : "14mm"; el.style.boxSizing = "border-box"; const h = el.offsetHeight; el.style.padding = ""; el.style.boxSizing = ""; const lim = isIOS ? 0.84 : 0.95; /* o iPhone junta margens e cabeçalho próprios */ if(h > maxH * (lim + 0.02)) el.style.zoom = Math.max(0.4, (maxH * lim / h)).toFixed(3); }
+      pa.style.cssText = `display:block;position:absolute;left:-10000px;top:0;width:${a5 ? 210 : deitado ? 297 : 210}mm;visibility:hidden;font:11pt/1.4 "IBM Plex Sans",Arial,sans-serif`; el.style.zoom = ""; el.style.padding = a5 ? "44mm 12mm 12mm" : "14mm"; el.style.boxSizing = "border-box"; const h = el.offsetHeight; el.style.padding = ""; el.style.boxSizing = ""; const lim = isIOS ? 0.84 : 0.95; /* o iPhone junta margens e cabeçalho próprios */ if(h > maxH * (lim + 0.02)){
+        if(a5){ // papel timbrado: o zoom não pode encolher a margem de cima (o texto subia para cima do timbre/selo); encolhe só o conteúdo
+          const pad = 56 * mm, z = Math.max(0.4, (maxH * lim - pad) / (h - pad)); el.style.zoom = z.toFixed(3); el.style.padding = `${(44 / z).toFixed(1)}mm ${(12 / z).toFixed(1)}mm ${(12 / z).toFixed(1)}mm`;
+        } else el.style.zoom = Math.max(0.4, (maxH * lim / h)).toFixed(3);
+      } }
     pa.style.cssText = antes;
   }
   try{ window.print(); }catch(_){ toast("Este dispositivo não permite imprimir daqui. Use o computador."); }
