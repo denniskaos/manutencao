@@ -903,6 +903,8 @@ function viewInicioAdm(){
     if(fe.length){ const g = {}; for(const o of fe){ const k = isExt(o) ? "Empresa externa" : o.tecnico ? nm(o.tecnico).split(" ")[0] : "Sem técnico"; g[k] = (g[k] || 0) + 1; }
       const sub = Object.entries(g).sort((a, b) => b[1] - a[1]).map(([k, n]) => `${esc(k)} ${n}`).join(" · "); const hoje = fe.filter(o => o.concluida === t).length;
       reg("fe:7d", "Fechadas nos últimos 7 dias", sub, fe); L.push(linha("ico-check", "c-green", "Fechadas nos últimos 7 dias", (hoje ? `${hoje} hoje · ` : "") + sub, fe.length, "g", "openTile('fe:7d')")); } }
+  if(VE_STOCK()){ const rt = pessoas().filter(x => rondaLista(x.id).length); if(rt.length){ const seg = semanaDe(t); const fe = rt.reduce((a, x) => { const v = rondaVisitas(x.id, seg); return a + rondaLista(x.id).filter(c => v[c] && v[c].estado === "concluida").length; }, 0), tot = rt.reduce((a, x) => a + rondaLista(x.id).length, 0);
+    L.push(linha("ico-clip", "c-green", "Ronda semanal", `${fe} de ${tot} prédios esta semana · imprimir folhas`, "", "", "openRondas()")); } }
   if(VE_STOCK()) L.push(linha("ico-cal", "c-blue", "Painel do mês", "abertas, fechadas, tempo até fechar, prédios · só você vê", "", "", "go('painel')"));
   if(VE_STOCK()){ const desde = addDays(t, -30); const jt = ots.filter(o => o.estado === "concluida" && o.jaTratada && (S.equipa[o.concluidoPor] || {}).papel === "tec" && (o.concluida || "") >= desde).sort((a,b) => (b.concluida||"").localeCompare(a.concluida||""));
     if(jt.length){ reg("jt:30d", "Fechadas pelos técnicos como já feitas", "últimos 30 dias · só você vê", jt); L.push(linha("ico-lock", "c-grey", "Fechadas como já feitas", "pelos técnicos · últimos 30 dias · só você vê", jt.length, "", "openTile('jt:30d')")); } }
@@ -2036,7 +2038,7 @@ function rondaBloco(){
   const linha = cid => {
     const o = v[cid]; const c = S.condos[cid]; let sub, dir;
     if(o && o.estado === "concluida"){ const h = rondaHoras(o); sub = [fmtDate(rondaDia(o)).slice(0, 5), h ? h[0] + "–" + h[1] : (Number(o.tempo) ? hm(o.tempo) : ""), rondaMat(o) || "sem material"].filter(Boolean).join(" · "); dir = `<span class="rd-ok">✓</span>`; }
-    else if(o){ const cc = ccLer(o.id); sub = cc && !cc.f ? "a trabalhar desde as " + cc.i : "aberta, por terminar"; dir = `<span class="rd-cur">⏱</span>`; }
+    else if(o){ const cc = ccLer(o.id); const ch = ((Array.isArray(o.dias) ? o.dias : [])[0] || {}).i; sub = cc && !cc.f ? "a trabalhar desde as " + cc.i : ch ? "chegou às " + ch : "aberta, por terminar"; dir = `<span class="rd-cur">⏱</span>`; }
     else { sub = "por fazer"; dir = `<span class="btn sm pri">Abrir</span>`; }
     return `<button type="button" class="rd-row" onclick="rondaAbrir('${cid}')"><span class=t><b>${esc(curto(c.nome))}</b><small>${esc(sub)}</small></span>${dir}</button>`;
   };
@@ -2049,24 +2051,88 @@ function rondaBloco(){
 }
 function rondaAbrir(cid){
   const o = rondaVisitas(ME, semanaDe(today()))[cid];
-  if(o){ openOt(o.id); return; }
+  if(o){ openRondaVisita(o.id); return; }
   const t = today(), n = nowIso();
   const nova = { id: newId(), titulo: RONDA_TIT, condoId: cid, equipId: "", zona: "", tecnico: ME, tipo: "inspecao", prioridade: "media", estado: "aberta", data: t, descricao: "", solicitante: "", checklist: [], pecas: [], fotos: [], notas: "", tempo: 0, criada: t, criadaEm: n, criadoPor: ME, atribuida: t, atribuidaEm: n, atribuidoPor: ME, ronda: true };
-  put("ots", nova, true); openOt(nova.id);
+  put("ots", nova, true); openRondaVisita(nova.id);
 }
+/* ecrã próprio da visita da ronda (não é uma ocorrência): prédio, chegada/saída, material, observações.
+   "Fiz um serviço" passa a ordem normal (Avaria) e abre a ficha completa. */
+const rondaVisita = o => !!o && o.ronda === true && o.tipo === "inspecao";
+let RV_COMPLETA = false;
+function rvLer(id){
+  const o = S.ots[id]; const i = val("rv_i"), f = val("rv_f"); const d = rondaDia(o) || today();
+  const m = i && f ? minEntre(i, f) : 0;
+  const p = { dias: i || f ? [{ d, i, f, m, n: "" }] : [], tempo: m };
+  const ob = document.getElementById("rv_obs"); if(ob) p.notas = ob.value;
+  return p;
+}
+function openRondaVisita(id){
+  const o0 = S.ots[id]; if(!o0) return;
+  readNotifsForOrder(id);
+  const draw = () => {
+    const o = S.ots[id]; if(!o) return ""; const c = S.condos[condoOf(o)] || {}; const d = (Array.isArray(o.dias) ? o.dias : [])[0] || {};
+    const mine = o.tecnico === ME || IS_ADMIN; const fech = o.estado === "concluida";
+    return `<div class="panel rdv-top"><span class=t><b>${esc(c.nome || "")}</b>${c.morada ? `<small>${esc(c.morada)}</small>` : ""}</span>${rotaUrl(c) ? `<a class="btn sm" href="${rotaUrl(c)}" target="_blank" rel="noopener"><i class=ico-pin></i>Ir</a>` : ""}</div>
+      ${fech ? `<div class="panel svc ok"><i class=ico-check></i><b>Visita feita</b> em ${fmtDate(rondaDia(o))}</div>` : ""}
+      <div class="panel"><b>Horas</b>
+        <div class="grid2" style="margin-top:6px"><label class="f" style="margin:0"><span>Chegada</span><input type="time" id="rv_i" value="${esc(d.i || "")}"></label><label class="f" style="margin:0"><span>Saída</span><input type="time" id="rv_f" value="${esc(d.f || "")}"></label></div>
+        ${mine && !fech ? `<div class="actions" style="margin:8px 0 0"><button class="btn sm" onclick="rvAgora('rv_i')">Cheguei agora</button><button class="btn sm" onclick="rvAgora('rv_f')">Saí agora</button></div>` : ""}</div>
+      <div class="panel"><b>Material aplicado</b>
+        <div class="parts" style="margin-top:6px">${(o.pecas || []).map((x, i) => `<div class="part"><span class="n">${esc(x.n)}</span><span class="mono">× ${esc(x.q)}</span>${mine ? `<button class="btn sm" title="Tirar" onclick="rvTirar('${id}',${i})">✕</button>` : ""}</div>`).join("") || `<div style="font-size:13px;color:var(--muted)">Nenhum.</div>`}</div>
+        ${mine ? `${matList().length ? matPicker("p_sel", "onPartSel(this.value)", true) : ""}
+        <div class="addpart"><input id="p_nome" placeholder="Nome do material" style="${matList().length ? "display:none" : ""}"><input id="p_qtd" type="number" min="0" step="any" placeholder="Qtd"><button class="btn sm" onclick="rvAddPart('${id}')">Adicionar</button></div>` : ""}</div>
+      <label class="f"><span>Observações</span><textarea id="rv_obs" rows="2" placeholder="Ex.: lâmpada da garagem fundida">${esc(o.notas || "")}</textarea></label>
+      ${mine && !fech ? `<button type="button" class="linkbtn" style="display:block;margin:4px 0 10px" onclick="rvServico('${id}')">Fiz um serviço — abrir a ficha completa</button>` : ""}
+      ${IS_ADMIN ? `<button type="button" class="linkbtn" style="display:block;margin:0 0 10px" onclick="rvCompleta('${id}')">Ver a ficha completa</button>` : ""}
+      ${mine ? `<div class="ofoot">${fech ? `<button class="btn" onclick="closeSheet()">Fechar</button><button class="btn pri" onclick="rvGuardar('${id}',true)">Guardar alterações</button>` : `<button class="btn" onclick="rvGuardar('${id}',false)">Guardar e sair</button><button class="btn pri" onclick="rvGuardar('${id}',true)">Concluir visita</button>`}</div>` : ""}`;
+  };
+  openSheet(RONDA_TIT, draw(), () => { const b = $("#sheet .body"); if(b && S.ots[id] && rondaVisita(S.ots[id])) b.innerHTML = draw(); });
+}
+function rvAgora(el){ const e = document.getElementById(el); if(e){ e.value = horaAgora(); toast((el === "rv_i" ? "Chegada: " : "Saída: ") + e.value + "."); } }
+function rvAddPart(id){
+  const part = pendingPart(); if(!part){ toast("Escolha um material ou escreva o nome."); return; }
+  const p = rvLer(id); clearPart(); updOt(id, { ...p, pecas: [...(S.ots[id].pecas || []), part] });
+}
+function rvTirar(id, i){ const p = rvLer(id); updOt(id, { ...p, pecas: (S.ots[id].pecas || []).filter((_, j) => j !== i) }); }
+function rvGuardar(id, concluir){
+  const o = S.ots[id]; if(!o) return; const p = rvLer(id);
+  if(temPendente()){ const part = pendingPart(); if(part){ p.pecas = [...(o.pecas || []), part]; clearPart(); } }
+  if(concluir){
+    const d = p.dias[0] || {};
+    if(!d.i || !d.f || !(d.m > 0)){ toast("Ponha a hora de chegada e de saída."); const e = document.getElementById(d.i ? "rv_f" : "rv_i"); if(e){ e.focus(); e.classList.add("falta"); } return; }
+    if(o.estado !== "concluida") Object.assign(p, { estado: "concluida", concluida: rondaDia(o) || today(), concluidaEm: nowIso(), concluidoPor: ME });
+  } else if(o.estado === "aberta" && (p.dias[0] || {}).i) p.estado = "curso";
+  updOt(id, p); closeSheet();
+  toast(concluir ? "Visita registada." : "Guardado.");
+}
+function rvServico(id){
+  const p = rvLer(id); updOt(id, { ...p, tipo: "corretiva" }, true);
+  RV_COMPLETA = true; openOt(id); toast("Registe aqui o serviço que fez.");
+}
+function rvCompleta(id){ RV_COMPLETA = true; openOt(id); }
 function rondaPainel(o, id, locked){
   if(o.ronda !== true) return "";
-  const livre = rondaLivre(o);
-  // os técnicos não veem nada sobre cobrar; o dono/escritório vê se a visita se cobra
-  const info = IS_ADMIN ? ` · ${livre ? "não se cobra" : "cobra-se (material ou serviço)"}` : "";
-  if(locked) return `<div class="panel rd-ban"><b>Visita da ronda semanal</b>${info}</div>`;
-  return `<div class="panel rd-ban rd-ban-a"><span><b>Visita da ronda semanal</b>${info}</span>
+  // sem avisos sobre cobrar (pedido do Daniel): a faturação trata disso sozinha
+  if(locked) return `<div class="panel rd-ban"><b>Visita da ronda semanal</b></div>`;
+  return `<div class="panel rd-ban rd-ban-a"><span><b>Visita da ronda semanal</b></span>
     <button type="button" class="btn sm" onclick="rondaServico('${id}', ${o.tipo === "inspecao"})">${o.tipo === "inspecao" ? "Fiz um serviço" : "Afinal não fiz nenhum serviço"}</button></div>`;
 }
 function rondaServico(id, on){
   if(!S.ots[id]) return;
   updOt(id, { tipo: on ? "corretiva" : "inspecao" });
   toast(on ? "Marcado como serviço. Escreva o que fez." : "Voltou a ser só visita.");
+}
+// Início → Ronda semanal (só o dono): imprimir a folha de cada técnico em dois toques
+function openRondas(){
+  if(!VE_STOCK()) return;
+  const seg = semanaDe(today()), ant = addDays(seg, -7);
+  const rt = pessoas().filter(x => rondaLista(x.id).length);
+  openSheet("Ronda semanal", `<div class="mini" style="margin-top:0">Semana de ${fmtDate(seg)} a ${fmtDate(addDays(seg, 6))}.</div>
+    <div class="pf-list">${rt.map(x => { const l = rondaLista(x.id), v = rondaVisitas(x.id, seg); const f = l.filter(c => v[c] && v[c].estado === "concluida").length;
+      return `<div class="pf-row" style="flex-wrap:wrap"><span class="av">${esc(iniciaisDe(x.nome))}</span><span class=t><b>${esc(x.nome)}</b><span>${f} de ${l.length} prédios esta semana</span></span>
+        <span style="display:flex;gap:6px;flex-wrap:wrap"><button class="btn sm pri" onclick="rondaImprimir('${x.id}','${seg}')"><i class=ico-print></i>Esta semana</button><button class="btn sm" onclick="rondaImprimir('${x.id}','${ant}')">Semana passada</button><button class="btn sm" onclick="openRonda('${x.id}')">Lista</button></span></div>`; }).join("")}</div>
+    <div class="mini">Para dar uma lista a outro técnico: Equipa → técnico → Ronda semanal.</div>`);
 }
 // Equipa → pessoa → Ronda semanal (só o dono): lista de prédios e folha impressa
 let RD_SEL = [];
@@ -2101,12 +2167,12 @@ async function rondaImprimir(tid, seg){
   let tot = 0;
   const rows = l.map(cid => {
     const o = v[cid]; const f = feito(cid); const h = f && rondaHoras(o); if(f) tot += Number(o.tempo) || 0;
-    const obs = f ? [o.notas || "", rondaLivre(o) ? "" : "<b>cobra-se</b>"].filter(Boolean) : [o ? "aberta, não terminada" : ""];
-    return `<tr${f ? "" : ' class="rd-nf"'}><td>${esc(S.condos[cid].nome)}</td><td class="c">${f ? fmtDate(rondaDia(o)).slice(0, 5) : ""}</td><td class="c">${h ? h[0] : ""}</td><td class="c">${h ? h[1] : ""}</td><td class="c">${f && Number(o.tempo) ? hm(o.tempo) : ""}</td><td>${f ? esc(rondaMat(o)) : ""}</td><td>${obs.map(x => x.startsWith("<b>") ? x : esc(x)).join(" · ")}</td></tr>`;
+    const obs = f ? [o.notas || ""] : [o ? "aberta, não terminada" : ""];
+    return `<tr${f ? "" : ' class="rd-nf"'}><td>${esc(S.condos[cid].nome)}</td><td class="c">${f ? fmtDate(rondaDia(o)).slice(0, 5) : ""}</td><td class="c">${h ? h[0] : ""}</td><td class="c">${h ? h[1] : ""}</td><td class="c">${f && Number(o.tempo) ? hm(o.tempo) : ""}</td><td>${f ? esc(rondaMat(o)) : ""}</td><td>${obs.map(esc).join(" · ")}</td></tr>`;
   }).join("");
-  const nFeitos = l.filter(feito).length, nCobra = l.filter(c => feito(c) && !rondaLivre(v[c])).length;
+  const nFeitos = l.filter(feito).length;
   await printHtml(`<div class="pr prh fit1 rdp">${prhCab("Manutenções semanais", esc(nm(tid)), "Semana de " + fmtDate(seg) + " a " + fmtDate(fim))}
-    <div class="prh-res"><div><b>${nFeitos} de ${l.length}</b><span>Prédios visitados</span></div><div><b>${hm(tot)}</b><span>Tempo total</span></div><div><b>${nCobra}</b><span>Com material ou serviço</span></div></div>
+    <div class="prh-res"><div><b>${nFeitos} de ${l.length}</b><span>Prédios visitados</span></div><div><b>${hm(tot)}</b><span>Tempo total</span></div></div>
     <table class="prh-t"><thead><tr><th>Condomínio</th><th class="c" style="width:13mm">Dia</th><th class="c" style="width:16mm">Chegada</th><th class="c" style="width:16mm">Saída</th><th class="c" style="width:14mm">Tempo</th><th>Material aplicado</th><th>Observações</th></tr></thead><tbody>${rows}</tbody></table></div>`);
 }
 function visitaBloco(){
@@ -3795,6 +3861,8 @@ const EST_CLS = { curso: "b-blue", concluida: "b-green", orcamento: "b-amber" };
 function openOt(id){
   if(!S.ots[id]) return;
   if(isEntrega(S.ots[id])) return openEntrega(id);
+  if(rondaVisita(S.ots[id]) && !RV_COMPLETA) return openRondaVisita(id);
+  RV_COMPLETA = false;
   readNotifsForOrder(id);
   const draw = () => {
     const o = S.ots[id]; if(!o) return "";
@@ -5657,7 +5725,7 @@ function dadosPanelNovo(){
     <div class="mini">O Supabase suspende projetos gratuitos sem uso durante uma semana — em férias, abra a app pelo menos uma vez por semana.</div>`;
 }
 
-Object.assign(window, { rondaAbrir, rondaServico, openRonda, rondaMarca, rondaFiltrar, rondaGuardar, rondaImprimir, devolverExcesso, openAvisos, setVePrev, raImprimir, openResumoAno, printResumoAno, pnPasso, ccComecei, ccPausa, ccRetomar, ccTerminei, tempoRapido, openFatTec, fatPasso, fatAtualizar, setVeFat, printFat, pTog, dcSet, dcOutra, dcAbrir, dcMud, qStep, chipPick, zVer, mvJuntar, mvQ, mvQset, mvPreco, ftFiltro, rqResumo, rqVer, bSemana, notifsTodasLidas, rcConta, hAgora, openCondoFiltro, cf2Lista, openOrdensMais, openPrintMenu, otSecToggle, agLimparArm, openOt, openFolhaOc, focFechar, focNaoE, setSemCusto, setAcomp, openEqSec, openPainelCondo, openTile, updOt, ctPrintLoc, openLocStock, openStockTudo, openMovs, mvSet, mvMais, openRegContagem, rcSet, rcRever, rcGuardar, openContagem, ctTog, ctSet, printContagem, rqVoltar, openLotacao, guardarLotacao, mrSemana, openMinhaReq, printMinhaReq, openRequisicao, entregarRequisicao, printRequisicao, rqMudar, rqSemana, rqSet, cdmPor, agTec, agSugerir, agLimpar, agSemana, agSel, agPor, agCelula, agTirar, agDrop, agNaoAbrir, agNaoGuardar, agMarcar, agMarcarTipo, agMarcarGuardar, agMarcarTirar, condoSync, condoAbrir, avalAbrir, pedirOrc, setOrc, orcAprovar, orcRecusarAbrir, orcRecusar, fhModo, fhTog, fhDia, fhApagarSel, ftProcurar, jtAbrir, fecharTratada, openFecharTratadas, ftDesenhar, ftUma, ftTodas, ftFechar, markNotifsRead, batchUma, batchGrupo, batchTodas, go, tarefaRapida, setFolhaVer, printSemana, printPeriodo, fecharFolha, abrirFolha, openHora, hTot, guardarHora, apagarHora, openFolha, printFolha, openDeclaracao, printDeclaracao, setFolhaHoras, fhMover, mpkAbrir, mpkLista, mpkEscolher, geoInfo, geoAqui, guardarAqui, detetarPredio, mudarLocalMeteo, procLocalMeteo, escolherLocalMeteo, usarLocalizacaoMeteo, togAlmoco, mudarForn, procCondoF, sugMat, verPredio, openResumos, svcTab, setSoRegMat, poeServico, cdmVoltar, naoTerminado, setFalta, horaDia, limparHoras, tirarDia, maisDia, twDiasMud, onTempo, ajudaNotificacoes, origemEntrega, verAcessos, abrirAcessos, escolherCondo, setOculto, openDesativar, desativarPassar, setZonaResp, passarZona, atribuirPorZona, armMat, togMat, onGrpSel, mudarGrupo, empresaTexto, empresaGuardar, empresaLogo, openEntrega, apagarEntrega, confirmarApagarEntrega, guiaPronta, render, renderListOnly, openSheet, closeSheet, armDelete, filterCondoSel, onCondoChange,
+Object.assign(window, { rvAgora, rvAddPart, rvTirar, rvGuardar, rvServico, rvCompleta, openRondas, rondaAbrir, rondaServico, openRonda, rondaMarca, rondaFiltrar, rondaGuardar, rondaImprimir, devolverExcesso, openAvisos, setVePrev, raImprimir, openResumoAno, printResumoAno, pnPasso, ccComecei, ccPausa, ccRetomar, ccTerminei, tempoRapido, openFatTec, fatPasso, fatAtualizar, setVeFat, printFat, pTog, dcSet, dcOutra, dcAbrir, dcMud, qStep, chipPick, zVer, mvJuntar, mvQ, mvQset, mvPreco, ftFiltro, rqResumo, rqVer, bSemana, notifsTodasLidas, rcConta, hAgora, openCondoFiltro, cf2Lista, openOrdensMais, openPrintMenu, otSecToggle, agLimparArm, openOt, openFolhaOc, focFechar, focNaoE, setSemCusto, setAcomp, openEqSec, openPainelCondo, openTile, updOt, ctPrintLoc, openLocStock, openStockTudo, openMovs, mvSet, mvMais, openRegContagem, rcSet, rcRever, rcGuardar, openContagem, ctTog, ctSet, printContagem, rqVoltar, openLotacao, guardarLotacao, mrSemana, openMinhaReq, printMinhaReq, openRequisicao, entregarRequisicao, printRequisicao, rqMudar, rqSemana, rqSet, cdmPor, agTec, agSugerir, agLimpar, agSemana, agSel, agPor, agCelula, agTirar, agDrop, agNaoAbrir, agNaoGuardar, agMarcar, agMarcarTipo, agMarcarGuardar, agMarcarTirar, condoSync, condoAbrir, avalAbrir, pedirOrc, setOrc, orcAprovar, orcRecusarAbrir, orcRecusar, fhModo, fhTog, fhDia, fhApagarSel, ftProcurar, jtAbrir, fecharTratada, openFecharTratadas, ftDesenhar, ftUma, ftTodas, ftFechar, markNotifsRead, batchUma, batchGrupo, batchTodas, go, tarefaRapida, setFolhaVer, printSemana, printPeriodo, fecharFolha, abrirFolha, openHora, hTot, guardarHora, apagarHora, openFolha, printFolha, openDeclaracao, printDeclaracao, setFolhaHoras, fhMover, mpkAbrir, mpkLista, mpkEscolher, geoInfo, geoAqui, guardarAqui, detetarPredio, mudarLocalMeteo, procLocalMeteo, escolherLocalMeteo, usarLocalizacaoMeteo, togAlmoco, mudarForn, procCondoF, sugMat, verPredio, openResumos, svcTab, setSoRegMat, poeServico, cdmVoltar, naoTerminado, setFalta, horaDia, limparHoras, tirarDia, maisDia, twDiasMud, onTempo, ajudaNotificacoes, origemEntrega, verAcessos, abrirAcessos, escolherCondo, setOculto, openDesativar, desativarPassar, setZonaResp, passarZona, atribuirPorZona, armMat, togMat, onGrpSel, mudarGrupo, empresaTexto, empresaGuardar, empresaLogo, openEntrega, apagarEntrega, confirmarApagarEntrega, guiaPronta, render, renderListOnly, openSheet, closeSheet, armDelete, filterCondoSel, onCondoChange,
   doLogin, logout, enablePush, openPerfil, openPerfilDados, openPerfilAss, openPerfilPw, savePerfil, changePw, newUser, createUser, openPessoa, savePessoa, resetPw, setAtivo, copyText,
   exportJSON, exportCSV, openNotifs, editCondo, saveCondo, delCondo, openCondo, editEquip, saveEquip, delEquip, openEquip,
   editPlan, savePlan, openPlan, genFromPlan, editOt, saveOt, assignOt, setEstado, toggleCk, addPart, rmPart, onNotes, onTempo,
