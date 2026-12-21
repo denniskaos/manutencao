@@ -2927,7 +2927,11 @@ function orcAprovar(id){ const o = S.ots[id]; if(!o) return; updOt(id, { estado:
 function orcRecusarAbrir(){ const b = $("#orc_rec"); if(b) b.style.display = b.style.display === "none" ? "" : "none"; }
 function orcRecusar(id){ const o = S.ots[id]; if(!o) return; const m = val("orc_mot").trim();
   updOt(id, { estado: "concluida", concluida: today(), concluidaEm: nowIso(), concluidoPor: ME, jaTratada: true, notas: ((o.notas || "") ? o.notas + "\n" : "") + "Orçamento não avançou" + (m ? ": " + m : "") + "." }); toast("Fechada — o orçamento não avançou."); }
-function jtAbrir(){ const b = $("#jt_box"); if(b) b.style.display = b.style.display === "none" ? "" : "none"; }
+// "já estava feito antes": o botão grande do fundo passa a fechar sem pedir descrição nem horas
+function jtAbrir(){ const b = $("#jt_box"); if(!b) return; const on = b.style.display === "none"; b.style.display = on ? "" : "none";
+  const c = document.getElementById("btnConc"); if(!c) return;
+  if(on){ if(c.dataset.orig == null) c.dataset.orig = c.innerHTML; c.innerHTML = "<i class=ico-check></i>Fechar — já estava feito"; b.scrollIntoView({behavior:"smooth", block:"center"}); }
+  else if(c.dataset.orig != null){ c.innerHTML = c.dataset.orig; delete c.dataset.orig; } }
 // fechar sem contar para a semana: com data → concluída nesse dia; sem data → marcada "já tratada" (fora de todas as semanas)
 function fecharTratada(id){
   const o = S.ots[id]; if(!o) return; const dia = val("jt_dia");
@@ -2949,6 +2953,7 @@ function setFalta(id, v){
 function setEstado(id, estado, fromTop){
   const o = S.ots[id]; if(!o) return;
   if(estado === "concluida"){
+    { const jb = document.getElementById("jt_box"); if(jb && jb.style.display !== "none") return fecharTratada(id); }   // "já estava feito antes": não pede nada
     const ck = o.checklist || []; const falta = ck.filter(c => !c.ok).length;
     const btn = document.getElementById("btnConc");
     if(falta && btn && !btn.classList.contains("arm")){ btn.classList.add("arm","danger"); btn.textContent = `Faltam ${falta} verificações — concluir mesmo assim?`; btn.scrollIntoView({behavior:"smooth", block:"center"}); toast(`Faltam ${falta} verificações. Confirme em baixo.`); return; }
