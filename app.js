@@ -4424,7 +4424,8 @@ async function printMinhaReq(){
   if(!mrDados || !mrDados.carrinha) return;
   const num = rqNumNome(mrIni, mrDados.nome);
   const ent = {}; for(const e of (mrDados.entregue || []).filter(e => (e.obs || "").includes("Requisição " + num))) ent[e.c] = (ent[e.c] || 0) + Number(e.q);
-  await printHtml(reqDocHtml({ num, ini: mrIni, estado: Object.keys(ent).length ? "Entregue" : "Por entregar", destino: mrDados.nome, quem: nm(ME), linhas: mrLinhas(), ent, obs: "", dev: devLinhas(mrDados.lotacao, mrDados.stock) }));
+  const mrD = devLinhas(mrDados.lotacao, mrDados.stock); const mrDev = new Set(mrD.map(x => x.c));
+  await printHtml(reqDocHtml({ num, ini: mrIni, estado: Object.keys(ent).length ? "Entregue" : "Por entregar", destino: mrDados.nome, quem: nm(ME), linhas: mrLinhas().filter(x => x.pedir > 0 || ent[x.c] || !mrDev.has(x.c)), ent, obs: "", dev: mrD }));
 }
 async function entregarRequisicao(){
   if(rqJaEntregue(rqCar, rqIni).length){ toast("Esta requisição já foi entregue."); return; }
@@ -4445,17 +4446,18 @@ function reqDocHtml(o){
     <table class="rq-kv"><tr><td class="k">Data do pedido</td><td>${fmtDate(today())}</td><td class="k">Destino / local</td><td>${esc(o.destino)}</td><td class="k">Estado</td><td>${esc(o.estado)}</td></tr>
       <tr><td class="k">Quem solicita</td><td colspan="3">${esc(o.quem)}</td><td class="k">Valida / autoriza</td><td style="min-width:30mm"></td></tr></table>
     <table class="rq-t"><thead><tr><th class="l">Cód. artigo</th><th class="l">Descrição</th>${temLot ? "<th>Lotação</th><th>Tem</th>" : ""}<th>Gastou</th><th>Qtd. requis.</th><th>Qtd. entreg.</th><th>Em falta</th></tr></thead>
-      <tbody>${o.linhas.map(x => { const e = o.ent[x.c]; return `<tr><td class="l cod">${esc(x.c)}</td><td class="l">${esc(x.nome)}</td>${temLot ? `<td>${x.lot != null ? numTxt(x.lot) : ""}</td><td>${numTxt(x.tem)}</td>` : ""}<td>${numTxt(x.gasto)}</td><td class="b">${numTxt(x.pedir)}</td><td>${e != null ? numTxt(e) : ""}</td><td>${e != null && x.pedir - e > 0 ? numTxt(x.pedir - e) : ""}</td></tr>`; }).join("") || `<tr><td colspan="8">Nada a repor.</td></tr>`}</tbody>
-      <tfoot><tr><td class="l" colspan="${temLot ? 5 : 3}">TOTAL</td><td>${numTxt(tr)}</td><td>${temEnt ? numTxt(te) : ""}</td><td>${temEnt && tr - te > 0 ? numTxt(tr - te) : ""}</td></tr></tfoot></table>
-    ${(o.dev || []).length ? `<table class="rq-t" style="margin-top:3mm"><thead><tr><th class="l" colspan="2">A DEVOLVER AO ARMAZÉM (acima da lotação)</th><th>Lotação</th><th>Tem</th><th>Devolve</th></tr></thead><tbody>${o.dev.map(x => `<tr><td class="l cod">${esc(x.c)}</td><td class="l">${esc(x.nome)}</td><td>${numTxt(x.lot)}</td><td>${numTxt(x.tem)}</td><td class="b">${numTxt(x.q)}</td></tr>`).join("")}</tbody></table>` : ""}
+      <tbody>${o.linhas.map(x => { const e = o.ent[x.c]; return `<tr><td class="l cod">${esc(x.c)}</td><td class="l">${esc(x.nome)}</td>${temLot ? `<td>${x.lot != null ? numTxt(x.lot) : ""}</td><td>${numTxt(x.tem)}</td>` : ""}<td>${numTxt(x.gasto)}</td><td class="b">${numTxt(x.pedir)}</td><td>${e != null ? numTxt(e) : ""}</td><td>${e != null && x.pedir - e > 0 ? numTxt(x.pedir - e) : ""}</td></tr>`; }).join("") || `<tr><td colspan="8">Nada a repor.</td></tr>`}
+      <tr class="tot"><td class="l" colspan="${temLot ? 5 : 3}">TOTAL</td><td>${numTxt(tr)}</td><td>${temEnt ? numTxt(te) : ""}</td><td>${temEnt && tr - te > 0 ? numTxt(tr - te) : ""}</td></tr>
+      ${(o.dev || []).length ? `<tr><th class="l" colspan="2" style="border-top:2px solid #555">A DEVOLVER AO ARMAZÉM (acima da lotação)</th><th style="border-top:2px solid #555">Lotação</th><th style="border-top:2px solid #555">Tem</th><th style="border-top:2px solid #555"></th><th style="border-top:2px solid #555">Devolve</th><th style="border-top:2px solid #555">Devolvido</th><th style="border-top:2px solid #555"></th></tr>${o.dev.map(x => `<tr><td class="l cod">${esc(x.c)}</td><td class="l">${esc(x.nome)}</td><td>${numTxt(x.lot)}</td><td>${numTxt(x.tem)}</td><td></td><td class="b">${numTxt(x.q)}</td><td></td><td></td></tr>`).join("")}<tr class="tot"><td class="l" colspan="5">TOTAL A DEVOLVER</td><td>${numTxt(o.dev.reduce((t, x) => t + x.q, 0))}</td><td></td><td></td></tr>` : ""}</tbody></table>
     <div class="rq-obs"><b>Observações:</b> ${esc(o.obs || "")}<div></div><div></div></div>
     <div class="rq-ass"><div>O técnico</div><div>Quem entregou</div></div></div>`;
 }
 async function printRequisicao(){
   const loc = S.stk.locais[rqCar] || {}; const feito = rqJaEntregue(rqCar, rqIni);
   const ent = {}; if(feito.length) for(const m of feito) ent[m.codigo] = (ent[m.codigo] || 0) + Number(m.qtd);
-  const linhas = rqLinhas(rqCar, rqIni).filter(x => x.pedir > 0 || x.gasto > 0 || ent[x.c]);
-  await printHtml(reqDocHtml({ num: rqNum(rqIni, rqCar), ini: rqIni, estado: feito.length ? "Entregue a " + fmtDate(feito[0].data) : "Por entregar", destino: loc.nome || "", quem: loc.tecnico ? nm(loc.tecnico) : "", linhas, ent, obs: val("rq_obs"), dev: rqDev(rqCar) }));
+  const dev = rqDev(rqCar); const devC = new Set(dev.map(x => x.c));
+  const linhas = rqLinhas(rqCar, rqIni).filter(x => x.pedir > 0 || ent[x.c] || (x.gasto > 0 && !devC.has(x.c)));
+  await printHtml(reqDocHtml({ num: rqNum(rqIni, rqCar), ini: rqIni, estado: feito.length ? "Entregue a " + fmtDate(feito[0].data) : "Por entregar", destino: loc.nome || "", quem: loc.tecnico ? nm(loc.tecnico) : "", linhas, ent, obs: val("rq_obs"), dev }));
 }
 function openLocStock(id){
   const l = S.stk.locais[id]; if(!l) return;
