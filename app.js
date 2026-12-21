@@ -3554,14 +3554,22 @@ function onTempo(id){
   if(Object.keys(patch).length) updOt(id, patch, true);
 }
 
-/* ---------- Comecei / Terminei e tempos rápidos (ficha da ordem) ----------
-   "Comecei" guarda neste telemóvel a hora de início; "Terminei" põe "das … às …" na linha do dia (com o desconto de almoço de sempre) e grava. */
+/* ---------- Comecei / Pausa / Terminei e tempos rápidos (ficha da ordem) ----------
+   "Comecei" guarda neste telemóvel a hora de início; "Pausa"/"Retomar" guardam as paragens (ex.: almoço);
+   "Terminei" põe "das … às …" na linha do dia e grava. Sem pausas fica uma linha (com o desconto de almoço de sempre);
+   com pausas fica uma linha por período trabalhado, e o almoço já não se desconta outra vez (a pausa é o almoço). */
 const ccKey = id => "cc:" + ME + ":" + id;
 function ccLer(id){ const c = lsGet(ccKey(id)); if(c && c.d !== today()){ try{ localStorage.removeItem(ccKey(id)); }catch(_){} return null; } return c; }
+const ccPausas = c => (c && c.p) || [];
+const ccPausado = c => { const p = ccPausas(c); return p.length > 0 && !p[p.length - 1].f; };
+// períodos trabalhados: do início à 1.ª pausa, entre pausas, e da última retoma ao fim
+function ccPeriodos(c, fim){ const r = []; let ini = c.i; for(const p of ccPausas(c)){ if(minEntre(ini, p.i) >= 1) r.push([ini, p.i]); ini = p.f || fim; } if(minEntre(ini, fim) >= 1) r.push([ini, fim]); return r; }
 function ccHtml(id){
-  const c = ccLer(id);
-  if(c && c.f) return `<div class="cc"><button type="button" class="btn ok" disabled>✓ Comecei ${esc(c.i)}</button><button type="button" class="btn ok" disabled>✓ Terminei ${esc(c.f)}</button></div><div class="cc-t">Ficou <b>das ${esc(c.i)} às ${esc(c.f)}</b>. Pode corrigir em baixo.</div>`;
-  if(c) return `<div class="cc"><button type="button" class="btn ok" onclick="ccComecei('${id}')">✓ Comecei ${esc(c.i)}</button><button type="button" class="btn pri" onclick="ccTerminei('${id}')">■ Terminei</button></div><div class="cc-t">Começou às <b>${esc(c.i)}</b>. Carregue em <b>Terminei</b> quando acabar.</div>`;
+  const c = ccLer(id); const ps = ccPausas(c).filter(p => p.f);
+  const pTxt = ps.length ? ` Pausa${ps.length > 1 ? "s" : ""}: ${ps.map(p => esc(p.i) + "–" + esc(p.f)).join(", ")}.` : "";
+  if(c && c.f) return `<div class="cc"><button type="button" class="btn ok" disabled>✓ Comecei ${esc(c.i)}</button><button type="button" class="btn ok" disabled>✓ Terminei ${esc(c.f)}</button></div><div class="cc-t">Ficou <b>${ccPeriodos(c, c.f).map(x => "das " + esc(x[0]) + " às " + esc(x[1])).join(" e ")}</b>. Pode corrigir em baixo.</div>`;
+  if(c && ccPausado(c)) return `<div class="cc"><button type="button" class="btn pri" onclick="ccRetomar('${id}')">▶ Retomar</button><button type="button" class="btn" onclick="ccTerminei('${id}')">■ Terminei</button></div><div class="cc-t cc-pausa">⏸ <b>Em pausa desde as ${esc(ccPausas(c).slice(-1)[0].i)}.</b> O tempo não está a contar. Carregue em <b>Retomar</b> quando voltar.</div>`;
+  if(c) return `<div class="cc"><button type="button" class="btn ok" onclick="ccComecei('${id}')">✓ ${esc(c.i)}</button><button type="button" class="btn" onclick="ccPausa('${id}')">⏸ Pausa</button><button type="button" class="btn pri" onclick="ccTerminei('${id}')">■ Terminei</button></div><div class="cc-t">Começou às <b>${esc(c.i)}</b>.${pTxt} Para almoçar carregue em <b>Pausa</b>; no fim, em <b>Terminei</b>.</div>`;
   return `<div class="cc"><button type="button" class="btn pri" onclick="ccComecei('${id}')">▶ Comecei</button><button type="button" class="btn" disabled>■ Terminei</button></div><div class="cc-t">Carregue em <b>Comecei</b> quando começar e em <b>Terminei</b> no fim: a app põe as horas sozinha.</div>`;
 }
 function ccRedesenhar(id){ const b = document.getElementById("cc_box"); if(b) b.innerHTML = ccHtml(id); }
@@ -3572,16 +3580,34 @@ function ccComecei(id){
   const o = S.ots[id]; if(o && o.estado === "aberta") updOt(id, { estado: "curso" }, true);
   ccRedesenhar(id); toast("Começou às " + horaAgora() + ".");
 }
+function ccPausa(id){
+  const c = ccLer(id); if(!c || c.f || ccPausado(c)){ ccRedesenhar(id); return; }
+  const h = horaAgora(); lsSet(ccKey(id), { ...c, p: [...ccPausas(c), { i: h }] });
+  ccRedesenhar(id); toast("Em pausa desde as " + h + ". Carregue em Retomar quando voltar.");
+}
+function ccRetomar(id){
+  const c = ccLer(id); if(!c || !ccPausado(c)){ ccRedesenhar(id); return; }
+  const h = horaAgora(); const p = ccPausas(c).slice(); p[p.length - 1] = { ...p[p.length - 1], f: h };
+  lsSet(ccKey(id), { ...c, p }); ccRedesenhar(id); toast("Retomou às " + h + ".");
+}
 function ccTerminei(id){
-  const c = ccLer(id); if(!c){ ccRedesenhar(id); return; }
+  let c = ccLer(id); if(!c){ ccRedesenhar(id); return; }
   const f = horaAgora();
-  if(minEntre(c.i, f) < 1){ toast("Ainda não passou nenhum minuto."); return; }
+  if(ccPausado(c)){ const p = ccPausas(c).slice(); p[p.length - 1] = { ...p[p.length - 1], f }; c = { ...c, p }; }   // terminou sem retomar: a pausa acaba no fim
+  const per = ccPeriodos(c, f);
+  if(!per.length){ toast("Ainda não passou nenhum minuto a trabalhar."); return; }
   const box = document.getElementById("t_dias"); if(!box) return;
-  let r = [...box.querySelectorAll(".drow")].find(x => { const dd = x.querySelector(".dd"); return (!dd || dd.value === c.d) && !x.querySelector(".di").value && !(parseInt(x.querySelector(".dh").value) || 0) && !(parseInt(x.querySelector(".dm").value) || 0); });
-  if(!r){ maisDia("t_dias", true); r = box.querySelector(".drow:last-child"); const dd = r.querySelector(".dd"); if(dd) dd.value = c.d; }
-  r.querySelector(".di").value = c.i; r.querySelector(".df").value = f; horaDia(r.querySelector(".df"));
+  const vazia = () => [...box.querySelectorAll(".drow")].find(x => { const dd = x.querySelector(".dd"); return (!dd || dd.value === c.d) && !x.querySelector(".di").value && !(parseInt(x.querySelector(".dh").value) || 0) && !(parseInt(x.querySelector(".dm").value) || 0); });
+  const comPausa = ccPausas(c).length > 0;
+  for(const [a, b] of per){
+    let r = vazia();
+    if(!r){ maisDia("t_dias", true); r = box.querySelector(".drow:last-child"); const dd = r.querySelector(".dd"); if(dd) dd.value = c.d; }
+    if(comPausa) r.dataset.sa = "1";   // com pausas o almoço já está tirado: não se desconta outra vez
+    r.querySelector(".di").value = a; r.querySelector(".df").value = b; horaDia(r.querySelector(".df"));
+  }
+  if(document.activeElement && box.contains(document.activeElement)) document.activeElement.blur();   // não abrir o teclado na linha nova
   lsSet(ccKey(id), { ...c, f }); ccRedesenhar(id);
-  toast("Tempo posto: das " + c.i + " às " + f + ".");
+  toast("Tempo posto: " + per.map(x => "das " + x[0] + " às " + x[1]).join(" e ") + ".");
 }
 const TEMPOS_RAP = [["30 min", 30], ["1 h", 60], ["1 h 30", 90], ["2 h", 120], ["Meio dia", 240]];
 // põe o tempo na última linha (apaga o "das … às …" dessa linha)
@@ -5529,7 +5555,7 @@ function dadosPanelNovo(){
     <div class="mini">O Supabase suspende projetos gratuitos sem uso durante uma semana — em férias, abra a app pelo menos uma vez por semana.</div>`;
 }
 
-Object.assign(window, { devolverExcesso, openAvisos, setVePrev, raImprimir, openResumoAno, printResumoAno, pnPasso, ccComecei, ccTerminei, tempoRapido, openFatTec, fatPasso, fatAtualizar, setVeFat, printFat, pTog, dcSet, dcOutra, dcAbrir, dcMud, qStep, chipPick, zVer, mvJuntar, mvQ, mvQset, mvPreco, ftFiltro, rqResumo, rqVer, bSemana, notifsTodasLidas, rcConta, hAgora, openCondoFiltro, cf2Lista, openOrdensMais, openPrintMenu, otSecToggle, agLimparArm, openOt, openFolhaOc, focFechar, focNaoE, setSemCusto, setAcomp, openEqSec, openPainelCondo, openTile, updOt, ctPrintLoc, openLocStock, openStockTudo, openMovs, mvSet, mvMais, openRegContagem, rcSet, rcRever, rcGuardar, openContagem, ctTog, ctSet, printContagem, rqVoltar, openLotacao, guardarLotacao, mrSemana, openMinhaReq, printMinhaReq, openRequisicao, entregarRequisicao, printRequisicao, rqMudar, rqSemana, rqSet, cdmPor, agTec, agSugerir, agLimpar, agSemana, agSel, agPor, agCelula, agTirar, agDrop, agNaoAbrir, agNaoGuardar, agMarcar, agMarcarTipo, agMarcarGuardar, agMarcarTirar, condoSync, condoAbrir, avalAbrir, pedirOrc, setOrc, orcAprovar, orcRecusarAbrir, orcRecusar, fhModo, fhTog, fhDia, fhApagarSel, ftProcurar, jtAbrir, fecharTratada, openFecharTratadas, ftDesenhar, ftUma, ftTodas, ftFechar, markNotifsRead, batchUma, batchGrupo, batchTodas, go, tarefaRapida, setFolhaVer, printSemana, printPeriodo, fecharFolha, abrirFolha, openHora, hTot, guardarHora, apagarHora, openFolha, printFolha, openDeclaracao, printDeclaracao, setFolhaHoras, fhMover, mpkAbrir, mpkLista, mpkEscolher, geoInfo, geoAqui, guardarAqui, detetarPredio, mudarLocalMeteo, procLocalMeteo, escolherLocalMeteo, usarLocalizacaoMeteo, togAlmoco, mudarForn, procCondoF, sugMat, verPredio, openResumos, svcTab, setSoRegMat, poeServico, cdmVoltar, naoTerminado, setFalta, horaDia, limparHoras, tirarDia, maisDia, twDiasMud, onTempo, ajudaNotificacoes, origemEntrega, verAcessos, abrirAcessos, escolherCondo, setOculto, openDesativar, desativarPassar, setZonaResp, passarZona, atribuirPorZona, armMat, togMat, onGrpSel, mudarGrupo, empresaTexto, empresaGuardar, empresaLogo, openEntrega, apagarEntrega, confirmarApagarEntrega, guiaPronta, render, renderListOnly, openSheet, closeSheet, armDelete, filterCondoSel, onCondoChange,
+Object.assign(window, { devolverExcesso, openAvisos, setVePrev, raImprimir, openResumoAno, printResumoAno, pnPasso, ccComecei, ccPausa, ccRetomar, ccTerminei, tempoRapido, openFatTec, fatPasso, fatAtualizar, setVeFat, printFat, pTog, dcSet, dcOutra, dcAbrir, dcMud, qStep, chipPick, zVer, mvJuntar, mvQ, mvQset, mvPreco, ftFiltro, rqResumo, rqVer, bSemana, notifsTodasLidas, rcConta, hAgora, openCondoFiltro, cf2Lista, openOrdensMais, openPrintMenu, otSecToggle, agLimparArm, openOt, openFolhaOc, focFechar, focNaoE, setSemCusto, setAcomp, openEqSec, openPainelCondo, openTile, updOt, ctPrintLoc, openLocStock, openStockTudo, openMovs, mvSet, mvMais, openRegContagem, rcSet, rcRever, rcGuardar, openContagem, ctTog, ctSet, printContagem, rqVoltar, openLotacao, guardarLotacao, mrSemana, openMinhaReq, printMinhaReq, openRequisicao, entregarRequisicao, printRequisicao, rqMudar, rqSemana, rqSet, cdmPor, agTec, agSugerir, agLimpar, agSemana, agSel, agPor, agCelula, agTirar, agDrop, agNaoAbrir, agNaoGuardar, agMarcar, agMarcarTipo, agMarcarGuardar, agMarcarTirar, condoSync, condoAbrir, avalAbrir, pedirOrc, setOrc, orcAprovar, orcRecusarAbrir, orcRecusar, fhModo, fhTog, fhDia, fhApagarSel, ftProcurar, jtAbrir, fecharTratada, openFecharTratadas, ftDesenhar, ftUma, ftTodas, ftFechar, markNotifsRead, batchUma, batchGrupo, batchTodas, go, tarefaRapida, setFolhaVer, printSemana, printPeriodo, fecharFolha, abrirFolha, openHora, hTot, guardarHora, apagarHora, openFolha, printFolha, openDeclaracao, printDeclaracao, setFolhaHoras, fhMover, mpkAbrir, mpkLista, mpkEscolher, geoInfo, geoAqui, guardarAqui, detetarPredio, mudarLocalMeteo, procLocalMeteo, escolherLocalMeteo, usarLocalizacaoMeteo, togAlmoco, mudarForn, procCondoF, sugMat, verPredio, openResumos, svcTab, setSoRegMat, poeServico, cdmVoltar, naoTerminado, setFalta, horaDia, limparHoras, tirarDia, maisDia, twDiasMud, onTempo, ajudaNotificacoes, origemEntrega, verAcessos, abrirAcessos, escolherCondo, setOculto, openDesativar, desativarPassar, setZonaResp, passarZona, atribuirPorZona, armMat, togMat, onGrpSel, mudarGrupo, empresaTexto, empresaGuardar, empresaLogo, openEntrega, apagarEntrega, confirmarApagarEntrega, guiaPronta, render, renderListOnly, openSheet, closeSheet, armDelete, filterCondoSel, onCondoChange,
   doLogin, logout, enablePush, openPerfil, openPerfilDados, openPerfilAss, openPerfilPw, savePerfil, changePw, newUser, createUser, openPessoa, savePessoa, resetPw, setAtivo, copyText,
   exportJSON, exportCSV, openNotifs, editCondo, saveCondo, delCondo, openCondo, editEquip, saveEquip, delEquip, openEquip,
   editPlan, savePlan, openPlan, genFromPlan, editOt, saveOt, assignOt, setEstado, toggleCk, addPart, rmPart, onNotes, onTempo,
