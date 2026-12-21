@@ -3736,8 +3736,8 @@ function ccHtml(id){
   const pTxt = ps.length ? ` Pausa${ps.length > 1 ? "s" : ""}: ${ps.map(p => esc(p.i) + "–" + esc(p.f)).join(", ")}.` : "";
   if(c && c.f) return `<div class="cc"><button type="button" class="btn ok" disabled>✓ Comecei ${esc(c.i)}</button><button type="button" class="btn ok" disabled>✓ Terminei ${esc(c.f)}</button></div><div class="cc-t">Ficou <b>${ccPeriodos(c, c.f).map(x => "das " + esc(x[0]) + " às " + esc(x[1])).join(" e ")}</b>. Pode corrigir em baixo.</div>`;
   if(c && ccPausado(c)) return `<div class="cc"><button type="button" class="btn pri" onclick="ccRetomar('${id}')">▶ Retomar</button><button type="button" class="btn" onclick="ccTerminei('${id}')">■ Terminei</button></div><div class="cc-t cc-pausa">⏸ <b>Em pausa desde as ${esc(ccPausas(c).slice(-1)[0].i)}.</b> O tempo não está a contar. Carregue em <b>Retomar</b> quando voltar.</div>`;
-  if(c) return `<div class="cc"><button type="button" class="btn ok" onclick="ccComecei('${id}')">✓ ${esc(c.i)}</button><button type="button" class="btn" onclick="ccPausa('${id}')">⏸ Pausa</button><button type="button" class="btn pri" onclick="ccTerminei('${id}')">■ Terminei</button></div><div class="cc-t">Começou às <b>${esc(c.i)}</b>.${pTxt} Para almoçar carregue em <b>Pausa</b>; no fim, em <b>Terminei</b>.</div>`;
-  return `<div class="cc"><button type="button" class="btn pri" onclick="ccComecei('${id}')">▶ Comecei</button><button type="button" class="btn" disabled>■ Terminei</button></div><div class="cc-t">Carregue em <b>Comecei</b> quando começar e em <b>Terminei</b> no fim: a app põe as horas sozinha.</div>`;
+  if(c) return `<div class="cc"><button type="button" class="btn ok" onclick="ccComecei('${id}')">✓ ${esc(c.i)}</button><button type="button" class="btn" onclick="ccPausa('${id}')">⏸ Pausa</button><button type="button" class="btn pri" onclick="ccTerminei('${id}')">■ Terminei</button></div><div class="cc-t">Começou às <b>${esc(c.i)}</b>.${pTxt} Para almoçar carregue em <b>Pausa</b>. <b>Terminei</b> fecha a ordem (se não acabou, carregue antes em <b>Ainda vou terminar</b>).</div>`;
+  return `<div class="cc"><button type="button" class="btn pri" onclick="ccComecei('${id}')">▶ Comecei</button><button type="button" class="btn" disabled>■ Terminei</button></div><div class="cc-t">Carregue em <b>Comecei</b> quando começar e em <b>Terminei</b> no fim: a app põe as horas e fecha a ordem. Se não acabou, carregue antes em <b>Ainda vou terminar</b>.</div>`;
 }
 function ccRedesenhar(id){ const b = document.getElementById("cc_box"); if(b) b.innerHTML = ccHtml(id); }
 function ccComecei(id){
@@ -3774,7 +3774,12 @@ function ccTerminei(id){
   }
   if(document.activeElement && box.contains(document.activeElement)) document.activeElement.blur();   // não abrir o teclado na linha nova
   lsSet(ccKey(id), { ...c, f }); ccRedesenhar(id);
-  toast("Tempo posto: " + per.map(x => "das " + x[0] + " às " + x[1]).join(" e ") + ".");
+  const txt = per.map(x => "das " + x[0] + " às " + x[1]).join(" e ");
+  // "Ainda vou terminar" ligado: só regista o tempo e a ordem fica em curso; senão fecha logo a ordem
+  const sf = document.getElementById("svc_falta");
+  if(sf && sf.style.display !== "none"){ toast("Tempo posto: " + txt + ". A ordem fica em curso."); return; }
+  if(document.getElementById("btnConc")) setTimeout(() => { const o = S.ots[id]; if(o && o.estado !== "concluida") setEstado(id, "concluida"); }, 400);
+  else toast("Tempo posto: " + txt + ".");
 }
 const TEMPOS_RAP = [["30 min", 30], ["1 h", 60], ["1 h 30", 90], ["2 h", 120], ["Meio dia", 240]];
 // põe o tempo na última linha (apaga o "das … às …" dessa linha)
