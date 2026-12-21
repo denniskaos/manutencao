@@ -4440,7 +4440,7 @@ async function entregarRequisicao(){
 function reqDocHtml(o){
   // depois de entregue, o stock da carrinha já subiu: a quantidade pedida foi a que faltava antes da entrega
   o.linhas = o.linhas.map(x => o.ent[x.c] != null ? { ...x, pedir: x.pedir + Number(o.ent[x.c]) } : x);
-  const temLot = o.linhas.some(x => x.lot != null);
+  const temLot = o.linhas.some(x => x.lot != null) || (o.dev || []).length > 0;
   const tr = o.linhas.reduce((s, x) => s + x.pedir, 0), te = o.linhas.reduce((s, x) => s + (o.ent[x.c] != null ? Number(o.ent[x.c]) : 0), 0), temEnt = o.linhas.some(x => o.ent[x.c] != null);
   return `<div class="pr a5 fit1"><div class="rq-tit">REQUISIÇÃO DE MATERIAL</div><div class="rq-sub">Nº ${esc(o.num)} · material gasto de ${fmtDate(o.ini)} a ${fmtDate(addDays(o.ini, 6))}</div>
     <table class="rq-kv"><tr><td class="k">Data do pedido</td><td>${fmtDate(today())}</td><td class="k">Destino / local</td><td>${esc(o.destino)}</td><td class="k">Estado</td><td>${esc(o.estado)}</td></tr>
