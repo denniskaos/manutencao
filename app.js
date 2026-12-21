@@ -54,12 +54,12 @@ const COLS = {
   condominos: ["id","condoId","fracao","nome","telefone","email","notas"],
   equipamentos: ["id","condoId","nome","tipo","local","marca","modelo","serie","empresa","notas"],
   planos: ["id","titulo","condoId","equipId","zona","tecnico","periodo","inicio","ultima","checklist"],
-  ordens: ["id","titulo","condoId","equipId","zona","tecnico","tipo","prioridade","estado","data","solicitante","descricao","checklist","pecas","fotos","notas","tempo","planId","criada","criadaEm","criadoPor","deFolha","atribuida","atribuidaEm","atribuidoPor","concluida","concluidaEm","concluidoPor","deslocacoes","soMaterial","empresa","contactada","refExterna","extra","origemStock","dias","falta","jaTratada","orcDe","orcEnviado","orcValor","orcEmpresa","orcNota","agendaDia","agendaOrdem","agendaAdiada","agendaMotivo","agendaFixa","semCusto","acompNota","focNao"],
+  ordens: ["id","titulo","condoId","equipId","zona","tecnico","tipo","prioridade","estado","data","solicitante","descricao","checklist","pecas","fotos","notas","tempo","planId","criada","criadaEm","criadoPor","deFolha","atribuida","atribuidaEm","atribuidoPor","concluida","concluidaEm","concluidoPor","deslocacoes","soMaterial","empresa","contactada","refExterna","extra","origemStock","dias","falta","jaTratada","orcDe","orcEnviado","orcValor","orcEmpresa","orcNota","agendaDia","agendaOrdem","agendaAdiada","agendaMotivo","agendaFixa","semCusto","acompNota","focNao","ronda"],
 };
 const NULLABLE = new Set(["focNao","acompNota","origemStock","equipId","tecnico","planId","data","inicio","ultima","criada","criadaEm","criadoPor","atribuida","atribuidaEm","atribuidoPor","concluida","concluidaEm","concluidoPor","contactada","orcEnviado","orcValor","orcDe","orcEmpresa","agendaDia","agendaOrdem","agendaMotivo"]);
 const snake = k => k.replace(/[A-Z]/g, m => "_" + m.toLowerCase());
 const camel = k => k.replace(/_([a-z])/g, (_, c) => c.toUpperCase());
-function toRow(table, o){ const r = {}; for(const k of COLS[table]){ if(!(k in o)) continue; let v = o[k]; if(NULLABLE.has(k) && (v === "" || v === undefined)) v = null; if(k === "periodo" || k === "tempo" || k === "agendaAdiada") v = Number(v) || 0; if(k === "deslocacoes") v = (v === "" || v === undefined) ? 1 : (Number(v) || 0); if(k === "soMaterial" || k === "jaTratada" || k === "deFolha" || k === "semCusto") v = v === true; r[snake(k)] = v; } return r; }
+function toRow(table, o){ const r = {}; for(const k of COLS[table]){ if(!(k in o)) continue; let v = o[k]; if(NULLABLE.has(k) && (v === "" || v === undefined)) v = null; if(k === "periodo" || k === "tempo" || k === "agendaAdiada") v = Number(v) || 0; if(k === "deslocacoes") v = (v === "" || v === undefined) ? 1 : (Number(v) || 0); if(k === "soMaterial" || k === "jaTratada" || k === "deFolha" || k === "semCusto" || k === "ronda") v = v === true; r[snake(k)] = v; } return r; }
 function fromRow(r){ const o = {}; for(const k in r){ const v = r[k]; o[camel(k)] = v === null ? "" : v; } return o; }
 
 /* ---------- estado ---------- */
@@ -544,6 +544,8 @@ function mpkEscolher(id, v){
 }
 // quando o estado do formulário é reposto (ou limpo), o rótulo acompanha o valor escondido
 function mpkSync(){ for(const id of ["p_sel", "tw_sel", "mv_art"]){ const s = document.getElementById(id), lb = document.getElementById(id + "_lbl"); if(s && lb) lb.textContent = !s.value ? "— Escolher material —" : s.value === "__outro" ? "Outro material (escrever)…" : (S.mat[s.value] || {}).nome || s.value; } }
+// há material escrito e ainda não acrescentado? (não mexe nos campos, ao contrário de pendingPart, que limpa a fatura)
+function temPendente(){ const sel = document.getElementById("p_sel"); return !!((sel && sel.value && sel.value !== "__outro") || val("p_nome")); }
 function pendingPart(){
   const sel = document.getElementById("p_sel"); const qt = parseFloat(val("p_qtd")) || 1;
   if(sel && sel.value && sel.value !== "__outro"){ const m = S.mat[sel.value]; if(m) return {n: m.nome, c: m.codigo, q: qt, ...lerFat("p")}; }
@@ -580,7 +582,8 @@ const moTxt = (o, v) => v.tt ? `${tempoTxt(o)} · ${eur(v.tt.hora1)} 1.ª hora +
 function valores(o){
   if(isExt(o)) return { mat: 0, mo: 0, nd: 0, desl: 0, so: false, ext: true, ex: 0, exTipo: "", total: 0 };
   if(o.jaTratada) return { mat: 0, mo: 0, nd: 0, desl: 0, so: false, ext: false, jt: true, ex: 0, exTipo: "", total: 0 };
-  if(o.semCusto === true) return { mat: 0, mo: 0, nd: 0, desl: 0, so: false, ext: false, sc: true, ex: 0, exTipo: "", total: 0 };   // acompanhamento de empresa externa: não se cobra   // feita antes da app: não tem valores
+  if(o.semCusto === true) return { mat: 0, mo: 0, nd: 0, desl: 0, so: false, ext: false, sc: true, ex: 0, exTipo: "", total: 0 };
+  if(rondaLivre(o)) return { mat: 0, mo: 0, nd: 0, desl: 0, so: false, ext: false, rl: true, ex: 0, exTipo: "", total: 0 };   // visita da ronda semanal sem material nem serviço: não se cobra   // acompanhamento de empresa externa: não se cobra   // feita antes da app: não tem valores
   const mat = r2(partsTotal(o.pecas || []));
   const horas = (Number(o.tempo) || 0) / 60;
   const so = o.soMaterial === true || smOt(o);   // técnicos que só registam material: mão de obra vem noutra folha
@@ -944,7 +947,7 @@ function viewInicio(){
       ${statCard(prox.length, "Próximos dias", "otFilter='proximas';go('ordens')")}
       ${statCard(mes, "Feitas este mês", "otFilter='concluida';go('ordens')")}
     </div>
-    ${visitaBloco()}${md}${folhaBloco()}
+    ${visitaBloco()}${rondaBloco()}${md}${folhaBloco()}
     <section class="psec"><h3>Atalhos</h3><div class="mvg"><button class="mvb tile" onclick="openMinhaReq()"><i class="ico-clip"></i><span><b>Requisição</b><small>material da semana</small></span></button></div></section>
     ${md && hoje.length ? `<details class="osec"><summary><span class="ic c-grey"><i class=ico-clip></i></span><span class=t><b>Todas as ordens de hoje e em atraso</b><small>${hoje.length} · as mesmas do plano e as que não estão no plano</small></span></summary><div class="in">${tabTipo(hoje, "")}</div></details>` : `<h3>Para hoje e em atraso</h3>${tabTipo(hoje, "Não tem ordens para hoje.")}`}
     ${prox.length ? `<h3>Próximas</h3>${tabTipo(prox.slice(0, 30), "")}` : ""}</div>`;
@@ -957,6 +960,7 @@ function viewInicio(){
     const first = ((S.equipa[ME]||{}).nome||"").split(" ")[0];
     return `<h2>Olá${first?", "+esc(first):""} <span class="hoje-data"><i class=ico-cal></i>${dataLonga(t)}</span></h2>${meteoAviso()}${avisosTec()}
     ${visitaBloco()}
+    ${rondaBloco()}
     ${meuDiaBloco()}
     ${folhaBloco()}
     <div class="stats">
@@ -2008,6 +2012,103 @@ function geoVisita(co){
   lsSet(visKey(), v);
 }
 // bloco no Início do técnico enquanto está num prédio
+/* ---------- ronda semanal (a "folha de manutenções semanais" em papel) ----------
+   Cada técnico tem uma lista fixa de prédios (perfis.ronda, só o dono muda) que visita todas as semanas para ver se precisam de alguma coisa.
+   Cada visita é uma ordem "Visita de rotina" (tipo inspecao) com ordens.ronda = true, criada quando o técnico a abre no Hoje.
+   Sem material nem serviço = não se cobra (valores a 0). Com material, ou "Fiz um serviço" (o tipo passa a Avaria), cobra-se como as outras.
+   Por agora só aparece a quem tem lista (o dono põe-na em Equipa → pessoa → Ronda semanal). */
+const RONDA_TIT = "Ronda semanal";
+const rondaLista = tid => ((S.equipa[tid] || {}).ronda || []).filter(id => S.condos[id]);
+const rondaLivre = o => o.ronda === true && o.tipo === "inspecao" && !(o.pecas || []).length;
+function rondaVisitas(tid, seg){
+  const fim = addDays(seg, 6); const m = {};
+  for(const o of Object.values(S.ots)) if(o.ronda === true && o.tecnico === tid && (o.data || "") >= seg && (o.data || "") <= fim){ const c = condoOf(o); if(!m[c] || o.estado === "concluida") m[c] = o; }
+  return m;
+}
+// chegada e saída: o primeiro "das" e o último "às" do tempo da ordem
+function rondaHoras(o){ const l = (Array.isArray(o.dias) ? o.dias : []).filter(x => x.i && x.f); return l.length ? [l[0].i, l[l.length - 1].f] : null; }
+const rondaMat = o => (o.pecas || []).map(x => (Number(x.q) || 1) + " " + x.n).join(", ");
+const rondaDia = o => { const l = Array.isArray(o.dias) ? o.dias.filter(x => x.d) : []; return l.length ? l[0].d : (o.concluida || o.data || ""); };
+function rondaBloco(){
+  if(IS_ADMIN) return ""; const l = rondaLista(ME); if(!l.length) return "";
+  const v = rondaVisitas(ME, semanaDe(today()));
+  const feito = c => v[c] && v[c].estado === "concluida";
+  const linha = cid => {
+    const o = v[cid]; const c = S.condos[cid]; let sub, dir;
+    if(o && o.estado === "concluida"){ const h = rondaHoras(o); sub = [fmtDate(rondaDia(o)).slice(0, 5), h ? h[0] + "–" + h[1] : "", rondaMat(o) || "sem material"].filter(Boolean).join(" · "); dir = `<span class="rd-ok">✓</span>`; }
+    else if(o){ const cc = ccLer(o.id); sub = cc && !cc.f ? "a trabalhar desde as " + cc.i : "aberta, por terminar"; dir = `<span class="rd-cur">⏱</span>`; }
+    else { sub = "por fazer"; dir = `<span class="btn sm pri">Abrir</span>`; }
+    return `<button type="button" class="rd-row" onclick="rondaAbrir('${cid}')"><span class=t><b>${esc(curto(c.nome))}</b><small>${esc(sub)}</small></span>${dir}</button>`;
+  };
+  const feitos = l.filter(feito), falta = l.filter(c => !feito(c));
+  return `<section class="psec rd"><h3>Ronda da semana <span class="rd-n">${feitos.length} de ${l.length}</span></h3>
+    <div class="rd-bar"><i style="width:${Math.round(feitos.length / l.length * 100)}%"></i></div>
+    <div class="rd-l">${falta.slice(0, 6).map(linha).join("") || `<div class="rd-vz">Ronda desta semana feita.</div>`}</div>
+    ${falta.length > 6 ? `<details class="rd-f"><summary>Ver os outros ${falta.length - 6} por fazer</summary><div class="rd-l">${falta.slice(6).map(linha).join("")}</div></details>` : ""}
+    ${feitos.length ? `<details class="rd-f"><summary>Feitos esta semana (${feitos.length})</summary><div class="rd-l">${feitos.map(linha).join("")}</div></details>` : ""}</section>`;
+}
+function rondaAbrir(cid){
+  const o = rondaVisitas(ME, semanaDe(today()))[cid];
+  if(o){ openOt(o.id); return; }
+  const t = today(), n = nowIso();
+  const nova = { id: newId(), titulo: RONDA_TIT, condoId: cid, equipId: "", zona: "", tecnico: ME, tipo: "inspecao", prioridade: "media", estado: "aberta", data: t, descricao: "", solicitante: "", checklist: [], pecas: [], fotos: [], notas: "", tempo: 0, criada: t, criadaEm: n, criadoPor: ME, atribuida: t, atribuidaEm: n, atribuidoPor: ME, ronda: true };
+  put("ots", nova, true); openOt(nova.id);
+}
+function rondaPainel(o, id, locked){
+  if(o.ronda !== true) return "";
+  const livre = rondaLivre(o);
+  // os técnicos não veem nada sobre cobrar; o dono/escritório vê se a visita se cobra
+  const info = IS_ADMIN ? ` · ${livre ? "não se cobra" : "cobra-se (material ou serviço)"}` : "";
+  if(locked) return `<div class="panel rd-ban"><b>Visita da ronda semanal</b>${info}</div>`;
+  return `<div class="panel rd-ban rd-ban-a"><span><b>Visita da ronda semanal</b>${info}</span>
+    <button type="button" class="btn sm" onclick="rondaServico('${id}', ${o.tipo === "inspecao"})">${o.tipo === "inspecao" ? "Fiz um serviço" : "Afinal não fiz nenhum serviço"}</button></div>`;
+}
+function rondaServico(id, on){
+  if(!S.ots[id]) return;
+  updOt(id, { tipo: on ? "corretiva" : "inspecao" });
+  toast(on ? "Marcado como serviço. Escreva o que fez." : "Voltou a ser só visita.");
+}
+// Equipa → pessoa → Ronda semanal (só o dono): lista de prédios e folha impressa
+let RD_SEL = [];
+function openRonda(tid){
+  if(!VE_STOCK() || !S.equipa[tid]) return;
+  RD_SEL = rondaLista(tid).slice();
+  const seg = semanaDe(today());
+  const todos = [...RD_SEL.map(i => S.condos[i]), ...condosSorted().filter(c => !RD_SEL.includes(c.id))];
+  openSheet("Ronda semanal — " + esc(nm(tid)), `<div class="mini" style="margin-top:0">Prédios que ${esc(nm(tid))} visita todas as semanas. Aparecem no Hoje do técnico, por esta ordem, e na folha impressa.</div>
+    <div class="actions" style="margin:0 0 10px;flex-wrap:wrap"><button class="btn" onclick="rondaImprimir('${tid}','${seg}')"><i class=ico-print></i>Folha desta semana</button><button class="btn" onclick="rondaImprimir('${tid}','${addDays(seg, -7)}')">Semana passada</button></div>
+    <label class="f"><input id="rd_q" placeholder="Procurar prédio" oninput="rondaFiltrar()"></label>
+    <div id="rd_lista" class="pf-list" style="max-height:52vh;overflow:auto">${todos.map(c => `<label class="otog" data-q="${esc(norm(cLabel(c)))}"><span class=t><b>${esc(cLabel(c))}</b></span><input type="checkbox" value="${c.id}" ${RD_SEL.includes(c.id) ? "checked" : ""} onchange="rondaMarca(this)"></label>`).join("")}</div>
+    <div class="ofoot"><button class="btn" onclick="openPessoa('${tid}')">Cancelar</button><button class="btn pri" id="rd_g" onclick="rondaGuardar('${tid}')">Guardar (${RD_SEL.length})</button></div>`);
+}
+function rondaMarca(el){
+  RD_SEL = RD_SEL.filter(i => i !== el.value); if(el.checked) RD_SEL.push(el.value);
+  const b = document.getElementById("rd_g"); if(b) b.textContent = "Guardar (" + RD_SEL.length + ")";
+}
+function rondaFiltrar(){ const q = norm(val("rd_q")); for(const r of document.querySelectorAll("#rd_lista label")) r.style.display = !q || r.dataset.q.includes(q) ? "" : "none"; }
+async function rondaGuardar(tid){
+  if(!VE_STOCK()) return;
+  const { data, error } = await sb.from("perfis").update({ ronda: RD_SEL }).eq("id", tid).select("ronda").maybeSingle();
+  if(error){ writeErr(error); return; }
+  if(!data){ toast("Não foi possível guardar a lista."); return; }
+  S.equipa[tid] = { ...S.equipa[tid], ronda: data.ronda || [] };
+  toast("Ronda de " + nm(tid) + ": " + (data.ronda || []).length + " prédios."); openPessoa(tid);
+}
+async function rondaImprimir(tid, seg){
+  const l = rondaLista(tid); if(!l.length){ toast("Esta pessoa ainda não tem prédios na ronda."); return; }
+  const v = rondaVisitas(tid, seg); const fim = addDays(seg, 6);
+  const feito = c => v[c] && v[c].estado === "concluida";
+  let tot = 0;
+  const rows = l.map(cid => {
+    const o = v[cid]; const f = feito(cid); const h = f && rondaHoras(o); if(f) tot += Number(o.tempo) || 0;
+    const obs = f ? [o.notas || "", rondaLivre(o) ? "" : "<b>cobra-se</b>"].filter(Boolean) : [o ? "aberta, não terminada" : ""];
+    return `<tr${f ? "" : ' class="rd-nf"'}><td>${esc(S.condos[cid].nome)}</td><td class="c">${f ? fmtDate(rondaDia(o)).slice(0, 5) : ""}</td><td class="c">${h ? h[0] : ""}</td><td class="c">${h ? h[1] : ""}</td><td>${f ? esc(rondaMat(o)) : ""}</td><td>${obs.map(x => x.startsWith("<b>") ? x : esc(x)).join(" · ")}</td></tr>`;
+  }).join("");
+  const nFeitos = l.filter(feito).length, nCobra = l.filter(c => feito(c) && !rondaLivre(v[c])).length;
+  await printHtml(`<div class="pr prh fit1 rdp">${prhCab("Manutenções semanais", esc(nm(tid)), "Semana de " + fmtDate(seg) + " a " + fmtDate(fim))}
+    <div class="prh-res"><div><b>${nFeitos} de ${l.length}</b><span>Prédios visitados</span></div><div><b>${hm(tot)}</b><span>Tempo total</span></div><div><b>${nCobra}</b><span>Com material ou serviço</span></div></div>
+    <table class="prh-t"><thead><tr><th>Condomínio</th><th class="c" style="width:13mm">Dia</th><th class="c" style="width:16mm">Chegada</th><th class="c" style="width:16mm">Saída</th><th>Material aplicado</th><th>Observações</th></tr></thead><tbody>${rows}</tbody></table></div>`);
+}
 function visitaBloco(){
   if(IS_ADMIN) return "";
   const cur = visitaAtual(); if(!cur) return ""; const c = S.condos[cur.cid]; if(!c) return "";
@@ -2968,7 +3069,7 @@ function setEstado(id, estado, fromTop){
         return;
       } }
     // não deixar concluir sem a descrição do que foi feito (notas do técnico ou notas por dia; no acompanhamento sem custo, o que foi indicado à empresa)
-    if(!(isExt(o) || o.soMaterial === true || smOt(o))){
+    if(!(isExt(o) || o.soMaterial === true || smOt(o) || (rondaLivre(o) && !temPendente()))){
       const limpa = t => String(t || "").replace(/^Responsável no Gecond:.*$/gm, "").replace(/^\[.*\]$/gm, "").trim();
       let ok, alvo;
       if(o.semCusto === true){ const ta = document.querySelector("textarea[placeholder^='Ex.: substituir']"); ok = limpa(ta ? ta.value : o.acompNota).length >= 5; alvo = ta; }
@@ -3708,7 +3809,7 @@ function openOt(id){
     const segE = `<div class="seg" style="margin-bottom:12px">${Object.entries(ESTADOS).map(([k,l]) => k==="concluida"
         ? `<button class="${o.estado===k?"on":""}" onclick="${o.estado===k||!mine?"":`setEstado('${id}','concluida',true)`}">${l}</button>`
         : `<button class="${o.estado===k?"on":""}" onclick="setEstado('${id}','${k}')">${k === "orcamento" ? "Orçamento" : l}</button>`).join("")}</div>`;
-    return `${IS_ADMIN || !VIS27() ? segE : ""}
+    return `${rondaPainel(o, id, locked)}${IS_ADMIN || !VIS27() ? segE : ""}
       ${IS_ADMIN?`<div class="panel"><label class="f" style="margin:0"><span>${isExt(o) ? "Responsável" : "Atribuída a"}</span><select onchange="assignOt('${id}', this.value)">${techOptions(o.tecnico)}</select></label>
         ${o.tecnico && o.tecnico !== ME && !locked && phoneOf(o.tecnico) ? `<div style="margin-top:10px">${waBtn(phoneOf(o.tecnico), waOrdem(o), "Enviar também por WhatsApp")}</div>` : ""}</div>`:""}
 ${VIS27() ? `
@@ -4051,7 +4152,7 @@ async function doBatchPrint(){
       }).join("");
       return `<h2>${esc(nm(t))} <span style="font-weight:400;text-transform:none;letter-spacing:0">— ${os.length} ${os.length===1?"ordem":"ordens"} · ${Math.floor(sum.min/60)}h${pad(sum.min%60)} · ${sum.nd} ${sum.nd===1?"deslocação":"deslocações"}</span></h2>
         <table class="sm"><tr><th style="width:44px">Nº</th><th style="width:66px">Data</th><th style="width:auto">Condomínio</th><th style="width:auto">Trabalho</th><th style="width:auto">Materiais</th><th style="width:62px">Horas</th><th style="width:40px;text-align:center">Desl.</th><th style="width:70px;text-align:right">Valor</th></tr>
-        ${os.map(o => { const v = valores(o); return `<tr><td>${esc(numOt(o))}</td><td>${fmtDate(o.concluida)}</td><td>${esc(cName(condoOf(o)))}</td><td>${esc(o.titulo)}${v.sc?" <i>(acompanhamento — sem custo)</i>":""}${v.so?" <i>(só material)</i>":""}${v.ext?` <i>(empresa externa${o.empresa?": "+esc(o.empresa):""})</i>`:""}${v.ex?` <b>+ ${exNome(v.exTipo)}</b>`:""}</td><td>${matsTxt(aggMats([o])) || "—"}</td><td>${v.so ? "—" : Math.floor((o.tempo||0)/60) + "h" + pad((o.tempo||0)%60)}</td><td style="text-align:center">${v.nd}</td><td style="text-align:right">${eur(v.total)}</td></tr>`; }).join("")}</table>
+        ${os.map(o => { const v = valores(o); return `<tr><td>${esc(numOt(o))}</td><td>${fmtDate(o.concluida)}</td><td>${esc(cName(condoOf(o)))}</td><td>${esc(o.titulo)}${v.sc?" <i>(acompanhamento — sem custo)</i>":v.rl?" <i>(ronda semanal — sem custo)</i>":""}${v.so?" <i>(só material)</i>":""}${v.ext?` <i>(empresa externa${o.empresa?": "+esc(o.empresa):""})</i>`:""}${v.ex?` <b>+ ${exNome(v.exTipo)}</b>`:""}</td><td>${matsTxt(aggMats([o])) || "—"}</td><td>${v.so ? "—" : Math.floor((o.tempo||0)/60) + "h" + pad((o.tempo||0)%60)}</td><td style="text-align:center">${v.nd}</td><td style="text-align:right">${eur(v.total)}</td></tr>`; }).join("")}</table>
         <h3 class="sub">Resumo por prédio — ${esc(nm(t))}</h3>
         <table class="sm"><tr><th style="width:auto">Condomínio</th><th style="width:44px;text-align:center">Ordens</th><th style="width:96px">Horas</th><th style="width:44px;text-align:center">Desl.</th><th style="width:auto">Materiais</th><th style="width:72px;text-align:right">Mão de obra</th><th style="width:72px;text-align:right">Deslocação</th><th style="width:62px;text-align:right">Extra A/E</th><th style="width:72px;text-align:right">Materiais</th><th style="width:78px;text-align:right">Total</th></tr>
         ${condoRows}
@@ -5507,6 +5608,7 @@ function openPessoaNovo(id){
       <div class="grid2"><label class="f" style="margin:0"><span>1.ª hora (€)</span><input id="tt_h1" inputmode="decimal" value="${tt ? String(tt.hora1).replace(".", ",") : ""}" placeholder="Ex.: 40"></label>
       <label class="f" style="margin:0"><span>Horas seguintes (€/h)</span><input id="tt_h" inputmode="decimal" value="${tt ? String(tt.hora).replace(".", ",") : ""}" placeholder="Ex.: 20"></label></div>
       <button class="btn" style="width:100%;justify-content:center;margin-top:10px" onclick="setTarTec('${id}').then(()=>openPessoa('${id}'))">Guardar tarifa</button>`)}
+    <div class="pf-list" style="margin-bottom:12px"><button type="button" class="pf-row" onclick="openRonda('${id}')"><span class="ic c-green"><i class=ico-clip></i></span><span class=t><b>Ronda semanal</b><span>${rondaLista(id).length ? rondaLista(id).length + " prédios todas as semanas" : "sem lista de prédios"}</span></span><span class="chev">›</span></button></div>
     <div class="pf-list" style="margin-bottom:12px">${tog("setFolhaHoras", x.folhaHoras, "Folha de horas", "só para si")}
       ${x.folhaHoras ? tog("setFolhaVer", x.folhaVer, "O técnico vê a folha", "da semana, sem valores") + `<button type="button" class="pf-row" onclick="abrirFolha('${id}')"><span class="ic c-blue"><i class=ico-clip></i></span><span class=t><b>Ver folha de horas e declaração</b></span><span class="chev">›</span></button>` : ""}</div>` : ""}
     <h3 class="sech">Acesso</h3>
@@ -5555,7 +5657,7 @@ function dadosPanelNovo(){
     <div class="mini">O Supabase suspende projetos gratuitos sem uso durante uma semana — em férias, abra a app pelo menos uma vez por semana.</div>`;
 }
 
-Object.assign(window, { devolverExcesso, openAvisos, setVePrev, raImprimir, openResumoAno, printResumoAno, pnPasso, ccComecei, ccPausa, ccRetomar, ccTerminei, tempoRapido, openFatTec, fatPasso, fatAtualizar, setVeFat, printFat, pTog, dcSet, dcOutra, dcAbrir, dcMud, qStep, chipPick, zVer, mvJuntar, mvQ, mvQset, mvPreco, ftFiltro, rqResumo, rqVer, bSemana, notifsTodasLidas, rcConta, hAgora, openCondoFiltro, cf2Lista, openOrdensMais, openPrintMenu, otSecToggle, agLimparArm, openOt, openFolhaOc, focFechar, focNaoE, setSemCusto, setAcomp, openEqSec, openPainelCondo, openTile, updOt, ctPrintLoc, openLocStock, openStockTudo, openMovs, mvSet, mvMais, openRegContagem, rcSet, rcRever, rcGuardar, openContagem, ctTog, ctSet, printContagem, rqVoltar, openLotacao, guardarLotacao, mrSemana, openMinhaReq, printMinhaReq, openRequisicao, entregarRequisicao, printRequisicao, rqMudar, rqSemana, rqSet, cdmPor, agTec, agSugerir, agLimpar, agSemana, agSel, agPor, agCelula, agTirar, agDrop, agNaoAbrir, agNaoGuardar, agMarcar, agMarcarTipo, agMarcarGuardar, agMarcarTirar, condoSync, condoAbrir, avalAbrir, pedirOrc, setOrc, orcAprovar, orcRecusarAbrir, orcRecusar, fhModo, fhTog, fhDia, fhApagarSel, ftProcurar, jtAbrir, fecharTratada, openFecharTratadas, ftDesenhar, ftUma, ftTodas, ftFechar, markNotifsRead, batchUma, batchGrupo, batchTodas, go, tarefaRapida, setFolhaVer, printSemana, printPeriodo, fecharFolha, abrirFolha, openHora, hTot, guardarHora, apagarHora, openFolha, printFolha, openDeclaracao, printDeclaracao, setFolhaHoras, fhMover, mpkAbrir, mpkLista, mpkEscolher, geoInfo, geoAqui, guardarAqui, detetarPredio, mudarLocalMeteo, procLocalMeteo, escolherLocalMeteo, usarLocalizacaoMeteo, togAlmoco, mudarForn, procCondoF, sugMat, verPredio, openResumos, svcTab, setSoRegMat, poeServico, cdmVoltar, naoTerminado, setFalta, horaDia, limparHoras, tirarDia, maisDia, twDiasMud, onTempo, ajudaNotificacoes, origemEntrega, verAcessos, abrirAcessos, escolherCondo, setOculto, openDesativar, desativarPassar, setZonaResp, passarZona, atribuirPorZona, armMat, togMat, onGrpSel, mudarGrupo, empresaTexto, empresaGuardar, empresaLogo, openEntrega, apagarEntrega, confirmarApagarEntrega, guiaPronta, render, renderListOnly, openSheet, closeSheet, armDelete, filterCondoSel, onCondoChange,
+Object.assign(window, { rondaAbrir, rondaServico, openRonda, rondaMarca, rondaFiltrar, rondaGuardar, rondaImprimir, devolverExcesso, openAvisos, setVePrev, raImprimir, openResumoAno, printResumoAno, pnPasso, ccComecei, ccPausa, ccRetomar, ccTerminei, tempoRapido, openFatTec, fatPasso, fatAtualizar, setVeFat, printFat, pTog, dcSet, dcOutra, dcAbrir, dcMud, qStep, chipPick, zVer, mvJuntar, mvQ, mvQset, mvPreco, ftFiltro, rqResumo, rqVer, bSemana, notifsTodasLidas, rcConta, hAgora, openCondoFiltro, cf2Lista, openOrdensMais, openPrintMenu, otSecToggle, agLimparArm, openOt, openFolhaOc, focFechar, focNaoE, setSemCusto, setAcomp, openEqSec, openPainelCondo, openTile, updOt, ctPrintLoc, openLocStock, openStockTudo, openMovs, mvSet, mvMais, openRegContagem, rcSet, rcRever, rcGuardar, openContagem, ctTog, ctSet, printContagem, rqVoltar, openLotacao, guardarLotacao, mrSemana, openMinhaReq, printMinhaReq, openRequisicao, entregarRequisicao, printRequisicao, rqMudar, rqSemana, rqSet, cdmPor, agTec, agSugerir, agLimpar, agSemana, agSel, agPor, agCelula, agTirar, agDrop, agNaoAbrir, agNaoGuardar, agMarcar, agMarcarTipo, agMarcarGuardar, agMarcarTirar, condoSync, condoAbrir, avalAbrir, pedirOrc, setOrc, orcAprovar, orcRecusarAbrir, orcRecusar, fhModo, fhTog, fhDia, fhApagarSel, ftProcurar, jtAbrir, fecharTratada, openFecharTratadas, ftDesenhar, ftUma, ftTodas, ftFechar, markNotifsRead, batchUma, batchGrupo, batchTodas, go, tarefaRapida, setFolhaVer, printSemana, printPeriodo, fecharFolha, abrirFolha, openHora, hTot, guardarHora, apagarHora, openFolha, printFolha, openDeclaracao, printDeclaracao, setFolhaHoras, fhMover, mpkAbrir, mpkLista, mpkEscolher, geoInfo, geoAqui, guardarAqui, detetarPredio, mudarLocalMeteo, procLocalMeteo, escolherLocalMeteo, usarLocalizacaoMeteo, togAlmoco, mudarForn, procCondoF, sugMat, verPredio, openResumos, svcTab, setSoRegMat, poeServico, cdmVoltar, naoTerminado, setFalta, horaDia, limparHoras, tirarDia, maisDia, twDiasMud, onTempo, ajudaNotificacoes, origemEntrega, verAcessos, abrirAcessos, escolherCondo, setOculto, openDesativar, desativarPassar, setZonaResp, passarZona, atribuirPorZona, armMat, togMat, onGrpSel, mudarGrupo, empresaTexto, empresaGuardar, empresaLogo, openEntrega, apagarEntrega, confirmarApagarEntrega, guiaPronta, render, renderListOnly, openSheet, closeSheet, armDelete, filterCondoSel, onCondoChange,
   doLogin, logout, enablePush, openPerfil, openPerfilDados, openPerfilAss, openPerfilPw, savePerfil, changePw, newUser, createUser, openPessoa, savePessoa, resetPw, setAtivo, copyText,
   exportJSON, exportCSV, openNotifs, editCondo, saveCondo, delCondo, openCondo, editEquip, saveEquip, delEquip, openEquip,
   editPlan, savePlan, openPlan, genFromPlan, editOt, saveOt, assignOt, setEstado, toggleCk, addPart, rmPart, onNotes, onTempo,
