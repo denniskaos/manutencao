@@ -2033,7 +2033,7 @@ function rondaBloco(){
   const feito = c => v[c] && v[c].estado === "concluida";
   const linha = cid => {
     const o = v[cid]; const c = S.condos[cid]; let sub, dir;
-    if(o && o.estado === "concluida"){ const h = rondaHoras(o); sub = [fmtDate(rondaDia(o)).slice(0, 5), h ? h[0] + "–" + h[1] : "", rondaMat(o) || "sem material", rondaLivre(o) ? "" : "cobra-se"].filter(Boolean).join(" · "); dir = `<span class="rd-ok">✓</span>`; }
+    if(o && o.estado === "concluida"){ const h = rondaHoras(o); sub = [fmtDate(rondaDia(o)).slice(0, 5), h ? h[0] + "–" + h[1] : "", rondaMat(o) || "sem material"].filter(Boolean).join(" · "); dir = `<span class="rd-ok">✓</span>`; }
     else if(o){ const cc = ccLer(o.id); sub = cc && !cc.f ? "a trabalhar desde as " + cc.i : "aberta, por terminar"; dir = `<span class="rd-cur">⏱</span>`; }
     else { sub = "por fazer"; dir = `<span class="btn sm pri">Abrir</span>`; }
     return `<button type="button" class="rd-row" onclick="rondaAbrir('${cid}')"><span class=t><b>${esc(curto(c.nome))}</b><small>${esc(sub)}</small></span>${dir}</button>`;
@@ -2043,8 +2043,7 @@ function rondaBloco(){
     <div class="rd-bar"><i style="width:${Math.round(feitos.length / l.length * 100)}%"></i></div>
     <div class="rd-l">${falta.slice(0, 6).map(linha).join("") || `<div class="rd-vz">Ronda desta semana feita.</div>`}</div>
     ${falta.length > 6 ? `<details class="rd-f"><summary>Ver os outros ${falta.length - 6} por fazer</summary><div class="rd-l">${falta.slice(6).map(linha).join("")}</div></details>` : ""}
-    ${feitos.length ? `<details class="rd-f"><summary>Feitos esta semana (${feitos.length})</summary><div class="rd-l">${feitos.map(linha).join("")}</div></details>` : ""}
-    <div class="rd-aj">Tudo bem no prédio? Ponha as horas e conclua: não se cobra. Se aplicar material ou fizer um serviço, cobra-se.</div></section>`;
+    ${feitos.length ? `<details class="rd-f"><summary>Feitos esta semana (${feitos.length})</summary><div class="rd-l">${feitos.map(linha).join("")}</div></details>` : ""}</section>`;
 }
 function rondaAbrir(cid){
   const o = rondaVisitas(ME, semanaDe(today()))[cid];
@@ -2056,15 +2055,16 @@ function rondaAbrir(cid){
 function rondaPainel(o, id, locked){
   if(o.ronda !== true) return "";
   const livre = rondaLivre(o);
-  if(locked) return `<div class="panel rd-ban"><b>Visita da ronda semanal</b> · ${livre ? "não se cobra" : "cobra-se (material ou serviço)"}</div>`;
-  return `<div class="panel rd-ban"><b>Visita da ronda semanal</b>
-    <div class="rd-bt">${o.tipo === "inspecao" ? (livre ? "Se estiver tudo bem, ponha as horas e carregue em <b>Concluir</b>: <b>não se cobra</b>. Se aplicar material, passa a cobrar-se." : "Tem material: <b>cobra-se</b> o material, o tempo e a deslocação.") : "Marcada como serviço: <b>cobra-se</b> o tempo, a deslocação e o material."}</div>
+  // os técnicos não veem nada sobre cobrar; o dono/escritório vê se a visita se cobra
+  const info = IS_ADMIN ? ` · ${livre ? "não se cobra" : "cobra-se (material ou serviço)"}` : "";
+  if(locked) return `<div class="panel rd-ban"><b>Visita da ronda semanal</b>${info}</div>`;
+  return `<div class="panel rd-ban rd-ban-a"><span><b>Visita da ronda semanal</b>${info}</span>
     <button type="button" class="btn sm" onclick="rondaServico('${id}', ${o.tipo === "inspecao"})">${o.tipo === "inspecao" ? "Fiz um serviço" : "Afinal não fiz nenhum serviço"}</button></div>`;
 }
 function rondaServico(id, on){
   if(!S.ots[id]) return;
   updOt(id, { tipo: on ? "corretiva" : "inspecao" });
-  toast(on ? "Marcada como serviço: cobra-se. Escreva o que fez." : "Voltou a visita da ronda.");
+  toast(on ? "Marcado como serviço. Escreva o que fez." : "Voltou a ser só visita.");
 }
 // Equipa → pessoa → Ronda semanal (só o dono): lista de prédios e folha impressa
 let RD_SEL = [];
