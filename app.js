@@ -2035,7 +2035,7 @@ function rondaBloco(){
   const feito = c => v[c] && v[c].estado === "concluida";
   const linha = cid => {
     const o = v[cid]; const c = S.condos[cid]; let sub, dir;
-    if(o && o.estado === "concluida"){ const h = rondaHoras(o); sub = [fmtDate(rondaDia(o)).slice(0, 5), h ? h[0] + "–" + h[1] : "", rondaMat(o) || "sem material"].filter(Boolean).join(" · "); dir = `<span class="rd-ok">✓</span>`; }
+    if(o && o.estado === "concluida"){ const h = rondaHoras(o); sub = [fmtDate(rondaDia(o)).slice(0, 5), h ? h[0] + "–" + h[1] : (Number(o.tempo) ? hm(o.tempo) : ""), rondaMat(o) || "sem material"].filter(Boolean).join(" · "); dir = `<span class="rd-ok">✓</span>`; }
     else if(o){ const cc = ccLer(o.id); sub = cc && !cc.f ? "a trabalhar desde as " + cc.i : "aberta, por terminar"; dir = `<span class="rd-cur">⏱</span>`; }
     else { sub = "por fazer"; dir = `<span class="btn sm pri">Abrir</span>`; }
     return `<button type="button" class="rd-row" onclick="rondaAbrir('${cid}')"><span class=t><b>${esc(curto(c.nome))}</b><small>${esc(sub)}</small></span>${dir}</button>`;
@@ -2102,12 +2102,12 @@ async function rondaImprimir(tid, seg){
   const rows = l.map(cid => {
     const o = v[cid]; const f = feito(cid); const h = f && rondaHoras(o); if(f) tot += Number(o.tempo) || 0;
     const obs = f ? [o.notas || "", rondaLivre(o) ? "" : "<b>cobra-se</b>"].filter(Boolean) : [o ? "aberta, não terminada" : ""];
-    return `<tr${f ? "" : ' class="rd-nf"'}><td>${esc(S.condos[cid].nome)}</td><td class="c">${f ? fmtDate(rondaDia(o)).slice(0, 5) : ""}</td><td class="c">${h ? h[0] : ""}</td><td class="c">${h ? h[1] : ""}</td><td>${f ? esc(rondaMat(o)) : ""}</td><td>${obs.map(x => x.startsWith("<b>") ? x : esc(x)).join(" · ")}</td></tr>`;
+    return `<tr${f ? "" : ' class="rd-nf"'}><td>${esc(S.condos[cid].nome)}</td><td class="c">${f ? fmtDate(rondaDia(o)).slice(0, 5) : ""}</td><td class="c">${h ? h[0] : ""}</td><td class="c">${h ? h[1] : ""}</td><td class="c">${f && Number(o.tempo) ? hm(o.tempo) : ""}</td><td>${f ? esc(rondaMat(o)) : ""}</td><td>${obs.map(x => x.startsWith("<b>") ? x : esc(x)).join(" · ")}</td></tr>`;
   }).join("");
   const nFeitos = l.filter(feito).length, nCobra = l.filter(c => feito(c) && !rondaLivre(v[c])).length;
   await printHtml(`<div class="pr prh fit1 rdp">${prhCab("Manutenções semanais", esc(nm(tid)), "Semana de " + fmtDate(seg) + " a " + fmtDate(fim))}
     <div class="prh-res"><div><b>${nFeitos} de ${l.length}</b><span>Prédios visitados</span></div><div><b>${hm(tot)}</b><span>Tempo total</span></div><div><b>${nCobra}</b><span>Com material ou serviço</span></div></div>
-    <table class="prh-t"><thead><tr><th>Condomínio</th><th class="c" style="width:13mm">Dia</th><th class="c" style="width:16mm">Chegada</th><th class="c" style="width:16mm">Saída</th><th>Material aplicado</th><th>Observações</th></tr></thead><tbody>${rows}</tbody></table></div>`);
+    <table class="prh-t"><thead><tr><th>Condomínio</th><th class="c" style="width:13mm">Dia</th><th class="c" style="width:16mm">Chegada</th><th class="c" style="width:16mm">Saída</th><th class="c" style="width:14mm">Tempo</th><th>Material aplicado</th><th>Observações</th></tr></thead><tbody>${rows}</tbody></table></div>`);
 }
 function visitaBloco(){
   if(IS_ADMIN) return "";
