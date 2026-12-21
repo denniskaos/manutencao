@@ -544,6 +544,8 @@ function mpkEscolher(id, v){
 }
 // quando o estado do formulário é reposto (ou limpo), o rótulo acompanha o valor escondido
 function mpkSync(){ for(const id of ["p_sel", "tw_sel", "mv_art"]){ const s = document.getElementById(id), lb = document.getElementById(id + "_lbl"); if(s && lb) lb.textContent = !s.value ? "— Escolher material —" : s.value === "__outro" ? "Outro material (escrever)…" : (S.mat[s.value] || {}).nome || s.value; } }
+// há material escrito e ainda não acrescentado? (não mexe nos campos, ao contrário de pendingPart, que limpa a fatura)
+function temPendente(){ const sel = document.getElementById("p_sel"); return !!((sel && sel.value && sel.value !== "__outro") || val("p_nome")); }
 function pendingPart(){
   const sel = document.getElementById("p_sel"); const qt = parseFloat(val("p_qtd")) || 1;
   if(sel && sel.value && sel.value !== "__outro"){ const m = S.mat[sel.value]; if(m) return {n: m.nome, c: m.codigo, q: qt, ...lerFat("p")}; }
@@ -3067,7 +3069,7 @@ function setEstado(id, estado, fromTop){
         return;
       } }
     // não deixar concluir sem a descrição do que foi feito (notas do técnico ou notas por dia; no acompanhamento sem custo, o que foi indicado à empresa)
-    if(!(isExt(o) || o.soMaterial === true || smOt(o) || (rondaLivre(o) && !pendingPart()))){
+    if(!(isExt(o) || o.soMaterial === true || smOt(o) || (rondaLivre(o) && !temPendente()))){
       const limpa = t => String(t || "").replace(/^Responsável no Gecond:.*$/gm, "").replace(/^\[.*\]$/gm, "").trim();
       let ok, alvo;
       if(o.semCusto === true){ const ta = document.querySelector("textarea[placeholder^='Ex.: substituir']"); ok = limpa(ta ? ta.value : o.acompNota).length >= 5; alvo = ta; }
