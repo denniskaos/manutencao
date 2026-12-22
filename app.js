@@ -1895,7 +1895,7 @@ const localHC = h => h.condoId && S.condos[h.condoId] ? curto(S.condos[h.condoId
 const temFolha = id => !!(S.equipa[id] || {}).folhaHoras;
 async function carregarHoras(tec, ini, fim){
   let data, error; try{ ({ data, error } = await sb.from("horas").select("*").eq("tecnico", tec).gte("dia", ini).lte("dia", fim)); }catch(e){ error = e; }
-  if(error){ toast("Não foi possível ler as horas."); return []; }
+  if(error){ toast("Não foi possível ler as horas."); return null; }
   for(const k of Object.keys(S.horas)){ const h = S.horas[k]; if(h.tecnico === tec && h.dia >= ini && h.dia <= fim) delete S.horas[k]; }
   for(const r of data || []) S.horas[r.id] = fromRow(r);
   return data || [];
