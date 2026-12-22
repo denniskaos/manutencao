@@ -150,6 +150,7 @@ create table if not exists public.ordens (
   atribuido_por uuid,
   concluida date,
   concluida_em timestamp with time zone,
+  concluida_antes date,
   concluido_por uuid,
   deslocacoes integer default 1 not null,
   so_material boolean default false not null,
