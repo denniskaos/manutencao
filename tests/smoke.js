@@ -53,6 +53,20 @@ const DATAS = (process.env.DATAS || "2026-12-17T10:30:00Z,2027-01-20T10:30:00Z")
         if(!(await pg.evaluate(() => window.__imprimiu)) && !/Não há ordens/.test(tst)) erros.push(`${onde} · ${aqui}: o botão Imprimir não imprimiu`);
       }catch(e){ erros.push(`${onde} · ${aqui}: ${e.message.split("\n")[0]}`); }
     }
+    if(papel === "dono"){   // reabrir e voltar a fechar mantém a data de conclusão; "Hoje" e a correção sem reabrir também funcionam
+      aqui = "data ao reabrir";
+      try{
+        const id = await pg.evaluate(() => { go("ordens"); const e = document.querySelector('[onclick*="openOt("]'); const id = e.getAttribute("onclick").match(/openOt\('([^']+)'/)[1];
+          updOt(id, { estado: "concluida", concluida: "2026-12-02", tempo: 5, dias: [], soMaterial: true, checklist: [], notas: "feito de teste" }); openOt(id); return id; });
+        const ver = async (que, quer) => { const t = await pg.evaluate(() => document.querySelector("#sheet .body").innerText); if(!t.includes(quer)) erros.push(`${onde} · ${aqui}: ${que}: falta "${quer}"`); };
+        await pg.waitForTimeout(200); await pg.click("#sheet >> text=Reabrir"); await pg.waitForTimeout(200); await ver("reaberta", "Manter 02/12/2026");
+        await pg.evaluate(id => setEstado(id, "concluida"), id); await pg.waitForTimeout(200); await ver("mantida", "02/12/2026");
+        await pg.click("text=Alterar data de conclusão"); await pg.waitForTimeout(200); await pg.evaluate(() => { const b = [...document.querySelectorAll(".dcal button[data-v]")].find(x => x.dataset.v === "2026-12-03"); b.click(); });
+        await pg.waitForTimeout(200); await ver("alterada", "03/12/2026");
+        await pg.click("#sheet >> text=Reabrir"); await pg.waitForTimeout(200); await pg.click("#conc_dia_dc >> text=Hoje"); await pg.evaluate(id => setEstado(id, "concluida"), id); await pg.waitForTimeout(200);
+        await ver("hoje", dt.slice(0, 10).split("-").reverse().join("/"));
+      }catch(e){ erros.push(`${onde} · ${aqui}: ${e.message.split("\n")[0]}`); }
+    }
     await ctx.close();
   }
   await b.close(); srv.close();
