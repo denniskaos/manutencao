@@ -1636,7 +1636,7 @@ function cdmPor(id){
   const inp = $("#f_zona"); if(inp){ if(x.fracao){ inp.value = x.fracao; inp.dataset.auto = x.fracao; } else if(inp.dataset.auto && inp.value === inp.dataset.auto){ inp.value = ""; inp.dataset.auto = ""; } }
   const sol = $("#f_sol"); if(sol && x.nome) sol.value = x.nome + (x.fracao ? " (" + x.fracao + ")" : "");
 }
-function onCondoChange(){ { const w = $("#f_cdm_w"), c = $("#f_cdm"); if(w && c){ const h = cdmOpts(val("f_condo")); c.innerHTML = h; w.hidden = !h; } } const s = $("#f_eq"); if(s) s.innerHTML = equipOptions(val("f_condo"), "");
+function onCondoChange(){ repDesenhar(); { const w = $("#f_cdm_w"), c = $("#f_cdm"); if(w && c){ const h = cdmOpts(val("f_condo")); c.innerHTML = h; w.hidden = !h; } } const s = $("#f_eq"); if(s) s.innerHTML = equipOptions(val("f_condo"), "");
   const t = $("#f_tec"); const r = respZona(val("f_condo"));
   if(t && r && (!t.value || t.dataset.auto === "1")){ t.value = r; t.dataset.auto = "1"; const h = $("#f_tec_h"); if(h) h.textContent = "Responsável da zona " + localidade(S.condos[val("f_condo")]) + "."; } }
 
@@ -3021,9 +3021,65 @@ function genFromPlan(pid){
 function editOt(id, condoId, equipId){
   return editOtNovo(id, condoId, equipId);
 }
+/* ---------- ocorrências repetidas no mesmo prédio (escritório) ----------
+   Ao abrir uma ocorrência, mostra o que o prédio já tem por fechar e avisa se parecer a mesma. Nunca impede de criar. */
+const REP_COMUNS = new Set("para como mais esta este isto essa esse entrada edificio predio porta andar manutencao fracao com que dos das uma foi aberta garagem telm bloco nao fica quando ainda verificar".split(" "));
+const repTexto = o => [o.titulo, String(o.descricao || "").replace(/Ocorrência Gecond nº[^\n]*/g, "")].join(" ");
+const repPalavras = t => new Set(t.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").split(/[^a-z]+/).filter(x => x.length > 3 && !REP_COMUNS.has(x)).map(x => x.replace(/s$/, "").slice(0, 6)));
+function repParece(a, b){
+  const g = grupoOc({ titulo: repTexto(a) }); if(g !== "Outros" && g === grupoOc({ titulo: repTexto(b) })) return true;
+  const w = repPalavras(repTexto(b)); return [...repPalavras(repTexto(a))].some(x => w.has(x));
+}
+function repLista(cid, novo){
+  const lim = addDays(today(), -30), tem = !!repTexto(novo).trim();
+  const L = Object.values(S.ots).filter(o => condoOf(o) === cid && !isEntrega(o) && o.ronda !== true);
+  const porData = (a, b) => dataOt(b).localeCompare(dataOt(a));
+  const ab = L.filter(o => o.estado !== "concluida").sort(porData);
+  const iguais = tem ? ab.filter(o => repParece(novo, o)) : [];
+  const fech = tem ? L.filter(o => o.estado === "concluida" && (o.concluida || "") >= lim && repParece(novo, o)).sort((a, b) => b.concluida.localeCompare(a.concluida)).slice(0, 2) : [];
+  return { ab, iguais, outras: ab.filter(o => !iguais.includes(o)), fech };
+}
+const repHa = d => { const n = diffDays(today(), d); return n <= 0 ? "hoje" : n === 1 ? "ontem" : `há ${n} dias`; };
+function repLinha(o, botao){
+  const f = o.estado === "concluida"; const d = String(o.descricao || "").replace(/Ocorrência Gecond nº[^\n]*/g, "").replace(/\s+/g, " ").trim();
+  return `<div class="rep-l"><div class="rep-t"><b><span class="mono">${esc(numOt(o))}</span> ${esc(o.titulo)}</b>${d && d !== o.titulo ? `<span class="rep-d">${esc(d)}</span>` : ""}
+    <small>${f ? `Fechada ${repHa(o.concluida)}` : `${o.estado === "aberta" ? "Aberta" : esc(ESTADOS[o.estado]) + " · aberta"} ${repHa(dataOt(o))}`}${o.tecnico ? " · " + esc(nm(o.tecnico)) : ""}</small></div>
+    ${botao ? `<button type="button" class="btn sm${botao === "sim" ? " pri" : ""}" onclick="repJuntar('${o.id}')">É a mesma</button>` : ""}</div>`;
+}
+const repNovo = () => ({ titulo: val("f_tit"), descricao: val("f_desc") });
+let REP_OK = false;   // já disse "É outra"
+function repDesenhar(){
+  const el = $("#rep_box"); if(!el) return; const cid = val("f_condo");
+  if(!cid){ el.innerHTML = ""; return; }
+  const { ab, iguais, outras, fech } = repLista(cid, repNovo());
+  const abrir = !iguais.length && outras.length <= 3;
+  el.innerHTML = (iguais.length ? `<div class="rep am"><div class="rep-h"><i class=ico-alert></i>Parece que já existe</div>${iguais.slice(0, 3).map(o => repLinha(o, "sim")).join("")}</div>` : "")
+    + (fech.length ? `<div class="rep"><div class="rep-h">Fechada há pouco tempo</div>${fech.map(o => repLinha(o)).join("")}</div>` : "")
+    + (outras.length ? `<details class="rep"${abrir ? " open" : ""}><summary>${iguais.length ? `Mais ${outras.length} por fechar` : `${ab.length} por fechar`} neste prédio</summary>${outras.map(o => repLinha(o, true)).join("")}</details>` : "");
+}
+// "É a mesma": junta a queixa à ordem que já existe, em vez de criar outra
+function repJuntar(id){
+  const o = S.ots[id]; if(!o) return; const n = repNovo(), sol = val("f_sol");
+  const txt = [n.titulo, n.descricao].filter(Boolean).join(" — ").replace(/\s*\n\s*/g, " · ");
+  if(!txt){ toast("Escreva primeiro o que é, para juntar a queixa a esta ordem."); const t = $("#f_tit"); if(t) t.focus(); return; }
+  const linha = `Nova queixa em ${fmtDate(today())} (${nm(ME)}): ${txt}${sol ? ` — pedido por ${sol}` : ""}`;
+  updOt(id, { descricao: [o.descricao, linha].filter(Boolean).join("\n\n") });
+  toast(`Queixa junta à ordem ${numOt(o)}. Não foi criada outra.`); openOt(id);
+}
+// antes de criar: se parecer repetida, pergunta uma vez
+function repPergunta(){
+  if(REP_OK || !$("#rep_box")) return false;
+  const { iguais } = repLista(val("f_condo"), repNovo()); if(!iguais.length) return false;
+  const c = $("#rep_conf"); if(!c) return false;
+  c.innerHTML = `<div class="rep am"><div class="rep-h"><i class=ico-alert></i>É a mesma ocorrência?</div>${iguais.slice(0, 3).map(o => repLinha(o, "sim")).join("")}
+    <button type="button" class="btn rep-o" onclick="repOutra()">É outra — criar na mesma</button></div>`;
+  c.scrollIntoView({ behavior: "smooth", block: "center" }); return true;
+}
+function repOutra(){ REP_OK = true; saveOt(""); }
 function saveOt(id){
   const titulo = val("f_tit"), condoId = val("f_condo");
   if(!titulo || !condoId){ toast("Preencha o título e o condomínio."); return; }
+  if(!id && IS_ADMIN && repPergunta()) return;
   let equipId = val("f_eq"); if(equipId && (S.equip[equipId]||{}).condoId !== condoId) equipId = "";
   const prev = id ? S.ots[id] : null;
   const old = new Map((prev && prev.checklist || []).map(c => [c.t, c.ok]));
@@ -5497,8 +5553,9 @@ function editOtNovo(id, condoId, equipId){
   openSheet(id ? "Editar ordem" : (IS_ADMIN ? "Nova ocorrência" : "Novo trabalho"), `
     ${IS_ADMIN ? "" : '<p class="mini" style="margin-top:0">Para um trabalho feito sem ordem do escritório. Depois de guardar, acrescente o material, as horas e as fotos e carregue em <b>Concluir</b>. O escritório é avisado.</p>'}
     ${condoPicker(cid, true)}
-    <label class="f"><span>O que é *</span><input id="f_tit" value="${esc(o.titulo)}" placeholder="Ex.: Lâmpada fundida no hall do 3.º"></label>
-    <label class="f"><span>Descrição da avaria / pedido</span><textarea id="f_desc" rows="3">${esc(o.descricao)}</textarea></label>
+    ${!id && IS_ADMIN ? '<div id="rep_box"></div>' : ""}
+    <label class="f"><span>O que é *</span><input id="f_tit" ${!id ? `oninput="repDesenhar()"` : ""} value="${esc(o.titulo)}" placeholder="Ex.: Lâmpada fundida no hall do 3.º"></label>
+    <label class="f"><span>Descrição da avaria / pedido</span><textarea id="f_desc" rows="3" ${!id ? `oninput="repDesenhar()"` : ""}>${esc(o.descricao)}</textarea></label>
     <div class="f"><span>Urgência</span>${chipSel("f_pri", Object.entries(PRIOR).map(([k, v]) => [k, v[0]]), PRIOR[o.prioridade] ? o.prioridade : "media")}</div>
     <div class="f"><span>Tipo</span>${chipSel("f_tipo", tipos, o.tipo || "corretiva")}</div>
     <div class="f"><span>Data prevista</span>${dChips("f_data", o.data || "", { ops: dOps })}</div>
@@ -5511,7 +5568,9 @@ function editOtNovo(id, condoId, equipId){
       <label class="f"><span>Pedido por</span><input id="f_sol" value="${esc(o.solicitante)}" placeholder="Administração, condómino 2º dto…"></label>
       <label class="f" style="margin-bottom:0"><span>Checklist (uma verificação por linha)</span><textarea id="f_ck">${esc((o.checklist||[]).map(c=>c.t).join("\n"))}</textarea></label>`, temDet)}
     ${id && IS_ADMIN ? `<button class="cdel" onclick="armDelete(this,()=>{del('ots','${id}');closeSheet();toast('Ordem eliminada.')})">Eliminar ordem</button>` : ""}
+    <div id="rep_conf"></div>
     <div class="ofoot"><button class="btn" onclick="${id ? `openOt('${id}')` : "closeSheet()"}">Cancelar</button><button class="btn pri" onclick="saveOt('${id || ""}')">${id ? "Guardar" : IS_ADMIN ? "Criar ordem" : "Criar trabalho"}</button></div>`);
+  REP_OK = false; repDesenhar();
 }
 
 /* ---------- 17: relatório formatado ---------- */
@@ -5828,7 +5887,7 @@ function dadosPanelNovo(){
     <div class="mini">O Supabase suspende projetos gratuitos sem uso durante uma semana — em férias, abra a app pelo menos uma vez por semana.</div>`;
 }
 
-Object.assign(window, { concEscolhe, concMudar, folhaExcelSemana, folhaExcelPeriodo, descFolha, setRondaOn, rvAgora, rvAddPart, rvTirar, rvGuardar, rvServico, rvCompleta, openRondas, rondaAbrir, rondaServico, openRonda, rondaMarca, rondaFiltrar, rondaGuardar, rondaImprimir, devolverExcesso, openAvisos, setTema, setVePrev, raImprimir, openResumoAno, printResumoAno, pnPasso, ccComecei, ccPausa, ccRetomar, ccTerminei, tempoRapido, openFatTec, fatPasso, fatAtualizar, setVeFat, printFat, pTog, dcSet, dcOutra, dcAbrir, dcMud, qStep, chipPick, zVer, mvJuntar, mvQ, mvQset, mvPreco, ftFiltro, rqResumo, rqVer, bSemana, notifsTodasLidas, rcConta, hAgora, openCondoFiltro, cf2Lista, openOrdensMais, openPrintMenu, otSecToggle, agLimparArm, openOt, openFolhaOc, focFechar, focNaoE, setSemCusto, setAcomp, openEqSec, openPainelCondo, openTile, updOt, ctPrintLoc, openLocStock, openStockTudo, openMovs, mvSet, mvMais, openRegContagem, rcSet, rcRever, rcGuardar, openContagem, ctTog, ctSet, printContagem, rqVoltar, openLotacao, guardarLotacao, mrSemana, openMinhaReq, printMinhaReq, openRequisicao, entregarRequisicao, printRequisicao, rqMudar, rqSemana, rqSet, cdmPor, agTec, agSugerir, agLimpar, agSemana, agSel, agPor, agCelula, agTirar, agDrop, agNaoAbrir, agNaoGuardar, agMarcar, agMarcarTipo, agMarcarGuardar, agMarcarTirar, condoSync, condoAbrir, avalAbrir, pedirOrc, setOrc, orcAprovar, orcRecusarAbrir, orcRecusar, fhModo, fhTog, fhDia, fhApagarSel, ftProcurar, jtAbrir, fecharTratada, openFecharTratadas, ftDesenhar, ftUma, ftTodas, ftFechar, markNotifsRead, batchUma, batchGrupo, batchTodas, go, tarefaRapida, setFolhaVer, printSemana, printPeriodo, fecharFolha, abrirFolha, openHora, hTot, guardarHora, apagarHora, openFolha, printFolha, openDeclaracao, printDeclaracao, setFolhaHoras, fhMover, mpkAbrir, mpkLista, mpkEscolher, geoInfo, geoAqui, guardarAqui, detetarPredio, mudarLocalMeteo, procLocalMeteo, escolherLocalMeteo, usarLocalizacaoMeteo, togAlmoco, mudarForn, procCondoF, sugMat, verPredio, openResumos, svcTab, setSoRegMat, poeServico, cdmVoltar, naoTerminado, setFalta, horaDia, limparHoras, tirarDia, maisDia, twDiasMud, onTempo, ajudaNotificacoes, origemEntrega, verAcessos, abrirAcessos, escolherCondo, setOculto, openDesativar, desativarPassar, setZonaResp, passarZona, atribuirPorZona, armMat, togMat, onGrpSel, mudarGrupo, empresaTexto, empresaGuardar, empresaLogo, openEntrega, apagarEntrega, confirmarApagarEntrega, guiaPronta, render, renderListOnly, openSheet, closeSheet, armDelete, filterCondoSel, onCondoChange,
+Object.assign(window, { repDesenhar, repJuntar, repOutra, concEscolhe, concMudar, folhaExcelSemana, folhaExcelPeriodo, descFolha, setRondaOn, rvAgora, rvAddPart, rvTirar, rvGuardar, rvServico, rvCompleta, openRondas, rondaAbrir, rondaServico, openRonda, rondaMarca, rondaFiltrar, rondaGuardar, rondaImprimir, devolverExcesso, openAvisos, setTema, setVePrev, raImprimir, openResumoAno, printResumoAno, pnPasso, ccComecei, ccPausa, ccRetomar, ccTerminei, tempoRapido, openFatTec, fatPasso, fatAtualizar, setVeFat, printFat, pTog, dcSet, dcOutra, dcAbrir, dcMud, qStep, chipPick, zVer, mvJuntar, mvQ, mvQset, mvPreco, ftFiltro, rqResumo, rqVer, bSemana, notifsTodasLidas, rcConta, hAgora, openCondoFiltro, cf2Lista, openOrdensMais, openPrintMenu, otSecToggle, agLimparArm, openOt, openFolhaOc, focFechar, focNaoE, setSemCusto, setAcomp, openEqSec, openPainelCondo, openTile, updOt, ctPrintLoc, openLocStock, openStockTudo, openMovs, mvSet, mvMais, openRegContagem, rcSet, rcRever, rcGuardar, openContagem, ctTog, ctSet, printContagem, rqVoltar, openLotacao, guardarLotacao, mrSemana, openMinhaReq, printMinhaReq, openRequisicao, entregarRequisicao, printRequisicao, rqMudar, rqSemana, rqSet, cdmPor, agTec, agSugerir, agLimpar, agSemana, agSel, agPor, agCelula, agTirar, agDrop, agNaoAbrir, agNaoGuardar, agMarcar, agMarcarTipo, agMarcarGuardar, agMarcarTirar, condoSync, condoAbrir, avalAbrir, pedirOrc, setOrc, orcAprovar, orcRecusarAbrir, orcRecusar, fhModo, fhTog, fhDia, fhApagarSel, ftProcurar, jtAbrir, fecharTratada, openFecharTratadas, ftDesenhar, ftUma, ftTodas, ftFechar, markNotifsRead, batchUma, batchGrupo, batchTodas, go, tarefaRapida, setFolhaVer, printSemana, printPeriodo, fecharFolha, abrirFolha, openHora, hTot, guardarHora, apagarHora, openFolha, printFolha, openDeclaracao, printDeclaracao, setFolhaHoras, fhMover, mpkAbrir, mpkLista, mpkEscolher, geoInfo, geoAqui, guardarAqui, detetarPredio, mudarLocalMeteo, procLocalMeteo, escolherLocalMeteo, usarLocalizacaoMeteo, togAlmoco, mudarForn, procCondoF, sugMat, verPredio, openResumos, svcTab, setSoRegMat, poeServico, cdmVoltar, naoTerminado, setFalta, horaDia, limparHoras, tirarDia, maisDia, twDiasMud, onTempo, ajudaNotificacoes, origemEntrega, verAcessos, abrirAcessos, escolherCondo, setOculto, openDesativar, desativarPassar, setZonaResp, passarZona, atribuirPorZona, armMat, togMat, onGrpSel, mudarGrupo, empresaTexto, empresaGuardar, empresaLogo, openEntrega, apagarEntrega, confirmarApagarEntrega, guiaPronta, render, renderListOnly, openSheet, closeSheet, armDelete, filterCondoSel, onCondoChange,
   doLogin, logout, enablePush, openPerfil, openPerfilDados, openPerfilAss, openPerfilPw, savePerfil, changePw, newUser, createUser, openPessoa, savePessoa, resetPw, setAtivo, copyText,
   exportJSON, exportCSV, openNotifs, editCondo, saveCondo, delCondo, openCondo, editEquip, saveEquip, delEquip, openEquip,
   editPlan, savePlan, openPlan, genFromPlan, editOt, saveOt, assignOt, setEstado, toggleCk, addPart, rmPart, onNotes, onTempo,
