@@ -2313,11 +2313,13 @@ async function openFolha(tec, ini){
     <div class="fh-acoes">
       ${FH_MODO ? `<div class="fh-selbar"><span><b>${[...FH_SEL].filter(id => l.some(h => h.id === id)).length}</b> selecionados</span><span class="sp"></span><button class="btn" onclick="fhModo(false)">Cancelar</button><button class="btn danger" ${FH_SEL.size ? "" : "disabled"} onclick="armDelete(this, () => fhApagarSel())">Apagar selecionados</button></div>`
         : `<button class="btn pri" style="width:100%;justify-content:center" onclick="openHora(null,'${tec}')">+ Registar horas</button>`}</div>
-      ${FH_MODO ? "" : secAb("ico-print", "c-blue", "Imprimir", VE_STOCK() ? "semana, outro período ou declaração" : "semana ou outro período", `<div class="pf-list">
+      ${FH_MODO ? "" : secAb("ico-print", "c-blue", VE_STOCK() ? "Imprimir e Excel" : "Imprimir", VE_STOCK() ? "semana, outro período, declaração ou Excel" : "semana ou outro período", `<div class="pf-list">
         <button type="button" class="pf-row" onclick="printSemana('${tec}')"><span class=t><b>Esta semana</b><span>${fmtDate(fhIni).slice(0, 5)} a ${fmtDate(fim).slice(0, 5)}</span></span><span class="chev">›</span></button>
-        ${VE_STOCK() ? `<button type="button" class="pf-row" onclick="openDeclaracao('${tec}')"><span class=t><b>Declaração</b><span>para assinar</span></span><span class="chev">›</span></button>` : ""}</div>
+        ${VE_STOCK() ? `<button type="button" class="pf-row" onclick="openDeclaracao('${tec}')"><span class=t><b>Declaração</b><span>para assinar</span></span><span class="chev">›</span></button>
+        <button type="button" class="pf-row" onclick="folhaExcelSemana('${tec}')"><span class=t><b>Excel para o Gecond</b><span>esta semana, uma linha por serviço</span></span><span class="chev">›</span></button>` : ""}</div>
         <div class="grid2" style="margin-top:10px"><label class="f" style="margin:0"><span>De</span><input id="fp_de" type="date" value="${esc(fhIni)}"></label><label class="f" style="margin:0"><span>Até</span><input id="fp_ate" type="date" value="${esc(fim)}"></label></div>
-        <button class="btn" style="width:100%;justify-content:center;margin-top:8px" onclick="printPeriodo('${tec}')"><i class=ico-print></i>Imprimir outro período</button>`)}
+        <button class="btn" style="width:100%;justify-content:center;margin-top:8px" onclick="printPeriodo('${tec}')"><i class=ico-print></i>Imprimir outro período</button>
+        ${VE_STOCK() ? `<button class="btn" style="width:100%;justify-content:center;margin-top:8px" onclick="folhaExcelPeriodo('${tec}')">Excel de outro período</button>` : ""}`)}
       ${VE_STOCK() && l.length && !FH_MODO ? `<button type="button" class="cdel" style="color:var(--muted);padding-top:0" onclick="fhModo(true)">Selecionar vários para apagar</button>` : ""}`);
 }
 function printSemana(tec){ const i = fhIni || segDe(today()); return printFolha(tec, i, addDays(i, 6)); }
@@ -4352,6 +4354,62 @@ function gecondExcel(){
   toast(`Excel criado: ${nl} ${nl === 1 ? "linha" : "linhas"} para lançar.`);
 }
 
+/* ---------- Excel para o Gecond a partir da folha de horas (ex.: Jorge Meireles), só o dono ----------
+   Uma linha por registo feito num prédio. As horas sem prédio (reunião, enfeites…) vão para a 2.ª folha, que não é lançada. */
+const RUB_DESENT = "Desentupimentos;Desentupimento;Saneamento;" + RUB_MANUT;
+const RUB_GARAGEM = "Manutenção Garagem;Manutenção - Garagem;Garagem;Manutenção Geral;Manutenção;Manutenção Habitacional";
+// texto curto do técnico → descrição do serviço ("Compor luz das escadas" → "Reparação da luz das escadas")
+function descFolha(t){
+  let d = String(t || "").replace(/\s+/g, " ").trim().replace(/[.,;]+$/, ""); if(!d) return "";
+  d = d.replace(/(\d+)\s?[⁰ºª°]\s*/g, "$1.º ").replace(/\besquerdo\b/gi, "Esq.").replace(/\bdireito\b/gi, "Dto.").replace(/(\S+) (\d+\.º (?:Esq|Dto)\.)/gi, (m, a, b) => /^(no|ao|do|e)$/i.test(a) ? m : a + " no " + b);
+  const art = x => { // "luz das escadas" → "da luz das escadas"
+    const m = /^(os?|as?)\s+(.*)$/i.exec(x); if(m) return "d" + m[1].toLowerCase() + " " + m[2];
+    const w = x.split(" ")[0].toLowerCase();
+    return (/(as|ões|zes)$/.test(w) ? "das " : /s$/.test(w) ? "dos " : /ista$/.test(w) ? "do " : /(a|ão|luz|ade|agem)$/.test(w) ? "da " : "do ") + x; };
+  const de = x => "de " + x.replace(/^(os?|as?)\s+/i, "");
+  const V = [[/^(compor|arranjar|reparar|consertar)\s+/i, "Reparação", art], [/^(desentupir|desobstruir)\s+/i, "Desentupimento", art], [/^(desligar|desativar)\s+/i, "Desativação", art],
+    [/^(mudar|trocar|substituir)\s+/i, "Substituição", art], [/^(verificar|ver)\s+/i, "Verificação", art], [/^limpar\s+/i, "Limpeza", art], [/^afinar\s+/i, "Afinação", art],
+    [/^(meter|colocar|p[ôo]r|montar)\s+/i, "Colocação", de], [/^(deixar|levar|entregar)\s+/i, "Entrega", de]];
+  if(/^com\s.*\bandaimes\b/i.test(d)) return "Acompanhamento da montagem de andaimes";
+  if(/^com\s+/i.test(d)) return "Acompanhamento " + art(d.replace(/^com\s+/i, ""));
+  for(const [re, n, f] of V) if(re.test(d)){ d = n + " " + f(d.replace(re, "")); break; }
+  d = d.replace(/^(Verificação) d[ea] luz(?= n[ao]s?\b|$)/i, "$1 da iluminação").replace(/iluminação n([ao]s?) /i, "iluminação d$1 ").replace(/^(Verificação) de (elevador|telhado|quadro)\b/i, "$1 do $2").replace(/^(Verificação) de (grelhas|bombas|luzes)\b/i, "$1 das $2");
+  return d.charAt(0).toUpperCase() + d.slice(1);
+}
+const rubFolha = d => /desentup|desobstru/i.test(d) ? RUB_DESENT : /garage/i.test(d) ? RUB_GARAGEM : RUB_MANUT;
+// linhas do Excel para um período: { L (1.ª folha), P (horas sem prédio, 2.ª folha), n, duv, semMin }
+function folhaLinhas(tec, l){
+  const tar = Number(S.tarifas.hora) || 0, forn = fornServico(tec), num = x => String(x).replace(".", ","), h2 = m => num(r2(m / 60));
+  const dm = d => fmtDate(d).slice(0, 5), mes = d => MESES_PT[Number(d.slice(5, 7)) - 1], val = m => r2(m / 60 * tar), eu = num(tar.toFixed(2)) + " €";
+  const L = [["Condominio","Rubrica","Descricao","Fornecedor","Numero","Valor","Pagamento","Data","Zonas","Resultado","Lancamento","Nota"].map(v => ({ v, s: 1 }))];
+  const P = [["Dia","Tarefa","Descricao","Entrada","Saida","Horas","Valor"].map(v => ({ v, s: 1 }))]; let n = 0, duv = 0, semMin = 0;
+  l.forEach((h, i) => {
+    if(!h.condoId){ P.push([dm(h.dia), h.local || "", h.descricao || "", h.entrada || "", h.saida || "", r2(h.minutos / 60), val(h.minutos)]); semMin += h.minutos; return; }
+    const cod = ((S.condos[h.condoId] || {}).codigo || "").toUpperCase(), desc = descFolha(h.descricao), q = [];
+    const seg = l[i + 1];   // já vêm por dia e hora de entrada
+    if(seg && seg.dia === h.dia && h.saida && seg.entrada && seg.entrada < h.saida) q.push(`na app está das ${h.entrada} às ${h.saida}, mas a linha seguinte (${seg.condoId ? ((S.condos[seg.condoId] || {}).codigo || localH(seg)) : localH(seg)}) começa às ${seg.entrada} — ${minEntre(seg.entrada, h.saida)} min sobrepostos; confirmar as horas`);
+    if(!cod) q.push("falta o código do prédio"); if(!desc) q.push("falta a descrição do serviço"); if(!h.minutos) q.push("faltam as horas");
+    const s = q.length ? 2 : 0; if(s) duv++; n++;
+    L.push([cod, rubFolha(desc), desc, forn, mes(h.dia), val(h.minutos), "Numerário", "", "", "", "", `${h2(h.minutos)} h × ${eu} (horas feitas no prédio, ${dm(h.dia)})${q.length ? " — DÚVIDA: " + q.join("; ") : ""}`].map(v => ({ v, s })));
+  });
+  if(semMin) P.push([{ v: "TOTAL", s: 1 }, "", "", "", "", { v: r2(semMin / 60), s: 1 }, { v: val(semMin), s: 1 }], [], ["Estas horas não têm prédio na folha e não são lançadas. Para lançar alguma, copie-a para a 1.ª folha com o prédio certo."]);
+  return { L, P, n, duv, semMin };
+}
+async function folhaExcel(tec, ini, fim){
+  if(!VE_STOCK()) return;
+  if(!ini || !fim || fim < ini){ toast("Escolha as datas."); return; }
+  if(!Array.isArray(await carregarHoras(tec, ini, fim))) return;
+  const l = horasDe(tec, ini, fim); if(!l.length){ toast("Sem horas registadas neste período."); return; }
+  const { L, P, n, duv, semMin } = folhaLinhas(tec, l);
+  const folhas = [{ nome: "Lançamentos", linhas: L, larg: [10, 45, 60, 16, 11, 9, 12, 8, 7, 10, 11, 90] }];
+  if(semMin) folhas.push({ nome: "Horas sem prédio", linhas: P, larg: [9, 26, 50, 9, 9, 8, 10] });
+  const ult = l[l.length - 1].dia, ate = ult.slice(0, 7) === ini.slice(0, 7) ? ult.slice(8) : ult, nome = (nm(tec) || "tecnico").trim().split(/\s+/).pop().toLowerCase().normalize("NFD").replace(/[^a-z0-9]/g, "");
+  const a = document.createElement("a"); a.href = URL.createObjectURL(xlsxBlob(folhas)); a.download = `lancamentos_${nome}_${ini}_a_${ate}.xlsx`; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+  toast(`Excel criado: ${n} ${n === 1 ? "linha" : "linhas"}` + (duv ? `, ${duv} com dúvida` : "") + (semMin ? `. ${hm(semMin)} sem prédio na 2.ª folha.` : "."));
+}
+function folhaExcelSemana(tec){ const i = fhIni || segDe(today()); return folhaExcel(tec, i, addDays(i, 6)); }
+function folhaExcelPeriodo(tec){ return folhaExcel(tec, val("fp_de"), val("fp_ate")); }
+
 /* ---------- impressão das ordens por fechar, uma folha por técnico ---------- */
 const gecResp = o => { const m = /Responsável no Gecond:\s*([^\n]+)/.exec(o.notas || ""); return m ? m[1].trim() : ""; };
 const gecNum = o => { const m = /Gecond nº\s*(\d+)/.exec(o.descricao || ""); return m ? m[1] : ""; };
@@ -5733,7 +5791,7 @@ function dadosPanelNovo(){
     <div class="mini">O Supabase suspende projetos gratuitos sem uso durante uma semana — em férias, abra a app pelo menos uma vez por semana.</div>`;
 }
 
-Object.assign(window, { setRondaOn, rvAgora, rvAddPart, rvTirar, rvGuardar, rvServico, rvCompleta, openRondas, rondaAbrir, rondaServico, openRonda, rondaMarca, rondaFiltrar, rondaGuardar, rondaImprimir, devolverExcesso, openAvisos, setVePrev, raImprimir, openResumoAno, printResumoAno, pnPasso, ccComecei, ccPausa, ccRetomar, ccTerminei, tempoRapido, openFatTec, fatPasso, fatAtualizar, setVeFat, printFat, pTog, dcSet, dcOutra, dcAbrir, dcMud, qStep, chipPick, zVer, mvJuntar, mvQ, mvQset, mvPreco, ftFiltro, rqResumo, rqVer, bSemana, notifsTodasLidas, rcConta, hAgora, openCondoFiltro, cf2Lista, openOrdensMais, openPrintMenu, otSecToggle, agLimparArm, openOt, openFolhaOc, focFechar, focNaoE, setSemCusto, setAcomp, openEqSec, openPainelCondo, openTile, updOt, ctPrintLoc, openLocStock, openStockTudo, openMovs, mvSet, mvMais, openRegContagem, rcSet, rcRever, rcGuardar, openContagem, ctTog, ctSet, printContagem, rqVoltar, openLotacao, guardarLotacao, mrSemana, openMinhaReq, printMinhaReq, openRequisicao, entregarRequisicao, printRequisicao, rqMudar, rqSemana, rqSet, cdmPor, agTec, agSugerir, agLimpar, agSemana, agSel, agPor, agCelula, agTirar, agDrop, agNaoAbrir, agNaoGuardar, agMarcar, agMarcarTipo, agMarcarGuardar, agMarcarTirar, condoSync, condoAbrir, avalAbrir, pedirOrc, setOrc, orcAprovar, orcRecusarAbrir, orcRecusar, fhModo, fhTog, fhDia, fhApagarSel, ftProcurar, jtAbrir, fecharTratada, openFecharTratadas, ftDesenhar, ftUma, ftTodas, ftFechar, markNotifsRead, batchUma, batchGrupo, batchTodas, go, tarefaRapida, setFolhaVer, printSemana, printPeriodo, fecharFolha, abrirFolha, openHora, hTot, guardarHora, apagarHora, openFolha, printFolha, openDeclaracao, printDeclaracao, setFolhaHoras, fhMover, mpkAbrir, mpkLista, mpkEscolher, geoInfo, geoAqui, guardarAqui, detetarPredio, mudarLocalMeteo, procLocalMeteo, escolherLocalMeteo, usarLocalizacaoMeteo, togAlmoco, mudarForn, procCondoF, sugMat, verPredio, openResumos, svcTab, setSoRegMat, poeServico, cdmVoltar, naoTerminado, setFalta, horaDia, limparHoras, tirarDia, maisDia, twDiasMud, onTempo, ajudaNotificacoes, origemEntrega, verAcessos, abrirAcessos, escolherCondo, setOculto, openDesativar, desativarPassar, setZonaResp, passarZona, atribuirPorZona, armMat, togMat, onGrpSel, mudarGrupo, empresaTexto, empresaGuardar, empresaLogo, openEntrega, apagarEntrega, confirmarApagarEntrega, guiaPronta, render, renderListOnly, openSheet, closeSheet, armDelete, filterCondoSel, onCondoChange,
+Object.assign(window, { folhaExcelSemana, folhaExcelPeriodo, descFolha, setRondaOn, rvAgora, rvAddPart, rvTirar, rvGuardar, rvServico, rvCompleta, openRondas, rondaAbrir, rondaServico, openRonda, rondaMarca, rondaFiltrar, rondaGuardar, rondaImprimir, devolverExcesso, openAvisos, setVePrev, raImprimir, openResumoAno, printResumoAno, pnPasso, ccComecei, ccPausa, ccRetomar, ccTerminei, tempoRapido, openFatTec, fatPasso, fatAtualizar, setVeFat, printFat, pTog, dcSet, dcOutra, dcAbrir, dcMud, qStep, chipPick, zVer, mvJuntar, mvQ, mvQset, mvPreco, ftFiltro, rqResumo, rqVer, bSemana, notifsTodasLidas, rcConta, hAgora, openCondoFiltro, cf2Lista, openOrdensMais, openPrintMenu, otSecToggle, agLimparArm, openOt, openFolhaOc, focFechar, focNaoE, setSemCusto, setAcomp, openEqSec, openPainelCondo, openTile, updOt, ctPrintLoc, openLocStock, openStockTudo, openMovs, mvSet, mvMais, openRegContagem, rcSet, rcRever, rcGuardar, openContagem, ctTog, ctSet, printContagem, rqVoltar, openLotacao, guardarLotacao, mrSemana, openMinhaReq, printMinhaReq, openRequisicao, entregarRequisicao, printRequisicao, rqMudar, rqSemana, rqSet, cdmPor, agTec, agSugerir, agLimpar, agSemana, agSel, agPor, agCelula, agTirar, agDrop, agNaoAbrir, agNaoGuardar, agMarcar, agMarcarTipo, agMarcarGuardar, agMarcarTirar, condoSync, condoAbrir, avalAbrir, pedirOrc, setOrc, orcAprovar, orcRecusarAbrir, orcRecusar, fhModo, fhTog, fhDia, fhApagarSel, ftProcurar, jtAbrir, fecharTratada, openFecharTratadas, ftDesenhar, ftUma, ftTodas, ftFechar, markNotifsRead, batchUma, batchGrupo, batchTodas, go, tarefaRapida, setFolhaVer, printSemana, printPeriodo, fecharFolha, abrirFolha, openHora, hTot, guardarHora, apagarHora, openFolha, printFolha, openDeclaracao, printDeclaracao, setFolhaHoras, fhMover, mpkAbrir, mpkLista, mpkEscolher, geoInfo, geoAqui, guardarAqui, detetarPredio, mudarLocalMeteo, procLocalMeteo, escolherLocalMeteo, usarLocalizacaoMeteo, togAlmoco, mudarForn, procCondoF, sugMat, verPredio, openResumos, svcTab, setSoRegMat, poeServico, cdmVoltar, naoTerminado, setFalta, horaDia, limparHoras, tirarDia, maisDia, twDiasMud, onTempo, ajudaNotificacoes, origemEntrega, verAcessos, abrirAcessos, escolherCondo, setOculto, openDesativar, desativarPassar, setZonaResp, passarZona, atribuirPorZona, armMat, togMat, onGrpSel, mudarGrupo, empresaTexto, empresaGuardar, empresaLogo, openEntrega, apagarEntrega, confirmarApagarEntrega, guiaPronta, render, renderListOnly, openSheet, closeSheet, armDelete, filterCondoSel, onCondoChange,
   doLogin, logout, enablePush, openPerfil, openPerfilDados, openPerfilAss, openPerfilPw, savePerfil, changePw, newUser, createUser, openPessoa, savePessoa, resetPw, setAtivo, copyText,
   exportJSON, exportCSV, openNotifs, editCondo, saveCondo, delCondo, openCondo, editEquip, saveEquip, delEquip, openEquip,
   editPlan, savePlan, openPlan, genFromPlan, editOt, saveOt, assignOt, setEstado, toggleCk, addPart, rmPart, onNotes, onTempo,
