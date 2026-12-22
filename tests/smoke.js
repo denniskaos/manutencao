@@ -53,6 +53,19 @@ const DATAS = (process.env.DATAS || "2026-12-17T10:30:00Z,2027-01-20T10:30:00Z")
         if(!(await pg.evaluate(() => window.__imprimiu)) && !/Não há ordens/.test(tst)) erros.push(`${onde} · ${aqui}: o botão Imprimir não imprimiu`);
       }catch(e){ erros.push(`${onde} · ${aqui}: ${e.message.split("\n")[0]}`); }
     }
+    if(papel === "administrativo"){   // ocorrência repetida: pergunta antes de criar; "É a mesma" junta à existente, "É outra" cria
+      aqui = "ocorrência repetida";
+      try{
+        const r = await pg.evaluate(() => {
+          const o = window.__MOCKDB.ordens.find(x => x.estado === "aberta" && /Portão|Infiltra/.test(x.titulo)), W = () => (window.__MOCK_WRITES || []).filter(w => w[0] === "ordens").length, q = [];
+          const abre = () => { editOt(null, o.condo_id); document.getElementById("f_tit").value = o.titulo; saveOt(""); };
+          const n = W(); abre(); q.push(W() === n && !!document.querySelector("#rep_conf .rep"));
+          document.querySelector("#rep_conf .rep-l .btn").click(); q.push(/Nova queixa em/.test(document.getElementById("sheet").innerText) && !document.getElementById("rep_box"));
+          abre(); document.querySelector("#rep_conf .rep-o").click(); q.push(!document.getElementById("rep_box")); return q; });
+        r.forEach((ok, i) => { if(!ok) erros.push(`${onde} · ${aqui}: falhou ${["a pergunta antes de criar", "É a mesma", "É outra"][i]}`); });
+        await pg.waitForTimeout(300); await pg.evaluate(() => closeSheet()); n++;
+      }catch(e){ erros.push(`${onde} · ${aqui}: ${e.message.split("\n")[0]}`); }
+    }
     if(papel === "dono"){   // reabrir e voltar a fechar mantém a data de conclusão; "Hoje" e a correção sem reabrir também funcionam
       aqui = "data ao reabrir";
       try{
