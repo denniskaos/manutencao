@@ -4661,7 +4661,7 @@ function movLinha(m){
   const rota = [m.origem ? LOC_ABR(m.origem) : "", m.destino ? LOC_ABR(m.destino) : ""].filter(Boolean).join(" → ");
   const obra = m.condoId ? ((S.condos[m.condoId] || {}).codigo || cName(m.condoId)) : "";
   const extra = [m.tipo !== "servico" && mvK === "" ? TIPOS_MOV[m.tipo] : "", rota, o ? `Ordem ${numOt(o)}` : "", obra, m.fornecedor, m.documento, m.preco ? eur(Number(m.preco)) + "/un" : "", m.obs].filter(Boolean);
-  return `<div class="mvl"><span class="q">${sinal}${numTxt(Number(m.qtd))}</span><span class="tx"><span class="n">${esc((S.mat[m.codigo] || {}).nome || m.codigo)}</span> <span class="mt">· ${extra.map(x => o && x === `Ordem ${numOt(o)}` ? `<a href="#" onclick="event.preventDefault();closeSheet();openOt('${o.id}')">${esc(x)}</a>` : esc(x)).join(" · ")}</span></span><span class="dt">${fmtDate(m.data).slice(0, 5)}</span>${m.tipo !== "servico" ? `<button class="mvx" data-label="✕" onclick="event.stopPropagation();armDelete(this,()=>delMov(${m.id}).then(drawMovs))" aria-label="Apagar">✕</button>` : `<span style="width:22px"></span>`}</div>`;
+  return `<div class="mvl"><span class="q">${sinal}${numTxt(Number(m.qtd))}</span><span class="tx"><span class="n">${esc((S.mat[m.codigo] || {}).nome || m.codigo)}</span> <span class="mt">· ${extra.map(x => o && x === `Ordem ${numOt(o)}` ? `<a href="#" onclick="event.preventDefault();closeSheet();openOt('${o.id}')">${esc(x)}</a>` : esc(x)).join(" · ")}</span></span><span class="dt">${fmtDate(m.data).slice(0, 5)}</span>${MOV_FOLHA.includes(m.tipo) ? `<button class="mvx mvp" onclick="event.stopPropagation();printMovFolha(${m.id})" aria-label="Imprimir folha para assinar" title="Imprimir folha para assinar"><i class=ico-print></i></button>` : ""}${m.tipo !== "servico" ? `<button class="mvx" data-label="✕" onclick="event.stopPropagation();armDelete(this,()=>delMov(${m.id}).then(drawMovs))" aria-label="Apagar">✕</button>` : `<span style="width:22px"></span>`}</div>`;
 }
 let stkMovN = 60;
 const LOC_ABR = id => { const l = S.stk.locais[id]; return l ? locCurto(l) : id; };
@@ -4683,7 +4683,7 @@ function addMovLine(tipo){
   let p = null; if(tipo === "compra" && val("mv_preco")){ p = parsePrice(val("mv_preco")); if(p === null){ toast("Preço inválido."); return; } }
   movLines.push({ c, q, p }); $("#mv_qtd").value = ""; if($("#mv_preco")) $("#mv_preco").value = ""; $("#mv_art").value = ""; mpkSync(); drawMovLines();
 }
-async function saveMov(tipo){
+async function saveMov(tipo, imprimir){
   if(val("mv_qtd")) addMovLine(tipo);
   if(!movLines.length){ toast("Acrescente pelo menos um artigo."); return; }
   let origem = null, destino = null;
@@ -4698,19 +4698,46 @@ async function saveMov(tipo){
     const falta = Object.entries(sai).filter(([c, q]) => ((Q0[origem] || {})[c] || 0) - q < 0);
     const chave = origem + "|" + JSON.stringify(sai);
     if(falta.length && MV_NEG_OK !== chave){
-      MV_NEG_OK = chave; const btn = $("#mv_btn"); if(btn) btn.textContent = "Guardar na mesma";
+      MV_NEG_OK = chave; const btn = $(MOV_FOLHA.includes(tipo) && !imprimir ? "#mv_so" : "#mv_btn"); if(btn) btn.textContent = "Guardar na mesma";
       const av = $("#mv_neg") || (() => { const d = document.createElement("div"); d.id = "mv_neg"; d.className = "note"; d.style.marginTop = "10px"; const f = $(".ofoot"); if(f) f.before(d); return d; })();
       av.innerHTML = "<b>Atenção:</b> " + falta.map(([c, q]) => `só há ${numTxt((Q0[origem] || {})[c] || 0)} de ${esc((S.mat[c] || {}).nome || c)} em ${esc(locNome(origem))} (sai ${numTxt(q)})`).join("; ") + ". Se o material existe, falta registar a entrada. Toque em «Guardar na mesma» para continuar.";
       return;
     }
   }
   MV_NEG_OK = "";
-  const base = { tipo, data: val("mv_data") || today(), origem, destino, fornecedor: val("mv_forn"), documento: val("mv_doc"), obs: val("mv_obs") };
+  const quem = MOV_FOLHA.includes(tipo) ? val("mv_quem") : "";
+  const base = { tipo, data: val("mv_data") || today(), origem, destino, fornecedor: val("mv_forn"), documento: quem ? MOV_LEVA + quem : val("mv_doc"), obs: val("mv_obs") };
   const rows = movLines.map(x => ({ ...base, codigo: x.c, qtd: x.q, preco: x.p }));
-  const { data, error } = await sb.from("stock_mov").insert(rows).select(); if(error) return writeErr(error);
+  const bts = document.querySelectorAll("#mv_btn,#mv_so"); bts.forEach(b => b.disabled = true);   // um segundo toque não regista duas vezes
+  const { data, error } = await sb.from("stock_mov").insert(rows).select(); if(error){ bts.forEach(b => b.disabled = false); return writeErr(error); }
   S.stk.mov.push(...(data || []).map(fromRow));
   if(origem){ const Q = stockQty(); const neg = movLines.filter(x => ((Q[origem] || {})[x.c] || 0) < 0); if(neg.length) toast("Atenção: " + locNome(origem) + " ficou com stock negativo em " + neg.map(x => (S.mat[x.c] || {}).nome).join(", ")); else toast("Guardado."); } else toast("Guardado.");
   closeSheet(); render();
+  if(imprimir) await printHtml(movFolhaHtml(rows.map(x => fromRow({ ...x, criado_por: ME }))));
+}
+/* ---------- folha para assinar: o material que alguém leva (carga ou transferência) ---------- */
+const MOV_FOLHA = ["carga", "transferencia"], MOV_LEVA = "Leva: ";   // o nome de quem leva fica no campo documento do movimento
+// sugere o técnico da carrinha de destino (o Armazém C5 é o da Carrinha 5); não mexe num nome já escolhido à mão
+function mvQuemAuto(){
+  const q = $("#mv_quem"); if(!q || (q.value && q.value !== q.dataset.auto)) return;
+  const d = val("mv_dest"); const l = S.stk.locais[d === "c5arm" ? "car5" : d];
+  q.value = q.dataset.auto = l && l.tecnico ? nm(l.tecnico) : "";
+}
+function movFolhaHtml(L){
+  const m = L[0]; const quem = [...new Set(L.map(x => x.documento || "").filter(d => d.startsWith(MOV_LEVA)).map(d => d.slice(MOV_LEVA.length)))].join(", ");
+  const obs = [...new Set(L.map(x => x.obs).filter(Boolean))].join(" · ");
+  return `<div class="pr a5 fit1"><div class="rq-tit">ENTREGA DE MATERIAL</div><div class="rq-sub">${fmtDate(m.data)}</div>
+    <table class="rq-kv"><tr><td class="k">Sai de</td><td>${esc(locNome(m.origem))}</td><td class="k">Para</td><td>${esc(locNome(m.destino))}</td></tr></table>
+    <table class="rq-t"><thead><tr><th class="l">Cód. artigo</th><th class="l">Descrição</th><th>Quantidade</th></tr></thead>
+      <tbody>${L.map(x => `<tr><td class="l cod">${esc(x.codigo)}</td><td class="l">${esc((S.mat[x.codigo] || {}).nome || x.codigo)}</td><td class="b">${numTxt(Number(x.qtd))}</td></tr>`).join("")}</tbody></table>
+    ${obs ? `<div class="rq-obs"><b>Observações:</b> ${esc(obs)}</div>` : ""}
+    <div class="rq-ass" style="margin-top:16mm"><div>Quem entregou${m.criadoPor ? "<br>" + esc(nm(m.criadoPor)) : ""}</div><div>Quem recebeu${quem ? "<br>" + esc(quem) : ""}</div></div></div>`;
+}
+// reimprimir: junta o que foi registado para o mesmo sítio com menos de 30 minutos de diferença (às vezes a mesma entrega é registada em duas vezes)
+async function printMovFolha(id){
+  const m = S.stk.mov.find(x => x.id === id); if(!m) return;
+  const L = S.stk.mov.filter(x => Math.abs(new Date(x.criadoEm) - new Date(m.criadoEm)) < 18e5 && x.tipo === m.tipo && x.origem === m.origem && x.destino === m.destino && x.data === m.data).sort((a, b) => a.id - b.id);
+  await printHtml(movFolhaHtml(L));
 }
 /* ---------- Requisição semanal de material: o que cada carrinha gastou na semana, para repor à segunda ---------- */
 let rqIni = "", rqCar = "", rqEnt = {};
@@ -5413,10 +5440,12 @@ function openMovNovo(tipo, codigo){
   let topo = "";
   if(tipo === "compra") topo = ft(box("Fornecedor", `<input id="mv_forn" list="dl_forn" placeholder="Opcional">${dlFornMov()}`), box("Entra em", `<select id="mv_dest" onchange="drawMovLines()">${opts(arm, "principal")}</select>`))
     + `<label class="f"><span>Documento / fatura</span><input id="mv_doc" placeholder="Opcional"></label>`;
-  if(tipo === "carga") topo = ft(box("Sai de", `<select id="mv_orig" onchange="drawMovLines()">${opts(arm, "principal")}</select>`), box("Para a carrinha", `<select id="mv_dest" onchange="if(this.value==='car5')document.getElementById('mv_orig').value='c5arm'; else if(document.getElementById('mv_orig').value==='c5arm')document.getElementById('mv_orig').value='principal';drawMovLines()">${opts(car)}</select>`))
+  if(tipo === "carga") topo = ft(box("Sai de", `<select id="mv_orig" onchange="drawMovLines()">${opts(arm, "principal")}</select>`), box("Para a carrinha", `<select id="mv_dest" onchange="if(this.value==='car5')document.getElementById('mv_orig').value='c5arm'; else if(document.getElementById('mv_orig').value==='c5arm')document.getElementById('mv_orig').value='principal';mvQuemAuto();drawMovLines()">${opts(car)}</select>`))
     + `<div class="mini" style="margin-top:-4px">A Carrinha 5 abastece-se a partir do Armazém C5.</div>`;
   if(tipo === "devolucao") topo = ft(box("Da carrinha", `<select id="mv_orig" onchange="drawMovLines()">${opts(car)}</select>`), box("Volta para", `<select id="mv_dest">${opts(arm, "principal")}</select>`));
-  if(tipo === "transferencia") topo = ft(box("De", `<select id="mv_orig" onchange="drawMovLines()">${opts(locs, "principal")}</select>`), box("Para", `<select id="mv_dest">${opts(locs, "c5arm")}</select>`));
+  if(tipo === "transferencia") topo = ft(box("De", `<select id="mv_orig" onchange="drawMovLines()">${opts(locs, "principal")}</select>`), box("Para", `<select id="mv_dest" onchange="mvQuemAuto()">${opts(locs, "c5arm")}</select>`));
+  const folha = MOV_FOLHA.includes(tipo);
+  if(folha) topo += `<label class="f"><span>Quem leva (assina a folha)</span><input id="mv_quem" list="dl_quem" data-ext="1" placeholder="Opcional">${dlQuem()}</label>`;
   if(tipo === "ajuste") topo = `<div class="ft">${box("Local", `<select id="mv_loc" onchange="drawMovLines()">${opts(locs, "principal")}</select>`)}${box("Ajuste", `<select id="mv_sinal"><option value="+">+ Acrescentar</option><option value="-">− Retirar</option></select>`)}</div>`;
   const tit = { compra: "Compra / entrada", carga: "Carga para carrinha", devolucao: "Devolução ao armazém", transferencia: "Transferência", ajuste: "Ajuste de stock" }[tipo];
   const lab = { compra: "Registar compra", carga: "Registar carga", devolucao: "Registar devolução", transferencia: "Registar transferência", ajuste: "Registar ajuste" }[tipo];
@@ -5426,7 +5455,8 @@ function openMovNovo(tipo, codigo){
     ${matPicker("mv_art", "mvJuntar()", true, { semOutro: true })}
     <div id="mv_lines" style="margin-top:8px"></div>
     <label class="f" style="margin-top:10px"><span>Observações</span><input id="mv_obs" placeholder="${tipo === "ajuste" ? "Motivo (ex.: contagem, partido) *" : "Opcional"}"></label>
-    <div class="ofoot"><button class="btn" onclick="closeSheet()">Cancelar</button><button class="btn pri" id="mv_btn" data-l="${lab}" onclick="saveMov('${tipo}')">${lab}</button></div>`);
+    <div class="ofoot">${folha ? `<button class="btn" id="mv_so" onclick="saveMov('${tipo}')">Só registar</button><button class="btn pri" id="mv_btn" data-l="Registar e imprimir" onclick="saveMov('${tipo}',true)">Registar e imprimir</button>` : `<button class="btn" onclick="closeSheet()">Cancelar</button><button class="btn pri" id="mv_btn" data-l="${lab}" onclick="saveMov('${tipo}')">${lab}</button>`}</div>`);
+  if(folha) mvQuemAuto();
   drawMovLines();
 }
 
@@ -5887,7 +5917,7 @@ function dadosPanelNovo(){
     <div class="mini">O Supabase suspende projetos gratuitos sem uso durante uma semana — em férias, abra a app pelo menos uma vez por semana.</div>`;
 }
 
-Object.assign(window, { repDesenhar, repJuntar, repOutra, concEscolhe, concMudar, folhaExcelSemana, folhaExcelPeriodo, descFolha, setRondaOn, rvAgora, rvAddPart, rvTirar, rvGuardar, rvServico, rvCompleta, openRondas, rondaAbrir, rondaServico, openRonda, rondaMarca, rondaFiltrar, rondaGuardar, rondaImprimir, devolverExcesso, openAvisos, setTema, setVePrev, raImprimir, openResumoAno, printResumoAno, pnPasso, ccComecei, ccPausa, ccRetomar, ccTerminei, tempoRapido, openFatTec, fatPasso, fatAtualizar, setVeFat, printFat, pTog, dcSet, dcOutra, dcAbrir, dcMud, qStep, chipPick, zVer, mvJuntar, mvQ, mvQset, mvPreco, ftFiltro, rqResumo, rqVer, bSemana, notifsTodasLidas, rcConta, hAgora, openCondoFiltro, cf2Lista, openOrdensMais, openPrintMenu, otSecToggle, agLimparArm, openOt, openFolhaOc, focFechar, focNaoE, setSemCusto, setAcomp, openEqSec, openPainelCondo, openTile, updOt, ctPrintLoc, openLocStock, openStockTudo, openMovs, mvSet, mvMais, openRegContagem, rcSet, rcRever, rcGuardar, openContagem, ctTog, ctSet, printContagem, rqVoltar, openLotacao, guardarLotacao, mrSemana, openMinhaReq, printMinhaReq, openRequisicao, entregarRequisicao, printRequisicao, rqMudar, rqSemana, rqSet, cdmPor, agTec, agSugerir, agLimpar, agSemana, agSel, agPor, agCelula, agTirar, agDrop, agNaoAbrir, agNaoGuardar, agMarcar, agMarcarTipo, agMarcarGuardar, agMarcarTirar, condoSync, condoAbrir, avalAbrir, pedirOrc, setOrc, orcAprovar, orcRecusarAbrir, orcRecusar, fhModo, fhTog, fhDia, fhApagarSel, ftProcurar, jtAbrir, fecharTratada, openFecharTratadas, ftDesenhar, ftUma, ftTodas, ftFechar, markNotifsRead, batchUma, batchGrupo, batchTodas, go, tarefaRapida, setFolhaVer, printSemana, printPeriodo, fecharFolha, abrirFolha, openHora, hTot, guardarHora, apagarHora, openFolha, printFolha, openDeclaracao, printDeclaracao, setFolhaHoras, fhMover, mpkAbrir, mpkLista, mpkEscolher, geoInfo, geoAqui, guardarAqui, detetarPredio, mudarLocalMeteo, procLocalMeteo, escolherLocalMeteo, usarLocalizacaoMeteo, togAlmoco, mudarForn, procCondoF, sugMat, verPredio, openResumos, svcTab, setSoRegMat, poeServico, cdmVoltar, naoTerminado, setFalta, horaDia, limparHoras, tirarDia, maisDia, twDiasMud, onTempo, ajudaNotificacoes, origemEntrega, verAcessos, abrirAcessos, escolherCondo, setOculto, openDesativar, desativarPassar, setZonaResp, passarZona, atribuirPorZona, armMat, togMat, onGrpSel, mudarGrupo, empresaTexto, empresaGuardar, empresaLogo, openEntrega, apagarEntrega, confirmarApagarEntrega, guiaPronta, render, renderListOnly, openSheet, closeSheet, armDelete, filterCondoSel, onCondoChange,
+Object.assign(window, { mvQuemAuto, printMovFolha, repDesenhar, repJuntar, repOutra, concEscolhe, concMudar, folhaExcelSemana, folhaExcelPeriodo, descFolha, setRondaOn, rvAgora, rvAddPart, rvTirar, rvGuardar, rvServico, rvCompleta, openRondas, rondaAbrir, rondaServico, openRonda, rondaMarca, rondaFiltrar, rondaGuardar, rondaImprimir, devolverExcesso, openAvisos, setTema, setVePrev, raImprimir, openResumoAno, printResumoAno, pnPasso, ccComecei, ccPausa, ccRetomar, ccTerminei, tempoRapido, openFatTec, fatPasso, fatAtualizar, setVeFat, printFat, pTog, dcSet, dcOutra, dcAbrir, dcMud, qStep, chipPick, zVer, mvJuntar, mvQ, mvQset, mvPreco, ftFiltro, rqResumo, rqVer, bSemana, notifsTodasLidas, rcConta, hAgora, openCondoFiltro, cf2Lista, openOrdensMais, openPrintMenu, otSecToggle, agLimparArm, openOt, openFolhaOc, focFechar, focNaoE, setSemCusto, setAcomp, openEqSec, openPainelCondo, openTile, updOt, ctPrintLoc, openLocStock, openStockTudo, openMovs, mvSet, mvMais, openRegContagem, rcSet, rcRever, rcGuardar, openContagem, ctTog, ctSet, printContagem, rqVoltar, openLotacao, guardarLotacao, mrSemana, openMinhaReq, printMinhaReq, openRequisicao, entregarRequisicao, printRequisicao, rqMudar, rqSemana, rqSet, cdmPor, agTec, agSugerir, agLimpar, agSemana, agSel, agPor, agCelula, agTirar, agDrop, agNaoAbrir, agNaoGuardar, agMarcar, agMarcarTipo, agMarcarGuardar, agMarcarTirar, condoSync, condoAbrir, avalAbrir, pedirOrc, setOrc, orcAprovar, orcRecusarAbrir, orcRecusar, fhModo, fhTog, fhDia, fhApagarSel, ftProcurar, jtAbrir, fecharTratada, openFecharTratadas, ftDesenhar, ftUma, ftTodas, ftFechar, markNotifsRead, batchUma, batchGrupo, batchTodas, go, tarefaRapida, setFolhaVer, printSemana, printPeriodo, fecharFolha, abrirFolha, openHora, hTot, guardarHora, apagarHora, openFolha, printFolha, openDeclaracao, printDeclaracao, setFolhaHoras, fhMover, mpkAbrir, mpkLista, mpkEscolher, geoInfo, geoAqui, guardarAqui, detetarPredio, mudarLocalMeteo, procLocalMeteo, escolherLocalMeteo, usarLocalizacaoMeteo, togAlmoco, mudarForn, procCondoF, sugMat, verPredio, openResumos, svcTab, setSoRegMat, poeServico, cdmVoltar, naoTerminado, setFalta, horaDia, limparHoras, tirarDia, maisDia, twDiasMud, onTempo, ajudaNotificacoes, origemEntrega, verAcessos, abrirAcessos, escolherCondo, setOculto, openDesativar, desativarPassar, setZonaResp, passarZona, atribuirPorZona, armMat, togMat, onGrpSel, mudarGrupo, empresaTexto, empresaGuardar, empresaLogo, openEntrega, apagarEntrega, confirmarApagarEntrega, guiaPronta, render, renderListOnly, openSheet, closeSheet, armDelete, filterCondoSel, onCondoChange,
   doLogin, logout, enablePush, openPerfil, openPerfilDados, openPerfilAss, openPerfilPw, savePerfil, changePw, newUser, createUser, openPessoa, savePessoa, resetPw, setAtivo, copyText,
   exportJSON, exportCSV, openNotifs, editCondo, saveCondo, delCondo, openCondo, editEquip, saveEquip, delEquip, openEquip,
   editPlan, savePlan, openPlan, genFromPlan, editOt, saveOt, assignOt, setEstado, toggleCk, addPart, rmPart, onNotes, onTempo,
