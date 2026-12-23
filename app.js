@@ -1631,7 +1631,10 @@ const techOptions = sel => `<option value="">— Por atribuir —</option>` + pe
 const fracK = f => String(f || "").trim().replace(/^(cave|garagem|-\d)/i, "0$1").replace(/^r\s*\/?\s*c\b/i, "00");
 const cdmOpts = (cid, sel) => { const lst = Object.values(S.cdm).filter(x => x.condoId === cid && (x.fracao || x.nome))
     .sort((a, b) => (a.fracao ? 0 : 1) - (b.fracao ? 0 : 1) || fracK(a.fracao).localeCompare(fracK(b.fracao), "pt", {numeric:true}) || (a.nome || "").localeCompare(b.nome || "", "pt"));
-  return lst.length ? `<option value="">— Escolher condómino —</option>` + lst.map(x => `<option value="${x.id}"${x.id === sel ? " selected" : ""}>${esc([x.fracao, x.nome].filter(Boolean).join(" — "))}</option>`).join("") : ""; };
+  // escritório: pode acrescentar quem falta e vê logo quem não tem telemóvel para o SMS
+  const sem = IS_ADMIN && SMS_ON();
+  return lst.length || (IS_ADMIN && cid) ? `<option value="">— Escolher condómino —</option>` + (IS_ADMIN ? `<option value="+">+ Não está na lista — acrescentar</option>` : "")
+    + lst.map(x => `<option value="${x.id}"${x.id === sel ? " selected" : ""}>${esc([x.fracao, x.nome].filter(Boolean).join(" — "))}${sem && !smsMovel(x.telefone) ? " (sem telemóvel)" : ""}</option>`).join("") : ""; };
 function cdmPor(id){
   const x = S.cdm[id]; if(!x) return;
   const inp = $("#f_zona"); if(inp){ if(x.fracao){ inp.value = x.fracao; inp.dataset.auto = x.fracao; } else if(inp.dataset.auto && inp.value === inp.dataset.auto){ inp.value = ""; inp.dataset.auto = ""; } }
@@ -1650,15 +1653,39 @@ const smsNum = n => String(n || "").replace(/(...)(...)(...)/, "$1 $2 $3");
 // nova ocorrência / editar: o que acontece com o condómino escolhido em "Quem reportou"
 function smsInfo(cdm, ligado, oid){
   const b = $("#f_sms"); if(!b) return; const x = S.cdm[cdm], o = oid ? S.ots[oid] : null;
+  if(cdm === "+"){ b.innerHTML = `<div class="rep" style="font-size:13.5px"><b>Acrescentar à lista deste prédio</b>
+    <div class="grid2" style="margin-top:8px"><label class="f"><span>Nome *</span><input id="f_knome"></label><label class="f"><span>Fração</span><input id="f_kfr" placeholder="Ex.: 1º Esq Frt"></label></div>
+    <label class="f"><span>Telemóvel</span><input id="f_ktel" type="tel" inputmode="tel"></label>
+    <div class="actions" style="margin:0"><span class="sp"></span><button type="button" class="btn sm" onclick="cdmNovo('${esc(oid || "")}')">Guardar na lista</button></div></div>`; return; }
   if(!x || !SMS_ON() || (o && (o.smsPode === false || o.estado === "concluida"))){ b.innerHTML = ""; return; }
   const t = smsMovel(x.telefone);
   b.innerHTML = t ? `<div class="pf-list" style="margin-bottom:12px"><label class="otog"><span class=t><b>Avisar por SMS quando fechar</b><small>${esc(x.nome || x.fracao)} · ${smsNum(t)}</small></span><input type="checkbox" id="f_smson" ${ligado === false ? "" : "checked"}></label></div>`
     : `<div class="rep am" style="font-size:13.5px"><b>Sem telemóvel na ficha</b> — não recebe SMS.<div style="display:flex;gap:8px;margin-top:8px"><input id="f_smstel" type="tel" inputmode="tel" placeholder="Telemóvel" aria-label="Telemóvel do condómino" style="flex:1;min-width:0"><button type="button" class="btn sm" onclick="smsTel('${esc(cdm)}','${esc(oid || "")}')">Guardar na ficha</button></div></div>`;
 }
+const comMovel = (x, t) => ({ ...x, telefone: [smsNum(t), x.telefone].filter(Boolean).join(" / ") });
 function smsTel(cdm, oid){
-  const x = S.cdm[cdm], t = smsMovel(val("f_smstel")); if(!x) return;
-  if(!t){ toast("Escreva um telemóvel com 9 algarismos."); return; }
-  put("cdm", { ...x, telefone: [smsNum(t), x.telefone].filter(Boolean).join(" / ") }, true); smsInfo(cdm, true, oid); toast("Telemóvel guardado na ficha.");
+  const x = S.cdm[cdm], t = smsMovel(val("f_smstel")); if(!x) return false;
+  if(!t){ toast("Escreva um telemóvel com 9 algarismos."); return false; }
+  put("cdm", comMovel(x, t), true); cdmEscolher(cdm, oid); toast("Telemóvel guardado na ficha."); return true;
+}
+// refaz a lista de "Quem reportou" com esta pessoa escolhida
+function cdmEscolher(id, oid){ const s = $("#f_cdm"); if(s) s.innerHTML = cdmOpts(val("f_condo"), id); smsInfo(id, true, oid); }
+// "Não está na lista": cria a ficha no prédio (ou usa a que já existe com o mesmo nome e fração) e escolhe-a
+function cdmNovo(oid){
+  const condoId = val("f_condo"), nome = val("f_knome"), fracao = val("f_kfr"), tel = val("f_ktel"), t = smsMovel(tel), n = v => norm(String(v || "").trim());
+  if(!condoId) return false;
+  if(!nome){ toast("Indique o nome de quem reportou."); return false; }
+  if(tel && !t && tel.replace(/\D/g, "").length < 9){ toast("O número não está completo."); return false; }
+  let x = Object.values(S.cdm).find(k => k.condoId === condoId && n(k.nome) === n(nome) && n(k.fracao) === n(fracao));
+  if(x){ if(t && !smsMovel(x.telefone)) put("cdm", x = comMovel(x, t), true); }
+  else put("cdm", x = { id: newId(), condoId, fracao, nome, telefone: t ? smsNum(t) : tel, email: "", notas: "Acrescentado por " + nm(ME) + " em " + fmtDate(today()) }, true);
+  cdmEscolher(x.id, oid); cdmPor(x.id); toast("Guardado na lista do prédio."); return true;
+}
+// ao criar ou guardar a ordem: não perder o que ficou escrito sem carregar em "Guardar" (false = falta corrigir)
+function cdmPendente(oid){
+  const s = $("#f_cdm"); if(!IS_ADMIN || !s) return true;
+  if(s.value === "+"){ if(val("f_knome") || val("f_kfr") || val("f_ktel")) return cdmNovo(oid); const o = S.ots[oid] || {}; s.value = o.cdmId || ""; smsInfo(o.cdmId, o.smsAvisar, oid); return true; }
+  return $("#f_smstel") && val("f_smstel") ? smsTel(s.value, oid) : true;
 }
 // ficha da ordem fechada: o SMS que vai sair, ou o que aconteceu com ele
 const SMSF = {}; let sheetOrdem = "";
@@ -3168,9 +3195,10 @@ function repDesenhar(){
 }
 // "É a mesma": junta a queixa à ordem que já existe, em vez de criar outra
 function repJuntar(id){
-  const o = S.ots[id]; if(!o) return; const n = repNovo(), sol = val("f_sol");
+  const o = S.ots[id]; if(!o) return; const n = repNovo();
   const txt = [n.titulo, n.descricao].filter(Boolean).join(" — ").replace(/\s*\n\s*/g, " · ");
   if(!txt){ toast("Escreva primeiro o que é, para juntar a queixa a esta ordem."); const t = $("#f_tit"); if(t) t.focus(); return; }
+  if(!cdmPendente("")) return; const sol = val("f_sol");
   const linha = `Nova queixa em ${fmtDate(today())} (${nm(ME)}): ${txt}${sol ? ` — pedido por ${sol}` : ""}`;
   // se a ordem ainda não tinha quem reportou, o aviso por SMS fica para este condómino
   const k = val("f_cdm"), sms = $("#f_smson"); const quem = k && !o.cdmId && o.smsPode !== false ? { cdmId: k, smsAvisar: !!(sms && sms.checked) } : {};
@@ -3191,6 +3219,7 @@ function saveOt(id){
   const titulo = val("f_tit"), condoId = val("f_condo");
   if(!titulo || !condoId){ toast("Preencha o título e o condomínio."); return; }
   if(!id && IS_ADMIN && repPergunta()) return;
+  if(!cdmPendente(id)) return;
   let equipId = val("f_eq"); if(equipId && (S.equip[equipId]||{}).condoId !== condoId) equipId = "";
   const prev = id ? S.ots[id] : null;
   const old = new Map((prev && prev.checklist || []).map(c => [c.t, c.ok]));
@@ -6034,7 +6063,7 @@ function dadosPanelNovo(){
     <div class="mini">O Supabase suspende projetos gratuitos sem uso durante uma semana — em férias, abra a app pelo menos uma vez por semana.</div>`;
 }
 
-Object.assign(window, { smsLer, smsInfo, smsTel, smsCancelar, openSms, smsLigar, smsTeste, smsChave, avisoFechar, mvQuemAuto, printMovFolha, repDesenhar, repJuntar, repOutra, concEscolhe, concMudar, folhaExcelSemana, folhaExcelPeriodo, descFolha, setRondaOn, rvAgora, rvAddPart, rvTirar, rvGuardar, rvServico, rvCompleta, openRondas, rondaAbrir, rondaServico, openRonda, rondaMarca, rondaFiltrar, rondaGuardar, rondaImprimir, devolverExcesso, openAvisos, setTema, setVePrev, raImprimir, openResumoAno, printResumoAno, pnPasso, ccComecei, ccPausa, ccRetomar, ccTerminei, tempoRapido, openFatTec, fatPasso, fatAtualizar, setVeFat, printFat, pTog, dcSet, dcOutra, dcAbrir, dcMud, qStep, chipPick, zVer, mvJuntar, mvQ, mvQset, mvPreco, ftFiltro, rqResumo, rqVer, bSemana, notifsTodasLidas, rcConta, hAgora, openCondoFiltro, cf2Lista, openOrdensMais, openPrintMenu, otSecToggle, agLimparArm, openOt, openFolhaOc, focFechar, focNaoE, setSemCusto, setAcomp, openEqSec, openPainelCondo, openTile, updOt, ctPrintLoc, openLocStock, openStockTudo, openMovs, mvSet, mvMais, openRegContagem, rcSet, rcRever, rcGuardar, openContagem, ctTog, ctSet, printContagem, rqVoltar, openLotacao, guardarLotacao, mrSemana, openMinhaReq, printMinhaReq, openRequisicao, entregarRequisicao, printRequisicao, rqMudar, rqSemana, rqSet, cdmPor, agTec, agSugerir, agLimpar, agSemana, agSel, agPor, agCelula, agTirar, agDrop, agNaoAbrir, agNaoGuardar, agMarcar, agMarcarTipo, agMarcarGuardar, agMarcarTirar, condoSync, condoAbrir, avalAbrir, pedirOrc, setOrc, orcAprovar, orcRecusarAbrir, orcRecusar, fhModo, fhTog, fhDia, fhApagarSel, ftProcurar, jtAbrir, fecharTratada, openFecharTratadas, ftDesenhar, ftUma, ftTodas, ftFechar, markNotifsRead, batchUma, batchGrupo, batchTodas, go, tarefaRapida, setFolhaVer, printSemana, printPeriodo, fecharFolha, abrirFolha, openHora, hTot, guardarHora, apagarHora, openFolha, printFolha, openDeclaracao, printDeclaracao, setFolhaHoras, fhMover, mpkAbrir, mpkLista, mpkEscolher, geoInfo, geoAqui, guardarAqui, detetarPredio, mudarLocalMeteo, procLocalMeteo, escolherLocalMeteo, usarLocalizacaoMeteo, togAlmoco, mudarForn, procCondoF, sugMat, verPredio, openResumos, svcTab, setSoRegMat, poeServico, cdmVoltar, naoTerminado, setFalta, horaDia, limparHoras, tirarDia, maisDia, twDiasMud, onTempo, ajudaNotificacoes, origemEntrega, verAcessos, abrirAcessos, escolherCondo, setOculto, openDesativar, desativarPassar, setZonaResp, passarZona, atribuirPorZona, armMat, togMat, onGrpSel, mudarGrupo, empresaTexto, empresaGuardar, empresaLogo, openEntrega, apagarEntrega, confirmarApagarEntrega, guiaPronta, render, renderListOnly, openSheet, closeSheet, armDelete, filterCondoSel, onCondoChange,
+Object.assign(window, { smsLer, smsInfo, smsTel, cdmNovo, smsCancelar, openSms, smsLigar, smsTeste, smsChave, avisoFechar, mvQuemAuto, printMovFolha, repDesenhar, repJuntar, repOutra, concEscolhe, concMudar, folhaExcelSemana, folhaExcelPeriodo, descFolha, setRondaOn, rvAgora, rvAddPart, rvTirar, rvGuardar, rvServico, rvCompleta, openRondas, rondaAbrir, rondaServico, openRonda, rondaMarca, rondaFiltrar, rondaGuardar, rondaImprimir, devolverExcesso, openAvisos, setTema, setVePrev, raImprimir, openResumoAno, printResumoAno, pnPasso, ccComecei, ccPausa, ccRetomar, ccTerminei, tempoRapido, openFatTec, fatPasso, fatAtualizar, setVeFat, printFat, pTog, dcSet, dcOutra, dcAbrir, dcMud, qStep, chipPick, zVer, mvJuntar, mvQ, mvQset, mvPreco, ftFiltro, rqResumo, rqVer, bSemana, notifsTodasLidas, rcConta, hAgora, openCondoFiltro, cf2Lista, openOrdensMais, openPrintMenu, otSecToggle, agLimparArm, openOt, openFolhaOc, focFechar, focNaoE, setSemCusto, setAcomp, openEqSec, openPainelCondo, openTile, updOt, ctPrintLoc, openLocStock, openStockTudo, openMovs, mvSet, mvMais, openRegContagem, rcSet, rcRever, rcGuardar, openContagem, ctTog, ctSet, printContagem, rqVoltar, openLotacao, guardarLotacao, mrSemana, openMinhaReq, printMinhaReq, openRequisicao, entregarRequisicao, printRequisicao, rqMudar, rqSemana, rqSet, cdmPor, agTec, agSugerir, agLimpar, agSemana, agSel, agPor, agCelula, agTirar, agDrop, agNaoAbrir, agNaoGuardar, agMarcar, agMarcarTipo, agMarcarGuardar, agMarcarTirar, condoSync, condoAbrir, avalAbrir, pedirOrc, setOrc, orcAprovar, orcRecusarAbrir, orcRecusar, fhModo, fhTog, fhDia, fhApagarSel, ftProcurar, jtAbrir, fecharTratada, openFecharTratadas, ftDesenhar, ftUma, ftTodas, ftFechar, markNotifsRead, batchUma, batchGrupo, batchTodas, go, tarefaRapida, setFolhaVer, printSemana, printPeriodo, fecharFolha, abrirFolha, openHora, hTot, guardarHora, apagarHora, openFolha, printFolha, openDeclaracao, printDeclaracao, setFolhaHoras, fhMover, mpkAbrir, mpkLista, mpkEscolher, geoInfo, geoAqui, guardarAqui, detetarPredio, mudarLocalMeteo, procLocalMeteo, escolherLocalMeteo, usarLocalizacaoMeteo, togAlmoco, mudarForn, procCondoF, sugMat, verPredio, openResumos, svcTab, setSoRegMat, poeServico, cdmVoltar, naoTerminado, setFalta, horaDia, limparHoras, tirarDia, maisDia, twDiasMud, onTempo, ajudaNotificacoes, origemEntrega, verAcessos, abrirAcessos, escolherCondo, setOculto, openDesativar, desativarPassar, setZonaResp, passarZona, atribuirPorZona, armMat, togMat, onGrpSel, mudarGrupo, empresaTexto, empresaGuardar, empresaLogo, openEntrega, apagarEntrega, confirmarApagarEntrega, guiaPronta, render, renderListOnly, openSheet, closeSheet, armDelete, filterCondoSel, onCondoChange,
   doLogin, logout, enablePush, openPerfil, openPerfilDados, openPerfilAss, openPerfilPw, savePerfil, changePw, newUser, createUser, openPessoa, savePessoa, resetPw, setAtivo, copyText,
   exportJSON, exportCSV, openNotifs, editCondo, saveCondo, delCondo, openCondo, editEquip, saveEquip, delEquip, openEquip,
   editPlan, savePlan, openPlan, genFromPlan, editOt, saveOt, assignOt, setEstado, toggleCk, addPart, rmPart, onNotes, onTempo,

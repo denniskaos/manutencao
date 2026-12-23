@@ -112,6 +112,17 @@ const DATAS = (process.env.DATAS || "2026-12-17T10:30:00Z,2027-01-20T10:30:00Z")
           const o = W("ordens").pop(); q.push(["grava quem reportou", o.cdm_id === "m0_1" && o.sms_avisar === true]);
           editOt(o.id); q.push(["continua ao editar", $("#f_cdm").value === "m0_1" && $("#f_smson").checked]); $("#f_smson").checked = false; saveOt(o.id); await esp(150);
           q.push(["desligar grava", W("ordens").pop().sms_avisar === false]);
+          const cria = async t => { $("#f_tit").value = t; saveOt(""); if($("#rep_conf .rep-o")) $("#rep_conf .rep-o").click(); await esp(400); };
+          const semTel = () => [...$("#f_cdm").options].find(x => /sem telemóvel/.test(x.textContent));
+          editOt(null, "c0"); escolhe("+"); const antes = W("ordens").length; $("#f_ktel").value = "912345678"; await cria("Zumbido estranho na cobertura");
+          q.push(["acrescentar sem nome não cria", W("ordens").length === antes]);
+          $("#f_knome").value = "Rosa Nova"; $("#f_kfr").value = "9Z"; await cria("Zumbido estranho na cobertura");
+          const k = W("condominos").pop(), o2 = W("ordens").pop(); q.push(["acrescenta quem falta ao criar", k.nome === "Rosa Nova" && k.condo_id === "c0" && /912 345 678/.test(k.telefone) && o2.cdm_id === k.id && o2.sms_avisar === true && /Rosa Nova/.test(o2.solicitante)]);
+          k.telefone = ""; editCdm(k.id, "c0"); $("#k_tel").value = ""; saveCdm(k.id, "c0"); await esp(400);
+          editOt(null, "c0"); q.push(["lista mostra quem não tem telemóvel", !!semTel() && semTel().value === k.id]);
+          escolhe(k.id); $("#f_smstel").value = "913222111"; await cria("Janela partida no sótão"); const o3 = W("ordens").pop();
+          q.push(["número escrito fica na ficha ao criar", /913 222 111/.test(W("condominos").pop().telefone) && o3.cdm_id === k.id && o3.sms_avisar === true]);
+          editOt(null, "c0"); escolhe("+"); await cria("Cheiro a gás na cave"); q.push(["acrescentar vazio não grava ninguém", !W("ordens").pop().cdm_id]);
           window.__MOCKDB.sms_fila.push({ id: 1, ordem_id: o.id, nome: "Manuel Rocha (B)", numero: "911000777", texto: "TEXTO DO SMS", estado: "espera", enviar_apos: new Date(Date.now() + 18e5).toISOString(), erro: "", criado_em: new Date().toISOString() });
           updOt(o.id, { estado: "concluida", concluida: new Date().toISOString().slice(0, 10) }); await esp(100); openOt(o.id); await esp(300);
           q.push(["mostra o SMS por enviar", /TEXTO DO SMS/.test($("#sheet").innerText) && /Não enviar/.test($("#sheet").innerText)]);
