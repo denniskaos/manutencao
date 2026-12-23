@@ -289,8 +289,8 @@ async function loadAll(uid){
   registarAcesso(); geoIniciar();
   autoReadNotifs();
   const q = new URLSearchParams(location.search).get("ordem");
-  if(q && S.ots[q]){ history.replaceState(null, "", location.pathname); openOt(q); }
-  else if(q && q.startsWith("condo:") && S.condos[q.slice(6)]){ history.replaceState(null, "", location.pathname); openCondo(q.slice(6)); }
+  if(q && S.ots[q]){ history.replaceState(history.state, "", location.pathname); openOt(q); }
+  else if(q && q.startsWith("condo:") && S.condos[q.slice(6)]){ history.replaceState(history.state, "", location.pathname); openCondo(q.slice(6)); }
   checkPushState();
 }
 
@@ -657,9 +657,7 @@ const tabsFor = () => IS_ADMIN
   ? [["inicio","Início"],["ordens","Ordens"],...(minhasAdm() ? [["minhas","As minhas"]] : []),...(PREV_ON() ? [["prev","Preventiva"]] : []),["condos","Condomínios"],...(VE_STOCK() ? [["stock","Stock"]] : []),...(VE_FAT() ? [["fat","Faturação"]] : []),...(VE_PLANO() ? [["plano","Plano"]] : []),["equipa","Equipa"]]
   : [["inicio","Hoje"],["ordens","As minhas"],...(PREV_ON() ? [["prev","Preventiva"]] : []),["condos","Condomínios"]];
 function go(t){
-  if(t !== "inicio" && !tabHist){ try{ history.pushState({ tab: 1 }, ""); tabHist = true; }catch(e){} }
-  else if(t === "inicio" && tabHist){ tabHist = false; histBack(); }
-  tab = t; q = ""; listMax = 50; render(); scroller().scrollTop = 0;
+  tab = t; histAcerta(); q = ""; listMax = 50; render(); scroller().scrollTop = 0;
 }
 function renderNav(){
   if(mode !== "ok"){ $("#nav").innerHTML = ""; return; }
@@ -1538,12 +1536,33 @@ function renderListOnly(){
 
 /* ---------- folha (modal) ---------- */
 let sheetRefresh = null;
-let sheetHist = false, tabHist = false, ignorePop = 0, pendingBack = null;
-function histBack(){ ignorePop++; history.back(); }
+// "Voltar" (botão do Android, gesto do iPhone, seta do browser): fecha a janela aberta; sem janela, volta ao Início; no Início sai da app.
+// Cada nível é uma entrada no histórico, com o número guardado em history.state.n: 1 separador + 1 janela.
+// history.back() só acontece um pouco depois de pedido. Enquanto está a caminho não se mexe no histórico; quando chega, acerta-se de novo.
+// (Antes contava-se à parte: se outro ecrã abrisse nesse instante, recuava-se uma página a mais e a app fechava.)
+let histEspera = 0, histT = null;
+const histN = () => (history.state && history.state.n) || 0;
+const histQuer = () => (tab !== "inicio" ? 1 : 0) + ($("#scrim").classList.contains("open") ? 1 : 0);
+let histTem = histN();
+function histAcerta(){
+  if(histEspera) return;
+  try{ while(histTem < histQuer()){ history.pushState({ n: histTem + 1 }, ""); histTem++; } }catch(e){ return; }
+  clearTimeout(histT); histT = null;
+  // recua só no fim do clique: fechar uma janela para abrir logo outra não mexe no histórico
+  if(histTem > histQuer()) histT = setTimeout(() => {
+    const d = histQuer() - histTem; if(histEspera || d >= 0) return;
+    histEspera = setTimeout(() => { histEspera = 0; histTem = histN(); histAcerta(); }, 1500);   // se o aviso do browser não chegar
+    history.go(d);
+  }, 0);
+}
 window.addEventListener("popstate", () => {
-  if(ignorePop > 0){ ignorePop--; return; }
-  if($("#scrim").classList.contains("open")){ sheetHist = false; hideSheet(); return; }
-  if(tabHist && tab !== "inicio"){ tabHist = false; tab = "inicio"; q = ""; listMax = 50; render(); scroller().scrollTop = 0; }
+  const antes = histTem; histTem = histN();
+  if(histEspera){ clearTimeout(histEspera); histEspera = 0; histAcerta(); return; }
+  if(histTem < antes && histTem < histQuer()){
+    if($("#scrim").classList.contains("open")) hideSheet();
+    else { tab = "inicio"; q = ""; listMax = 50; render(); scroller().scrollTop = 0; }
+  }
+  histAcerta();
 });
 // Quando a ficha aberta se redesenha (chegou uma atualização), não se pode perder o que a pessoa
 // está a escrever: guarda-se o estado dos campos e repõe-se depois.
@@ -1568,14 +1587,12 @@ function reporForm(m){
   try{ condoSync(); }catch(e){}
 }
 function openSheet(title, html, refresh){
-  if(pendingBack){ clearTimeout(pendingBack); pendingBack = null; }
-  else if(!$("#scrim").classList.contains("open") && !sheetHist){ try{ history.pushState({ sheet: 1 }, ""); sheetHist = true; }catch(e){} }
   $("#sheet").innerHTML = `<div class="top"><h4>${title}</h4><button class="x" onclick="closeSheet()" aria-label="Fechar">×</button></div><div class="body">${html}</div>`;
-  $("#scrim").classList.add("open"); $("#sheet").scrollTop = 0;
+  $("#scrim").classList.add("open"); $("#sheet").scrollTop = 0; histAcerta();
   sheetRefresh = refresh ? () => { const m = guardarForm(); const y = $("#sheet").scrollTop; refresh(); reporForm(m); mpkSync(); $("#sheet").scrollTop = y; } : null;
 }
 function hideSheet(){ $("#scrim").classList.remove("open"); sheetRefresh = null; }
-function closeSheet(){ DIAS_RASC = {}; hideSheet(); if(sheetHist && !pendingBack) pendingBack = setTimeout(() => { pendingBack = null; if(sheetHist && !$("#scrim").classList.contains("open")){ sheetHist = false; histBack(); } }, 0); }
+function closeSheet(){ DIAS_RASC = {}; hideSheet(); histAcerta(); }
 $("#scrim").addEventListener("click", e => { if(e.target.id === "scrim") closeSheet(); });
 document.addEventListener("keydown", e => { if(e.key === "Escape") closeSheet(); });
 function armDelete(btn, fn){
@@ -3086,9 +3103,10 @@ function acEntidades(buf){
   if(falta.length) throw new Error("não é a lista de entidades do Gecond");
   const g = (l, k) => k in col ? String(l[col[k]] || "").trim() : "";
   return ls.filter(l => l.length > 3).map(l => {
-    const fim = l.length > cab.length ? l.slice(-2) : [g(l, "data de criacao"), g(l, "data de alteracao")];   // há moradas com um ";" a mais
+    const a = l.length - cab.length;   // há nomes e moradas com um ";" a mais: junta os dois bocados para as outras colunas não andarem para o lado
+    if(a > 0){ const pt = col["permite telefone"], c = pt && !/^(sim|n[aã]o)?$/i.test((l[pt] || "").trim()) || /^(sim|n[aã]o)$/i.test((l[pt + a] || "").trim()) ? col.nome : col.morada ?? col.nome; l.splice(c, a + 1, l.slice(c, c + a + 1).join(" ")); }
     return { nome: acSemSr(g(l, "nome")), chave: acNome(g(l, "nome")), nums: [...new Set([...acNums(g(l, "telemovel")), ...acNums(g(l, "telefone"))])],
-      mails: ["e-mail 1", "e-mail 2", "e-mail 3"].map(k => g(l, k)).filter(Boolean), morada: g(l, "morada").replace(/\s+/g, " "), cp: g(l, "codigo postal"), criada: acData(fim[0]), alterada: acData(fim[1]) };
+      mails: ["e-mail 1", "e-mail 2", "e-mail 3"].map(k => g(l, k)).filter(Boolean), morada: g(l, "morada").replace(/\s+/g, " "), cp: g(l, "codigo postal"), criada: acData(g(l, "data de criacao")), alterada: acData(g(l, "data de alteracao")) };
   }).filter(e => e.chave);
 }
 // Excel antigo (.xls, BIFF8): devolve as células com valor da primeira folha, por linha: [{ coluna: valor }]

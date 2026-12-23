@@ -151,6 +151,25 @@ const DATAS = (process.env.DATAS || "2026-12-17T10:30:00Z,2027-01-20T10:30:00Z")
         await ver("hoje", dt.slice(0, 10).split("-").reverse().join("/"));
       }catch(e){ erros.push(`${onde} · ${aqui}: ${e.message.split("\n")[0]}`); }
     }
+    {   // voltar (botão do Android, gesto do iPhone, seta do browser): fecha a janela, volta ao Início e nunca sai da app por engano
+      aqui = "voltar";
+      try{
+        const vo = await ctx.newPage(); await vo.goto(`http://localhost:${port}/`); await vo.waitForTimeout(1000);
+        const est = () => vo.evaluate(() => [document.getElementById("scrim").classList.contains("open") ? "janela" : "", (document.querySelector("#nav button.on") || { getAttribute: () => "" }).getAttribute("onclick").replace(/.*go\('([^']+)'\).*/, "$1"), (history.state && history.state.n) || 0].join("|"));
+        const ve = async (m, certo) => { const e = await est().catch(x => "saiu da app"); if(e !== certo) erros.push(`${onde} · ${aqui}: ${m}: esperava ${certo}, ficou ${e}`); };
+        const volta = async () => { await vo.evaluate(() => history.back()); await vo.waitForTimeout(150); };
+        await vo.evaluate(() => { go("condos"); openPerfil(); }); await vo.waitForTimeout(100); await ve("abrir", "janela|condos|2");
+        await volta(); await ve("voltar fecha a janela", "|condos|1"); await volta(); await ve("voltar vai ao Início", "|inicio|0");
+        await vo.evaluate(() => openPerfil()); await volta(); await ve("voltar fecha a janela no Início", "|inicio|0");
+        await vo.evaluate(() => { openPerfil(); openNotifs(); }); await volta(); await ve("janela aberta por cima de outra", "|inicio|0");
+        await vo.evaluate(() => { openPerfil(); closeSheet(); openNotifs(); }); await vo.waitForTimeout(150); await ve("trocar de janela", "janela|inicio|1"); await vo.evaluate(() => closeSheet()); await vo.waitForTimeout(150); await ve("fechar no ×", "|inicio|0");
+        for(const ms of [0, 1, 5, 30]) await vo.evaluate(async ms => { const e = () => new Promise(f => setTimeout(f, ms)); for(let i = 0; i < 15; i++){ openPerfil(); closeSheet(); await e(); go("ordens"); openPerfil(); closeSheet(); await e(); go("inicio"); openNotifs(); await e(); closeSheet(); go("condos"); await e(); go("inicio"); } }, ms);
+        await vo.waitForTimeout(300); await ve("abrir e fechar depressa", "|inicio|0");
+        await vo.evaluate(async () => { go("ordens"); openPerfil(); closeSheet(); history.back(); }); await vo.waitForTimeout(300); await vo.evaluate(() => { go("condos"); openPerfil(); }); await vo.waitForTimeout(150); await ve("voltar logo a seguir a fechar", "janela|condos|2");
+        await vo.reload(); await vo.waitForTimeout(1000); await vo.evaluate(() => { go("ordens"); openPerfil(); }); await vo.waitForTimeout(150); await ve("depois de recarregar", "janela|ordens|2"); await volta(); await volta(); await ve("voltar depois de recarregar", "|inicio|0");
+        await vo.close(); n++;
+      }catch(e){ erros.push(`${onde} · ${aqui}: ${e.message.split("\n")[0]}`); }
+    }
     if(papel !== "dono"){ aqui = "atualizar condóminos"; await pg.evaluate(() => openAtualizarCdm()); if(await pg.evaluate(() => !!document.getElementById("acBox"))) erros.push(`${onde} · ${aqui}: abriu a quem não é o dono`); }
     else {   // listas do Gecond: mostra o que mudou, não grava antes de confirmar, guarda o id da ficha e só apaga se for escolhido
       aqui = "atualizar condóminos";
@@ -164,7 +183,7 @@ const DATAS = (process.env.DATAS || "2026-12-17T10:30:00Z,2027-01-20T10:30:00Z")
         const cab = "Referência;Nome;NIF;Telemóvel;Telefone;Permite telefone;E-mail 1;E-mail 2;E-mail 3;Permite e-mail;Cônjuge;Morada;Código Postal;Localidade;País;Data de criação;Data de alteração";
         const e = (n, t, t2, m, mor, c, a) => `1;${n};;${t};${t2};Sim;${m};;;Sim;;${mor};4590-100;Freamunde;Portugal;${c} 10:00;${a} 10:00`;
         const csv = [cab, e("Sra. Maria Silva", "911000000", "", "maria.silva@exemplo.pt", "Rua da Liberdade nº100", "01-02-2020", "10-12-2026"), e("Sr. António Lopes", "+351 911 002 331", "", "", "Rua; da Liberdade nº100", "01-02-2020", "10-12-2026"),
-          e("Sra. Beatriz Moreira", "911001554", "", "", "", "01-02-2020", "01-02-2020"), e("Sr. Manuel Rocha", "", "", "", "", "01-02-2020", "01-02-2020"), e("Sr. Tiago Exemplo Novais", "960000111", "", "tiago.novais@exemplo.pt", "Rua da Liberdade nº100", "15-12-2026", "15-12-2026"), e("Antigo Dono", "960000999", "", "", "", "01-02-2020", "01-02-2020")].join("\r\n") + "\r\n";
+          e("Sra. Beatriz Moreira", "911001554", "", "", "", "01-02-2020", "01-02-2020"), e("Sr. Manuel Rocha", "", "", "", "", "01-02-2020", "01-02-2020"), e("Sr. Tiago Exemplo Novais", "960000111", "", "tiago.novais@exemplo.pt", "Rua da Liberdade; nº100", "15-12-2026", "15-12-2026"), e("Antigo Dono", "960000999", "", "", "", "01-02-2020", "01-02-2020")].join("\r\n") + "\r\n";
         const txt = () => pg.evaluate(() => document.getElementById("acBox").innerText.replace(/\s+/g, " ")), q = (ok, m) => { if(!ok) erros.push(`${onde} · ${aqui}: ${m}`); };
         const lido = () => pg.waitForFunction(() => !document.querySelector(".ac-f .dis") && document.querySelector(".ac-f span"), null, { timeout: 5000 });
         await pg.setInputFiles("#acFich", { name: "entidades.csv", mimeType: "text/csv", buffer: Buffer.from(csv, "latin1") }); await lido(); let t = await txt();
