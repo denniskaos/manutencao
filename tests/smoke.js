@@ -53,6 +53,22 @@ const DATAS = (process.env.DATAS || "2026-12-17T10:30:00Z,2027-01-20T10:30:00Z")
         if(!(await pg.evaluate(() => window.__imprimiu)) && !/Não há ordens/.test(tst)) erros.push(`${onde} · ${aqui}: o botão Imprimir não imprimiu`);
       }catch(e){ erros.push(`${onde} · ${aqui}: ${e.message.split("\n")[0]}`); }
     }
+    if(papel === "dono"){   // material que alguém leva: «Registar e imprimir» grava e imprime a folha; «Só registar» não imprime; reimprime nos movimentos
+      aqui = "folha do material";
+      try{
+        const abre = () => pg.evaluate(() => { openMov("carga"); const s = document.getElementById("mv_art"); s.value = "PILH"; mvJuntar(); window.__imprimiu = 0; window.print = () => { window.__imprimiu++; }; const a = document.getElementById("printArea"); if(a) a.innerHTML = ""; });
+        const grava = async b => { await pg.click(b); await pg.waitForTimeout(250); if(await pg.evaluate(() => !!document.getElementById("mv_neg"))) await pg.click(b); await pg.waitForTimeout(400); };
+        const W = () => pg.evaluate(() => (window.__MOCK_WRITES || []).filter(w => w[0] === "stock_mov").length);
+        const folha = () => pg.evaluate(() => window.__imprimiu ? document.getElementById("printArea").innerText : "");
+        let w0 = await W(); await abre(); const quem = await pg.evaluate(() => document.getElementById("mv_quem").value); await grava("#mv_btn"); let f = await folha();
+        if(await W() !== w0 + 1) erros.push(`${onde} · ${aqui}: não gravou uma vez`);
+        if(!quem || !f.includes(quem) || !/Quem recebeu/.test(f) || !/PILH/.test(f)) erros.push(`${onde} · ${aqui}: a folha não imprimiu ou veio incompleta`);
+        w0 = await W(); await abre(); await grava("#mv_so"); if(await W() !== w0 + 1 || await folha()) erros.push(`${onde} · ${aqui}: «Só registar» não gravou ou imprimiu`);
+        await pg.evaluate(() => { openMovs("mov"); mvSet("mes", "*"); }); await pg.waitForTimeout(200); await pg.click(".mvp"); await pg.waitForTimeout(300);
+        if(!/Quem recebeu/.test(await folha())) erros.push(`${onde} · ${aqui}: não reimprimiu`);
+        await pg.evaluate(() => closeSheet()); n++;
+      }catch(e){ erros.push(`${onde} · ${aqui}: ${e.message.split("\n")[0]}`); }
+    }
     if(papel === "administrativo"){   // ocorrência repetida: pergunta antes de criar; "É a mesma" junta à existente, "É outra" cria
       aqui = "ocorrência repetida";
       try{
