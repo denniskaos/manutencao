@@ -55,7 +55,11 @@ function Ligar {
     Escrever $lig ("Action: Login`r`nUsername: $(Abrir $cfg.utilizador)`r`nSecret: $(Abrir $cfg.senha)`r`n`r`n")
     $r = Ler $lig 'Response:\s*(Success|Error)' 10
     if (-not $r) { throw 'o aparelho não respondeu à entrada' }
-    if ($r -match 'Response:\s*Error') { throw 'o aparelho recusou o utilizador ou a palavra-passe da API' }
+    if ($r -match 'Response:\s*Error') {
+      [void](Ler $lig 'Message:[^\r\n]*\r?\n' 2)   # a explicação vem na linha seguinte
+      $script:resposta = [regex]::Match($lig.lido, 'Message:\s*([^\r\n]{0,80})').Groups[1].Value.Trim()
+      throw 'o aparelho recusou o utilizador ou a palavra-passe da API'
+    }
     return $lig
   } catch { $c.Close(); throw }
 }
@@ -99,7 +103,7 @@ function Tratar {   # trata todos os SMS que estão à espera, um de cada vez
 $cfg = Get-Content (Join-Path $Pasta 'config.json') -Raw -Encoding UTF8 | ConvertFrom-Json
 if ($Verificar) {   # usado pelo instalador: responde numa só linha, sem acentos nem erros do PowerShell
   try { $l = Ligar; $l.tcp.Close(); return 'ok' }
-  catch { $m = $_.Exception.Message; if ($m -match 'ligar ao aparelho|não responde$') { return 'erro-ligacao' }; if ($m -match 'recusou') { return 'erro-entrada' }; return 'erro-outro' }
+  catch { $m = $_.Exception.Message; if ($m -match 'ligar ao aparelho|não responde$') { return 'erro-ligacao' }; if ($m -match 'recusou') { return "erro-entrada $script:resposta" }; return 'erro-outro' }
 }
 if ($UmaVez) { Tratar; return }
 # só um programa a correr neste computador, mesmo com duas instalações

@@ -81,7 +81,7 @@
   if ($achado) { Write-Host "Vou sugerir $achado" -ForegroundColor Green }
   elseif ($lista.Count) { Write-Host 'Encontrei o aparelho, mas a API nao responde. Pode estar desligada, noutra porta, ou so autorizada para outro PC.' -ForegroundColor Yellow; $achado = $lista[0] }
   else { Write-Host 'Nao encontrei nenhum aparelho Yeastar na rede deste PC.' -ForegroundColor Yellow }
-  $ip = [string]$achado; $porta = '5038'; $user = ''; $senha = ''; $sim = '1'
+  $ip = [string]$achado; $porta = '5038'; $user = ''; $senha = ''; $sim = '1'; $verSenha = $false
 
   # pergunta, testa e, se falhar, deixa corrigir (Enter mantem o que ja estava)
   function Pergunta([string]$t, [string]$atual) {
@@ -91,7 +91,8 @@
   function Limite {
     $meus = @(Get-NetIPAddress -AddressFamily IPv4 -ErrorAction SilentlyContinue | Where-Object { $_.IPAddress -match '^(10|172|192)\.' } | ForEach-Object { $_.IPAddress }) -join ' ou '
     Write-Host '  Na pagina do TG200, em SMS > API Settings, veja a lista de enderecos permitidos. Tire uma foto antes de mexer.'
-    Write-Host "  Se a lista tiver enderecos, ACRESCENTE o deste PC ($meus) sem apagar os outros: a MySMS e o APPSMS dependem deles."
+    Write-Host "  Se a lista tiver enderecos e nao abranger este PC ($meus), ACRESCENTE-O sem apagar os outros: a MySMS e o APPSMS dependem deles."
+    Write-Host '  (Um endereco acabado em .0 com 255.255.255.0 abrange a rede toda: nesse caso o problema nao e este.)'
   }
   $deste = @(Get-NetIPAddress -AddressFamily IPv4 -ErrorAction SilentlyContinue | ForEach-Object { $_.IPAddress })
   function EnderecoOk([string]$t) {   # quatro numeros de 0 a 255 separados por pontos
@@ -115,7 +116,9 @@
       if ($t -match '^\S{1,64}$') { $user = $t; break }
       Write-Host 'O utilizador nao pode ficar vazio nem ter espacos.' -ForegroundColor Red
     }
-    $nova = Escondido $(if ($senha) { 'Palavra-passe da API do aparelho [Enter = a mesma]' } else { 'Palavra-passe da API do aparelho' }); if ($nova) { $senha = $nova }
+    if ($verSenha) { $nova = (Read-Host 'Palavra-passe da API do aparelho (desta vez ve-se o que escreve) [Enter = a mesma]').Trim() }
+    else { $nova = Escondido 'Palavra-passe da API do aparelho (nao aparece nada enquanto escreve)' }
+    if ($nova) { $senha = $nova }
     $sim = Pergunta 'Cartao SIM a usar, 1 ou 2' $sim; if ($sim -ne '2') { $sim = '1' }
     if (-not $senha) { Write-Host 'Falta a palavra-passe.' -ForegroundColor Red; continue }
 
@@ -130,6 +133,9 @@
       Write-Host 'Se estiverem certos, o aparelho pode so aceitar certos PCs (ver abaixo).'; Limite
     } elseif ($r -match '^erro-entrada') {
       Write-Host 'O endereco esta certo, mas o aparelho recusou o utilizador ou a palavra-passe da API.'
+      $msg = ($r -replace '^erro-entrada\s*', '').Replace($senha, '***'); if ($msg) { Write-Host "Resposta do aparelho: $msg" -ForegroundColor Yellow }
+      Write-Host "Foi enviado o utilizador '$user' e uma palavra-passe com $($senha.Length) caracteres. Maiusculas e minusculas contam."
+      $verSenha = $true
       Write-Host 'Use os que estao na ficha do aparelho na MySMS (nao sao os da pagina do aparelho).'
       Write-Host 'Se estiverem certos, o aparelho pode so aceitar certos PCs (ver abaixo).'; Limite
     } else { Write-Host "O aparelho atendeu mas nao respondeu como esperado. $r" }
