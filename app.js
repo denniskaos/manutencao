@@ -54,12 +54,12 @@ const COLS = {
   condominos: ["id","condoId","fracao","nome","telefone","email","notas"],
   equipamentos: ["id","condoId","nome","tipo","local","marca","modelo","serie","empresa","notas"],
   planos: ["id","titulo","condoId","equipId","zona","tecnico","periodo","inicio","ultima","checklist"],
-  ordens: ["id","titulo","condoId","equipId","zona","tecnico","tipo","prioridade","estado","data","solicitante","descricao","checklist","pecas","fotos","notas","tempo","planId","criada","criadaEm","criadoPor","deFolha","atribuida","atribuidaEm","atribuidoPor","concluida","concluidaAntes","concluidaEm","concluidoPor","deslocacoes","soMaterial","empresa","contactada","refExterna","extra","origemStock","dias","falta","jaTratada","orcDe","orcEnviado","orcValor","orcEmpresa","orcNota","agendaDia","agendaOrdem","agendaAdiada","agendaMotivo","agendaFixa","semCusto","acompNota","focNao","ronda"],
+  ordens: ["id","titulo","condoId","equipId","zona","tecnico","tipo","prioridade","estado","data","solicitante","descricao","checklist","pecas","fotos","notas","tempo","planId","criada","criadaEm","criadoPor","deFolha","atribuida","atribuidaEm","atribuidoPor","concluida","concluidaAntes","concluidaEm","concluidoPor","deslocacoes","soMaterial","empresa","contactada","refExterna","extra","origemStock","dias","falta","jaTratada","orcDe","orcEnviado","orcValor","orcEmpresa","orcNota","agendaDia","agendaOrdem","agendaAdiada","agendaMotivo","agendaFixa","semCusto","acompNota","focNao","ronda","cdmId","smsAvisar"],
 };
-const NULLABLE = new Set(["focNao","acompNota","origemStock","equipId","tecnico","planId","data","inicio","ultima","criada","criadaEm","criadoPor","atribuida","atribuidaEm","atribuidoPor","concluida","concluidaAntes","concluidaEm","concluidoPor","contactada","orcEnviado","orcValor","orcDe","orcEmpresa","agendaDia","agendaOrdem","agendaMotivo"]);
+const NULLABLE = new Set(["cdmId","focNao","acompNota","origemStock","equipId","tecnico","planId","data","inicio","ultima","criada","criadaEm","criadoPor","atribuida","atribuidaEm","atribuidoPor","concluida","concluidaAntes","concluidaEm","concluidoPor","contactada","orcEnviado","orcValor","orcDe","orcEmpresa","agendaDia","agendaOrdem","agendaMotivo"]);
 const snake = k => k.replace(/[A-Z]/g, m => "_" + m.toLowerCase());
 const camel = k => k.replace(/_([a-z])/g, (_, c) => c.toUpperCase());
-function toRow(table, o){ const r = {}; for(const k of COLS[table]){ if(!(k in o)) continue; let v = o[k]; if(NULLABLE.has(k) && (v === "" || v === undefined)) v = null; if(k === "periodo" || k === "tempo" || k === "agendaAdiada") v = Number(v) || 0; if(k === "deslocacoes") v = (v === "" || v === undefined) ? 1 : (Number(v) || 0); if(k === "soMaterial" || k === "jaTratada" || k === "deFolha" || k === "semCusto" || k === "ronda") v = v === true; r[snake(k)] = v; } return r; }
+function toRow(table, o){ const r = {}; for(const k of COLS[table]){ if(!(k in o)) continue; let v = o[k]; if(NULLABLE.has(k) && (v === "" || v === undefined)) v = null; if(k === "periodo" || k === "tempo" || k === "agendaAdiada") v = Number(v) || 0; if(k === "deslocacoes") v = (v === "" || v === undefined) ? 1 : (Number(v) || 0); if(k === "soMaterial" || k === "jaTratada" || k === "deFolha" || k === "semCusto" || k === "ronda" || k === "smsAvisar") v = v === true; r[snake(k)] = v; } return r; }
 function fromRow(r){ const o = {}; for(const k in r){ const v = r[k]; o[camel(k)] = v === null ? "" : v; } return o; }
 
 /* ---------- estado ---------- */
@@ -270,6 +270,7 @@ async function loadAll(uid){
   if(!me.ativo){ mode = "inactive"; render(); return; }
   IS_ADMIN = me.papel === "admin";
   if(IS_ADMIN){
+    smsLer();
     const { pr, tf } = window.__adm;
     S.precos = Object.fromEntries((pr || []).map(x => [x.codigo, Number(x.preco)]));
     if(tf){ const ex = { A: tf.extra_a != null ? Number(tf.extra_a) : 50, E: tf.extra_e != null ? Number(tf.extra_e) : 75 };
@@ -355,7 +356,7 @@ async function refreshQuiet(){
     if(condos && condos.length) S.condos = Object.fromEntries(condos.map(r => [r.id, fromRow(r)]));
     if(ots) S.ots = Object.fromEntries(ots.map(r => [r.id, fromRow(r)])); if(ots && ots.length) S.diasCol = ots.some(r => "dias" in r); if(ots && ots.length){ S.faltaCol = ots.some(r => "falta" in r); S.folhaCol = ots.some(r => "de_folha" in r); }
     if(notifs) S.notifs = notifs.map(fromRow);
-    filaReaplicar();
+    filaReaplicar(); if(IS_ADMIN) smsLer();
     // interruptor da Preventiva (e outros dados da empresa) mudados pelo dono
     try{ const { data: em } = await sb.from("empresa").select("*").maybeSingle(); if(em) S.empresa = em; }catch(_){}
     // o próprio perfil pode ter mudado no escritório (ex.: folha de horas ligada) — apanha sem ter de sair da app
@@ -912,7 +913,7 @@ function viewInicioAdm(){
     const mine = ots.filter(o => o.tecnico === x.id); const pend = mine.filter(o => ativa(o)); const lt = pend.filter(o => o.data && o.data < t).length; const curso = mine.filter(o => o.estado === "curso").length;
     const ini = String(x.nome || "?").trim().split(/\s+/); const iniciais = ((ini[0] || "?")[0] + (ini.length > 1 ? ini[ini.length - 1][0] : "")).toUpperCase();
     return `<div class="pf-row" style="cursor:pointer" onclick="techF='${x.id}';otFilter='ativas';go('ordens')"><span class="av">${esc(iniciais)}</span><span class=t><b>${esc(x.nome)}</b><span>${pend.length} pendente${pend.length === 1 ? "" : "s"} · ${curso} em curso</span></span>${lt ? `<span class="cnt r" onclick="event.stopPropagation();techF='${x.id}';otFilter='atraso';go('ordens')">${lt} em atraso</span>` : `<span class="cnt g">em dia</span>`}${pend.length ? `<button class="prt" title="Imprimir as ocorrências em aberto" onclick="event.stopPropagation();openPendPrint('${esc(x.nome).replace(/'/g, "\\'")}')"><i class=ico-print></i></button>` : ""}</div>`; }).join("");
-  return `<div class="pnov"><h2>Painel <span class="hoje-data"><i class=ico-cal></i>${dataLonga(t)}</span></h2>${avisosEquipa()}${installBanner()}${pushBanner()}${copiaBanner()}${folhaOcBanner()}${meteoAviso()}
+  return `<div class="pnov"><h2>Painel <span class="hoje-data"><i class=ico-cal></i>${dataLonga(t)}</span></h2>${avisosEquipa()}${installBanner()}${pushBanner()}${copiaBanner()}${smsAviso()}${folhaOcBanner()}${meteoAviso()}
   <div class="kpi3"><button class="${porAtribuir.length ? "w" : ""}" onclick="techF='-';otFilter='ativas';otOrig='';go('ordens')"><b>${porAtribuir.length}</b><span>Por atribuir</span></button><button onclick="techF='';otFilter='aberta';otOrig='';go('ordens')"><b>${ots.filter(o=>o.estado==="aberta").length}</b><span>Abertas</span></button><button onclick="techF='';otFilter='curso';otOrig='';go('ordens')"><b>${ots.filter(o=>o.estado==="curso").length}</b><span>Em curso</span></button></div>
   <button class="btn pri bigbtn inbig" onclick="editOt()">+ Nova ocorrência</button>
   <div class="ics4"><button class="nova" onclick="editOt()"><b>+</b>Nova ocorrência</button><button onclick="openResumos()"><i class=ico-clip></i>Resumos</button><button onclick="openSaidaDireta()"><i class=ico-box></i>Entrega de material</button><button onclick="openBatchPrint()"><i class=ico-print></i>Relatórios da semana</button><button onclick="openPendPrint()"><i class=ico-print></i>Em aberto por técnico</button></div>
@@ -984,7 +985,7 @@ function viewInicio(){
   const late = sortOts(ots.filter(o => ativa(o) && o.tecnico && o.data && o.data < t));
   const due = !PREV_ON() ? [] : plans.filter(p => planStatus(p)[3] <= 7 && !openOtForPlan(p.id)).sort((a,b) => planNext(a).localeCompare(planNext(b)));
   const tecs = tecnicos().filter(x => x.papel === "tec");
-  return `<h2>Painel <span style="display:flex;gap:8px;align-items:center"><button class="btn sm" onclick="openResumos()"><i class=ico-clip></i>Resumos</button><button class="btn sm" onclick="openSaidaDireta()"><i class=ico-box></i>Entrega de material</button><span class="hoje-data"><i class=ico-cal></i>${dataLonga(t)}</span></span></h2>${installBanner()}${pushBanner()}${copiaBanner()}${folhaOcBanner()}${meteoAviso()}
+  return `<h2>Painel <span style="display:flex;gap:8px;align-items:center"><button class="btn sm" onclick="openResumos()"><i class=ico-clip></i>Resumos</button><button class="btn sm" onclick="openSaidaDireta()"><i class=ico-box></i>Entrega de material</button><span class="hoje-data"><i class=ico-cal></i>${dataLonga(t)}</span></span></h2>${installBanner()}${pushBanner()}${copiaBanner()}${smsAviso()}${folhaOcBanner()}${meteoAviso()}
   <div class="actions" style="margin:4px 0 14px"><button class="btn dark" onclick="editOt()">+ Nova ocorrência</button><button class="btn" onclick="openBatchPrint()"><i class=ico-print></i>Imprimir relatórios da semana</button><button class="btn" onclick="openPendPrint()"><i class=ico-print></i>Imprimir em aberto por técnico</button></div>
   <div class="stats">
     ${statCard(porAtribuir.length, "Por atribuir", "techF='-';otFilter='ativas';go('ordens')", true)}
@@ -1628,15 +1629,89 @@ const techOptions = sel => `<option value="">— Por atribuir —</option>` + pe
 /* Zona / fração: sugere as frações e os condóminos registados no prédio escolhido */
 /* Condómino: menu do próprio telemóvel com os condóminos do prédio; preenche a fração e o "Pedido por" */
 const fracK = f => String(f || "").trim().replace(/^(cave|garagem|-\d)/i, "0$1").replace(/^r\s*\/?\s*c\b/i, "00");
-const cdmOpts = cid => { const lst = Object.values(S.cdm).filter(x => x.condoId === cid && (x.fracao || x.nome))
+const cdmOpts = (cid, sel) => { const lst = Object.values(S.cdm).filter(x => x.condoId === cid && (x.fracao || x.nome))
     .sort((a, b) => (a.fracao ? 0 : 1) - (b.fracao ? 0 : 1) || fracK(a.fracao).localeCompare(fracK(b.fracao), "pt", {numeric:true}) || (a.nome || "").localeCompare(b.nome || "", "pt"));
-  return lst.length ? `<option value="">— Escolher condómino —</option>` + lst.map(x => `<option value="${x.id}">${esc([x.fracao, x.nome].filter(Boolean).join(" — "))}</option>`).join("") : ""; };
+  return lst.length ? `<option value="">— Escolher condómino —</option>` + lst.map(x => `<option value="${x.id}"${x.id === sel ? " selected" : ""}>${esc([x.fracao, x.nome].filter(Boolean).join(" — "))}</option>`).join("") : ""; };
 function cdmPor(id){
   const x = S.cdm[id]; if(!x) return;
   const inp = $("#f_zona"); if(inp){ if(x.fracao){ inp.value = x.fracao; inp.dataset.auto = x.fracao; } else if(inp.dataset.auto && inp.value === inp.dataset.auto){ inp.value = ""; inp.dataset.auto = ""; } }
   const sol = $("#f_sol"); if(sol && x.nome) sol.value = x.nome + (x.fracao ? " (" + x.fracao + ")" : "");
 }
-function onCondoChange(){ repDesenhar(); { const w = $("#f_cdm_w"), c = $("#f_cdm"); if(w && c){ const h = cdmOpts(val("f_condo")); c.innerHTML = h; w.hidden = !h; } } const s = $("#f_eq"); if(s) s.innerHTML = equipOptions(val("f_condo"), "");
+/* ---------- SMS ao condómino que reportou, quando a ocorrência fecha ----------
+   A base de dados (supabase/48_sms.sql) põe o SMS na fila ao fechar e tira-o ao reabrir; um programa no PC do escritório (sms/enviar.ps1) envia-o. */
+const SMS_ON = () => !!(S.smsCfg && S.smsCfg.ligado);
+async function smsLer(){ try{ const { data } = await sb.from("sms_config").select("*").eq("id", 1).maybeSingle(); if(data){ const a = JSON.stringify(S.smsCfg || null); S.smsCfg = fromRow(data); if(a !== JSON.stringify(S.smsCfg) && tab === "inicio") render(); } }catch(_){} }
+// igual a sms_movel() na base de dados: o primeiro telemóvel português da ficha
+const smsMovel = t => { for(const p of String(t || "").split(/\s*[/;,]\s*|\s{2,}/)){ const m = /^(?:\+351|00351|351)?(9[1236]\d{7})$/.exec(p.replace(/[^0-9+]/g, "")); if(m) return m[1]; } return ""; };
+const smsNum = n => String(n || "").replace(/(...)(...)(...)/, "$1 $2 $3");
+// nova ocorrência / editar: o que acontece com o condómino escolhido em "Quem reportou"
+function smsInfo(cdm, ligado, oid){
+  const b = $("#f_sms"); if(!b) return; const x = S.cdm[cdm], o = oid ? S.ots[oid] : null;
+  if(!x || !SMS_ON() || (o && (o.smsPode === false || o.estado === "concluida"))){ b.innerHTML = ""; return; }
+  const t = smsMovel(x.telefone);
+  b.innerHTML = t ? `<div class="pf-list" style="margin-bottom:12px"><label class="otog"><span class=t><b>Avisar por SMS quando fechar</b><small>${esc(x.nome || x.fracao)} · ${smsNum(t)}</small></span><input type="checkbox" id="f_smson" ${ligado === false ? "" : "checked"}></label></div>`
+    : `<div class="rep am" style="font-size:13.5px"><b>Sem telemóvel na ficha</b> — não recebe SMS.<div style="display:flex;gap:8px;margin-top:8px"><input id="f_smstel" type="tel" inputmode="tel" placeholder="Telemóvel" aria-label="Telemóvel do condómino" style="flex:1;min-width:0"><button type="button" class="btn sm" onclick="smsTel('${esc(cdm)}','${esc(oid || "")}')">Guardar na ficha</button></div></div>`;
+}
+function smsTel(cdm, oid){
+  const x = S.cdm[cdm], t = smsMovel(val("f_smstel")); if(!x) return;
+  if(!t){ toast("Escreva um telemóvel com 9 algarismos."); return; }
+  put("cdm", { ...x, telefone: [smsNum(t), x.telefone].filter(Boolean).join(" / ") }, true); smsInfo(cdm, true, oid); toast("Telemóvel guardado na ficha.");
+}
+// ficha da ordem fechada: o SMS que vai sair, ou o que aconteceu com ele
+const SMSF = {}; let sheetOrdem = "";
+async function smsOrdem(id){
+  const o = S.ots[id]; if(!IS_ADMIN || !o || !o.cdmId || o.estado !== "concluida") return;
+  try{ const { data } = await sb.from("sms_fila").select("*").eq("ordem_id", id).maybeSingle(); const n = data ? fromRow(data) : null;
+    if(JSON.stringify(n) !== JSON.stringify(SMSF[id] || null)){ SMSF[id] = n; if(sheetOrdem === id) render(); } }catch(_){}
+}
+const smsHora = d => { const t = new Date(d); return t.toLocaleTimeString("pt-PT", { hour: "2-digit", minute: "2-digit" }); };
+const smsDia = d => { const k = iso(new Date(d)); return k === today() ? "hoje" : fmtCurta(k); };
+// hora a que sai: 30 minutos depois de fechar, só entre as 9h e as 20h
+function smsQuando(d){ const t = new Date(d), h = t.getHours(); if(t < new Date()) t.setTime(Date.now()); if(h >= 20){ t.setDate(t.getDate() + 1); t.setHours(9, 0); } else if(h < 9) t.setHours(9, 0); const k = iso(t); return (k === today() ? "hoje" : k === addDays(today(), 1) ? "amanhã" : fmtCurta(k)) + " às " + smsHora(t); }
+function smsPanel(o, id){
+  const f = SMSF[id]; if(!IS_ADMIN || !f || o.estado !== "concluida") return "";
+  if(f.estado === "espera") return `<div class="panel"><b>SMS para ${esc(f.nome)}</b><div style="font-size:13.5px;color:var(--muted);margin:4px 0 8px">Sai ${smsQuando(f.enviarApos)}. Se foi engano, reabra a ordem ou cancele antes.${f.erro ? `<br><span class="warnTxt">Ainda não saiu: ${esc(f.erro)}.</span>` : ""}</div>
+    <div style="font-size:13.5px;background:var(--kb-f3efe7,#f3efe7);border-radius:10px;padding:10px">${esc(f.texto)}</div><div class="actions" style="margin:10px 0 0"><span class="sp"></span><button class="btn" onclick="smsCancelar('${id}')">Não enviar</button></div></div>`;
+  if(f.estado === "a_enviar") return `<div class="panel"><b>SMS para ${esc(f.nome)}</b> a ser enviado…</div>`;
+  if(f.estado === "enviado") return `<div class="panel svc ok"><i class=ico-check></i><b>SMS enviado</b> a ${esc(f.nome)} ${smsDia(f.enviadoEm)} às ${smsHora(f.enviadoEm)}</div>`;
+  return `<div class="rep am" style="font-size:13.5px"><b>${f.estado === "cancelado" ? "SMS cancelado" : "SMS não confirmado"}</b> — ${esc(f.nome)}${f.erro ? ": " + esc(f.erro) : ""}.</div>`;
+}
+async function smsCancelar(id){
+  const { data, error } = await sb.rpc("sms_cancelar", { oid: id }); if(error){ writeErr(error); return; }
+  toast(data ? "SMS cancelado." : "Já não dá para cancelar: o SMS já saiu ou já estava cancelado."); smsOrdem(id);
+}
+// Início (só o dono): o programa do PC deixou de responder
+const smsParado = () => SMS_ON() && (!S.smsCfg.ultimoContacto || Date.now() - new Date(S.smsCfg.ultimoContacto).getTime() > 20 * 60000);
+const smsAviso = () => !VE_STOCK() || !SMS_ON() || !(smsParado() || S.smsCfg.aparelhoErro) ? "" : `<div class="note" style="display:flex;gap:10px;align-items:center;justify-content:space-between"><span>${smsParado() ? "Os SMS aos condóminos estão parados: o computador da MySMS não responde." : "Os SMS aos condóminos não estão a sair: " + esc(S.smsCfg.aparelhoErro) + "."}</span><button class="btn sm" onclick="openSms()">Ver</button></div>`;
+/* só o dono: ligar/desligar, teste, chave do computador e últimos SMS */
+async function openSms(chave){
+  if(!VE_STOCK()) return; const [, r] = await Promise.all([smsLer(), sb.from("sms_fila").select("*").order("id", { ascending: false }).limit(30)]);
+  const c = S.smsCfg; if(!c){ toast("Falta preparar a base de dados."); return; }
+  const l = ((r && r.data) || []).map(fromRow), vivo = c.ultimoContacto && Date.now() - new Date(c.ultimoContacto).getTime() < 5 * 60000;
+  const est = { espera: ["por enviar", "b-amber"], a_enviar: ["a enviar", "b-amber"], enviado: ["enviado", "b-green"], falhou: ["não confirmado", "b-red"], cancelado: ["cancelado", ""] };
+  openSheet("SMS aos condóminos", `
+    <div class="pf-list" style="margin-bottom:8px"><label class="otog"><span class=t><b>Enviar SMS ao fechar</b><small>ao condómino que reportou, 30 minutos depois, das 9h às 20h</small></span><input type="checkbox" ${c.ligado ? "checked" : ""} onchange="smsLigar(this)"></label></div>
+    <div class="mini" style="margin-top:0">Só para ocorrências novas com "Quem reportou" escolhido. Desligar cancela os que estão à espera.</div>
+    <h3 class="sech">Computador da MySMS</h3>
+    <div class="pf-list" style="margin-bottom:12px"><div class="pf-row"><span class=t><b>${vivo ? "Ligado" : c.ultimoContacto ? "Sem resposta" : "Ainda não instalado"}</b><span>${c.ultimoContacto ? "último contacto " + smsDia(c.ultimoContacto) + " às " + smsHora(c.ultimoContacto) : "falta instalar o programa"}${c.aparelhoErro ? " · " + esc(c.aparelhoErro) : ""}</span></span></div>
+      <button type="button" class="pf-row" onclick="smsChave(this)"><span class=t><b>Criar chave para o computador</b><span>para instalar; a chave anterior deixa de servir</span></span><span class="chev">›</span></button></div>
+    ${chave ? `<div class="panel"><b>Chave nova</b><div class="mono" style="word-break:break-all;margin:6px 0;font-size:13px">${esc(chave)}</div><div class="mini" style="margin:0 0 8px">Só aparece agora. Copie-a para o computador e não a mande a ninguém.</div><button class="btn sm" onclick="copyText('${esc(chave)}')">Copiar</button></div>` : ""}
+    <h3 class="sech">Teste</h3>
+    <div class="panel"><label class="f" style="margin-bottom:8px"><span>Enviar um SMS de teste para</span><input id="sms_t" type="tel" inputmode="tel" value="${esc(smsNum(smsMovel((S.equipa[ME] || {}).telefone)))}" placeholder="Telemóvel"></label><button class="btn" onclick="smsTeste()">Enviar teste</button><div class="mini" style="margin-bottom:0">Funciona com o envio desligado.</div></div>
+    <h3 class="sech">Últimos SMS</h3>
+    ${l.length ? `<div class="pf-list">${l.map(f => { const o = f.ordemId && S.ots[f.ordemId], e = est[f.estado] || [f.estado, ""]; return `<${o ? "button type=button" : "div"} class="pf-row"${o ? ` onclick="openOt('${esc(f.ordemId)}')"` : ""}><span class=t><b>${o ? esc(numOt(o)) + " · " : ""}${esc(f.nome)}</b><span>${smsNum(f.numero)} · ${smsDia(f.enviadoEm || f.criadoEm)} às ${smsHora(f.enviadoEm || f.criadoEm)}${f.erro ? " · " + esc(f.erro) : ""}</span></span><span class="badge ${e[1]}">${e[0]}</span></${o ? "button" : "div"}>`; }).join("")}</div>` : `<div class="mini">Ainda não há nenhum.</div>`}
+    <div class="ofoot"><button class="btn" onclick="openSms()">Atualizar</button><button class="btn pri" onclick="closeSheet()">Fechar</button></div>`);
+}
+async function smsLigar(el){
+  const v = el.checked; el.disabled = true; const { error } = await sb.rpc("sms_ligar", { v }); el.disabled = false;
+  if(error){ el.checked = !v; writeErr(error); return; } S.smsCfg = { ...S.smsCfg, ligado: v }; toast(v ? "Envio de SMS ligado." : "Envio de SMS desligado."); render();
+}
+async function smsTeste(){ const { error } = await sb.rpc("sms_teste", { num: val("sms_t") }); if(error){ toast(error.message || "Não foi possível."); return; } toast("Teste pedido. Deve chegar em um ou dois minutos."); openSms(); }
+async function smsChave(b){
+  if(S.smsCfg.ultimoContacto && !b.classList.contains("arm")){ b.classList.add("arm"); b.querySelector("span span").textContent = "O programa instalado deixa de enviar. Toque outra vez para confirmar."; return; }
+  const { data, error } = await sb.rpc("sms_nova_chave"); if(error){ writeErr(error); return; } openSms(data);
+}
+function onCondoChange(){ repDesenhar(); { const w = $("#f_cdm_w"), c = $("#f_cdm"); if(w && c){ const h = cdmOpts(val("f_condo")); c.innerHTML = h; w.hidden = !h; smsInfo(""); } } const s = $("#f_eq"); if(s) s.innerHTML = equipOptions(val("f_condo"), "");
   const t = $("#f_tec"); const r = respZona(val("f_condo"));
   if(t && r && (!t.value || t.dataset.auto === "1")){ t.value = r; t.dataset.auto = "1"; const h = $("#f_tec_h"); if(h) h.textContent = "Responsável da zona " + localidade(S.condos[val("f_condo")]) + "."; } }
 
@@ -1675,6 +1750,8 @@ function openPerfil(){
     <div class=pf-list>
       ${row("ico-sign", "c-blue", "<b>Assinatura</b>", me.assinatura ? "Nos relatórios impressos" : "Ainda não tem assinatura", me.assinatura ? `<img class=pf-sig src="${esc(me.assinatura)}" alt="">` : `<span class=pf-warn>Assinar</span>`, "openPerfilAss()")}
     </div>
+    ${VE_STOCK() && S.smsCfg ? `<h3>Condóminos</h3>
+    <div class=pf-list>${row("ico-phone", "c-green", "<b>SMS aos condóminos</b>", S.smsCfg.ligado ? "Ligado — avisa quem reportou quando fecha" : "Desligado", "", "openSms()")}</div>` : ""}
     <h3>Segurança</h3>
     <div class=pf-list>
       ${row("ico-lock", "c-grey", "<b>Mudar palavra-passe</b>", "", "", "openPerfilPw()")}
@@ -3091,7 +3168,9 @@ function repJuntar(id){
   const txt = [n.titulo, n.descricao].filter(Boolean).join(" — ").replace(/\s*\n\s*/g, " · ");
   if(!txt){ toast("Escreva primeiro o que é, para juntar a queixa a esta ordem."); const t = $("#f_tit"); if(t) t.focus(); return; }
   const linha = `Nova queixa em ${fmtDate(today())} (${nm(ME)}): ${txt}${sol ? ` — pedido por ${sol}` : ""}`;
-  updOt(id, { descricao: [o.descricao, linha].filter(Boolean).join("\n\n") });
+  // se a ordem ainda não tinha quem reportou, o aviso por SMS fica para este condómino
+  const k = val("f_cdm"), sms = $("#f_smson"); const quem = k && !o.cdmId && o.smsPode !== false ? { cdmId: k, smsAvisar: !!(sms && sms.checked) } : {};
+  updOt(id, { descricao: [o.descricao, linha].filter(Boolean).join("\n\n"), ...quem });
   toast(`Queixa junta à ordem ${numOt(o)}. Não foi criada outra.`); openOt(id);
 }
 // antes de criar: se parecer repetida, pergunta uma vez
@@ -3115,6 +3194,9 @@ function saveOt(id){
   const tecnico = IS_ADMIN ? (val("f_tec") || (!prev ? respZona(condoId) : "")) : (prev ? prev.tecnico : ME);
   const o = {...(prev || {estado:"aberta", pecas:[], fotos:[], notas:"", tempo:0, criada: today(), criadaEm: nowIso(), criadoPor: ME}), id: id || newId(), titulo, condoId, equipId, tecnico, zona: val("f_zona"), tipo: val("f_tipo"), prioridade: val("f_pri"), data: val("f_data"), solicitante: val("f_sol"), descricao: val("f_desc"), checklist};
   if(tecnico && (!prev || prev.tecnico !== tecnico)){ o.atribuida = today(); o.atribuidaEm = nowIso(); o.atribuidoPor = ME; }
+  if(IS_ADMIN && $("#f_cdm")){ const k = val("f_cdm");
+    if(k || !prev || prev.condoId !== condoId || S.cdm[prev.cdmId]) o.cdmId = k;   // se a ficha já não existe na lista, fica como estava
+    const c = $("#f_smson"); if(c) o.smsAvisar = c.checked; else if(!k || !S.cdm[k] || !smsMovel(S.cdm[k].telefone)) o.smsAvisar = false; }
   const folha = !prev && IS_ADMIN && document.getElementById("f_folha") && document.getElementById("f_folha").checked;
   if(folha){ o.deFolha = true; o.estado = "curso"; }
   put("ots", o);
@@ -3280,7 +3362,7 @@ function setEstado(id, estado, fromTop){
     const tn = document.getElementById("t_notas"); if(tn && tn.value !== (o.notas||"")){ clearTimeout(notesTimer); patch.notas = tn.value; }
     const th = parseInt(val("t_h"))||0, tm = parseInt(val("t_m"))||0; if(document.getElementById("t_h")) patch.tempo = th*60+tm;
     if(pn) clearPart();
-    updOt(id, patch); readNotifsForOrder(id);
+    updOt(id, patch).then(() => smsOrdem(id)); readNotifsForOrder(id);
     toast(IS_ADMIN ? "Ordem concluída." : "Ordem concluída — o escritório foi avisado.");
   } else {
     delete CONC_DIA[id];
@@ -4072,6 +4154,7 @@ ${VIS27() ? `
       `}
       ${sm ? "" : `<label class="f"><span>${isExt(o) ? "Ponto de situação / notas" : "O que foi feito"}</span><textarea id="t_notas" oninput="onNotes('${id}',this.value)" placeholder="${isExt(o) ? "Ex.: liguei à empresa, técnico vem amanhã de manhã…" : "O que foi encontrado, o que foi feito, o que fica por fazer…"}">${esc(o.notas)}</textarea></label>`}
       ${mine && !locked && o.estado !== "orcamento" ? concDiaHtml(o) : ""}
+      ${smsPanel(o, id)}
       ${o.estado === "orcamento" ? (IS_ADMIN ? orcPanel(o, id) : "") : isExt(o) || !mine ? "" : sm ? (locked ? svcPanel(o, id, true) : `<div class="panel svc"><button class="btn pri" id="btnConc" style="width:100%;justify-content:center" onclick="setEstado('${id}','concluida')"><i class=ico-check></i>Concluir — material registado</button></div>`) : svcPanel(o, id, locked)}
       ${IS_ADMIN && locked && !isEntrega(o) ? `<div class="fchips" style="margin:-4px 0 12px"><button type="button" class="linkbtn jt-l" style="padding:0" onclick="event.stopPropagation();dcAbrir(document.getElementById('conc_nova'), this)">Alterar data de conclusão</button><input type="date" class="dcin" id="conc_nova" value="${esc(o.concluida || "")}" max="${today()}" tabindex="-1" aria-hidden="true" onchange="concMudar('${id}', this.value)"></div>` : ""}
       ${!IS_ADMIN && locked ? (() => { const to = o.atribuidoPor || o.criadoPor; const tel = phoneOf(to); return tel && to !== ME ? `<div class="panel" style="background:var(--green-bg);border-color:var(--kb-bfe0cb,#bfe0cb);font-size:14px"><i class=ico-check></i>Concluída. O escritório já recebeu uma notificação. ${waBtn(tel, waConcl(o), "Avisar também por WhatsApp")}</div>` : ""; })() : ""}
@@ -4091,6 +4174,7 @@ ${VIS27() ? `
     if(keep){ const el = document.getElementById(keep.id); if(el && "value" in el){ el.value = keep.v; el.focus(); try{ el.setSelectionRange(keep.s, keep.s); }catch(e){} } }
     $("#sheet").scrollTop = st;
   });
+  sheetOrdem = id; delete SMSF[id]; smsOrdem(id);
   setTimeout(() => preTempoVisita(id), 50);
   // vai buscar a versão atual da ordem (o aparelho pode ter ficado desatualizado em segundo plano)
   sb.from("ordens").select("*").eq("id", id).maybeSingle().then(({ data }) => { if(!data || !S.ots[id]) return; const f = fromRow(data); if(JSON.stringify(f) !== JSON.stringify({ ...S.ots[id], ...f })) { S.ots[id] = { ...S.ots[id], ...f }; render(); } }).catch(() => {});
@@ -5607,6 +5691,7 @@ function editOtNovo(id, condoId, equipId){
   const w = new Date(t + "T12:00").getDay(); const sexta = w >= 1 && w <= 4 ? addDays(t, 5 - w) : "";
   const dOps = [[t, "Hoje"], [addDays(t, 1), "Amanhã"], ...(sexta && sexta !== addDays(t, 1) ? [[sexta, "Esta semana"]] : [])];
   const tipos = Object.entries({...TIPOS_OT, ...(TIPOS_OT_ANTIGOS[o.tipo] ? {[o.tipo]: TIPOS_OT_ANTIGOS[o.tipo]} : {})});
+  const cdmSel = (rot, mais) => `<label class="f" id="f_cdm_w"${cdmOpts(cid) ? "" : " hidden"}><span>${rot}</span><select id="f_cdm" onchange="cdmPor(this.value)${mais}">${cdmOpts(cid, o.cdmId)}</select></label>`;
   const temDet = !!(o.zona || o.solicitante || (o.checklist || []).length || o.equipId);
   openSheet(id ? "Editar ordem" : (IS_ADMIN ? "Nova ocorrência" : "Novo trabalho"), `
     ${IS_ADMIN ? "" : '<p class="mini" style="margin-top:0">Para um trabalho feito sem ordem do escritório. Depois de guardar, acrescente o material, as horas e as fotos e carregue em <b>Concluir</b>. O escritório é avisado.</p>'}
@@ -5614,21 +5699,21 @@ function editOtNovo(id, condoId, equipId){
     ${!id && IS_ADMIN ? '<div id="rep_box"></div>' : ""}
     <label class="f"><span>O que é *</span><input id="f_tit" ${!id ? `oninput="repDesenhar()"` : ""} value="${esc(o.titulo)}" placeholder="Ex.: Lâmpada fundida no hall do 3.º"></label>
     <label class="f"><span>Descrição da avaria / pedido</span><textarea id="f_desc" rows="3" ${!id ? `oninput="repDesenhar()"` : ""}>${esc(o.descricao)}</textarea></label>
+    ${IS_ADMIN ? cdmSel("Quem reportou", `;smsInfo(this.value,true,'${id || ""}')`) + '<div id="f_sms"></div>' : ""}
     <div class="f"><span>Urgência</span>${chipSel("f_pri", Object.entries(PRIOR).map(([k, v]) => [k, v[0]]), PRIOR[o.prioridade] ? o.prioridade : "media")}</div>
     <div class="f"><span>Tipo</span>${chipSel("f_tipo", tipos, o.tipo || "corretiva")}</div>
     <div class="f"><span>Data prevista</span>${dChips("f_data", o.data || "", { ops: dOps })}</div>
     ${IS_ADMIN ? `<label class="f"><span>Atribuir a</span><select id="f_tec" onchange="this.dataset.auto='0'">${techOptions(o.tecnico || (!id ? respZona(cid) : ""))}</select><small id="f_tec_h" style="color:var(--muted)">${!id && !o.tecnico && respZona(cid) ? "Responsável da zona " + esc(localidade(S.condos[cid])) + "." : ""}</small></label>` : ""}
     ${IS_ADMIN && !id && S.folhaCol ? `<div class="pf-list" style="margin-bottom:12px"><label class="otog"><span class=t><b>Serviço já feito</b><small>estou a passar a folha do técnico (não é avisado)</small></span><input type="checkbox" id="f_folha"></label></div>` : ""}
-    ${secAb("ico-clip", "c-grey", "Mais detalhes", "zona, pedido por, condómino, checklist", `
-      ${o.equipId ? `<label class="f"><span>Equipamento (opcional)</span><select id="f_eq">${equipOptions(cid, o.equipId)}</select></label>` : `<select id="f_eq" hidden><option value=""></option></select>
-      <label class="f" id="f_cdm_w"${cdmOpts(cid) ? "" : " hidden"}><span>Condómino (opcional)</span><select id="f_cdm" onchange="cdmPor(this.value)">${cdmOpts(cid)}</select></label>`}
+    ${secAb("ico-clip", "c-grey", "Mais detalhes", IS_ADMIN ? "zona, pedido por, checklist" : "zona, pedido por, condómino, checklist", `
+      ${o.equipId ? `<label class="f"><span>Equipamento (opcional)</span><select id="f_eq">${equipOptions(cid, o.equipId)}</select></label>` : `<select id="f_eq" hidden><option value=""></option></select>${IS_ADMIN ? "" : cdmSel("Condómino (opcional)", "")}`}
       <label class="f"><span>Zona / fração</span><input id="f_zona" value="${esc(o.zona)}" placeholder="Ex.: Hall do 3º esq., garagem -1"></label>
       <label class="f"><span>Pedido por</span><input id="f_sol" value="${esc(o.solicitante)}" placeholder="Administração, condómino 2º dto…"></label>
       <label class="f" style="margin-bottom:0"><span>Checklist (uma verificação por linha)</span><textarea id="f_ck">${esc((o.checklist||[]).map(c=>c.t).join("\n"))}</textarea></label>`, temDet)}
     ${id && IS_ADMIN ? `<button class="cdel" onclick="armDelete(this,()=>{del('ots','${id}');closeSheet();toast('Ordem eliminada.')})">Eliminar ordem</button>` : ""}
     <div id="rep_conf"></div>
     <div class="ofoot"><button class="btn" onclick="${id ? `openOt('${id}')` : "closeSheet()"}">Cancelar</button><button class="btn pri" onclick="saveOt('${id || ""}')">${id ? "Guardar" : IS_ADMIN ? "Criar ordem" : "Criar trabalho"}</button></div>`);
-  REP_OK = false; repDesenhar();
+  REP_OK = false; repDesenhar(); if(o.cdmId) smsInfo(o.cdmId, o.smsAvisar, id);
 }
 
 /* ---------- 17: relatório formatado ---------- */
@@ -5945,7 +6030,7 @@ function dadosPanelNovo(){
     <div class="mini">O Supabase suspende projetos gratuitos sem uso durante uma semana — em férias, abra a app pelo menos uma vez por semana.</div>`;
 }
 
-Object.assign(window, { avisoFechar, mvQuemAuto, printMovFolha, repDesenhar, repJuntar, repOutra, concEscolhe, concMudar, folhaExcelSemana, folhaExcelPeriodo, descFolha, setRondaOn, rvAgora, rvAddPart, rvTirar, rvGuardar, rvServico, rvCompleta, openRondas, rondaAbrir, rondaServico, openRonda, rondaMarca, rondaFiltrar, rondaGuardar, rondaImprimir, devolverExcesso, openAvisos, setTema, setVePrev, raImprimir, openResumoAno, printResumoAno, pnPasso, ccComecei, ccPausa, ccRetomar, ccTerminei, tempoRapido, openFatTec, fatPasso, fatAtualizar, setVeFat, printFat, pTog, dcSet, dcOutra, dcAbrir, dcMud, qStep, chipPick, zVer, mvJuntar, mvQ, mvQset, mvPreco, ftFiltro, rqResumo, rqVer, bSemana, notifsTodasLidas, rcConta, hAgora, openCondoFiltro, cf2Lista, openOrdensMais, openPrintMenu, otSecToggle, agLimparArm, openOt, openFolhaOc, focFechar, focNaoE, setSemCusto, setAcomp, openEqSec, openPainelCondo, openTile, updOt, ctPrintLoc, openLocStock, openStockTudo, openMovs, mvSet, mvMais, openRegContagem, rcSet, rcRever, rcGuardar, openContagem, ctTog, ctSet, printContagem, rqVoltar, openLotacao, guardarLotacao, mrSemana, openMinhaReq, printMinhaReq, openRequisicao, entregarRequisicao, printRequisicao, rqMudar, rqSemana, rqSet, cdmPor, agTec, agSugerir, agLimpar, agSemana, agSel, agPor, agCelula, agTirar, agDrop, agNaoAbrir, agNaoGuardar, agMarcar, agMarcarTipo, agMarcarGuardar, agMarcarTirar, condoSync, condoAbrir, avalAbrir, pedirOrc, setOrc, orcAprovar, orcRecusarAbrir, orcRecusar, fhModo, fhTog, fhDia, fhApagarSel, ftProcurar, jtAbrir, fecharTratada, openFecharTratadas, ftDesenhar, ftUma, ftTodas, ftFechar, markNotifsRead, batchUma, batchGrupo, batchTodas, go, tarefaRapida, setFolhaVer, printSemana, printPeriodo, fecharFolha, abrirFolha, openHora, hTot, guardarHora, apagarHora, openFolha, printFolha, openDeclaracao, printDeclaracao, setFolhaHoras, fhMover, mpkAbrir, mpkLista, mpkEscolher, geoInfo, geoAqui, guardarAqui, detetarPredio, mudarLocalMeteo, procLocalMeteo, escolherLocalMeteo, usarLocalizacaoMeteo, togAlmoco, mudarForn, procCondoF, sugMat, verPredio, openResumos, svcTab, setSoRegMat, poeServico, cdmVoltar, naoTerminado, setFalta, horaDia, limparHoras, tirarDia, maisDia, twDiasMud, onTempo, ajudaNotificacoes, origemEntrega, verAcessos, abrirAcessos, escolherCondo, setOculto, openDesativar, desativarPassar, setZonaResp, passarZona, atribuirPorZona, armMat, togMat, onGrpSel, mudarGrupo, empresaTexto, empresaGuardar, empresaLogo, openEntrega, apagarEntrega, confirmarApagarEntrega, guiaPronta, render, renderListOnly, openSheet, closeSheet, armDelete, filterCondoSel, onCondoChange,
+Object.assign(window, { smsInfo, smsTel, smsCancelar, openSms, smsLigar, smsTeste, smsChave, avisoFechar, mvQuemAuto, printMovFolha, repDesenhar, repJuntar, repOutra, concEscolhe, concMudar, folhaExcelSemana, folhaExcelPeriodo, descFolha, setRondaOn, rvAgora, rvAddPart, rvTirar, rvGuardar, rvServico, rvCompleta, openRondas, rondaAbrir, rondaServico, openRonda, rondaMarca, rondaFiltrar, rondaGuardar, rondaImprimir, devolverExcesso, openAvisos, setTema, setVePrev, raImprimir, openResumoAno, printResumoAno, pnPasso, ccComecei, ccPausa, ccRetomar, ccTerminei, tempoRapido, openFatTec, fatPasso, fatAtualizar, setVeFat, printFat, pTog, dcSet, dcOutra, dcAbrir, dcMud, qStep, chipPick, zVer, mvJuntar, mvQ, mvQset, mvPreco, ftFiltro, rqResumo, rqVer, bSemana, notifsTodasLidas, rcConta, hAgora, openCondoFiltro, cf2Lista, openOrdensMais, openPrintMenu, otSecToggle, agLimparArm, openOt, openFolhaOc, focFechar, focNaoE, setSemCusto, setAcomp, openEqSec, openPainelCondo, openTile, updOt, ctPrintLoc, openLocStock, openStockTudo, openMovs, mvSet, mvMais, openRegContagem, rcSet, rcRever, rcGuardar, openContagem, ctTog, ctSet, printContagem, rqVoltar, openLotacao, guardarLotacao, mrSemana, openMinhaReq, printMinhaReq, openRequisicao, entregarRequisicao, printRequisicao, rqMudar, rqSemana, rqSet, cdmPor, agTec, agSugerir, agLimpar, agSemana, agSel, agPor, agCelula, agTirar, agDrop, agNaoAbrir, agNaoGuardar, agMarcar, agMarcarTipo, agMarcarGuardar, agMarcarTirar, condoSync, condoAbrir, avalAbrir, pedirOrc, setOrc, orcAprovar, orcRecusarAbrir, orcRecusar, fhModo, fhTog, fhDia, fhApagarSel, ftProcurar, jtAbrir, fecharTratada, openFecharTratadas, ftDesenhar, ftUma, ftTodas, ftFechar, markNotifsRead, batchUma, batchGrupo, batchTodas, go, tarefaRapida, setFolhaVer, printSemana, printPeriodo, fecharFolha, abrirFolha, openHora, hTot, guardarHora, apagarHora, openFolha, printFolha, openDeclaracao, printDeclaracao, setFolhaHoras, fhMover, mpkAbrir, mpkLista, mpkEscolher, geoInfo, geoAqui, guardarAqui, detetarPredio, mudarLocalMeteo, procLocalMeteo, escolherLocalMeteo, usarLocalizacaoMeteo, togAlmoco, mudarForn, procCondoF, sugMat, verPredio, openResumos, svcTab, setSoRegMat, poeServico, cdmVoltar, naoTerminado, setFalta, horaDia, limparHoras, tirarDia, maisDia, twDiasMud, onTempo, ajudaNotificacoes, origemEntrega, verAcessos, abrirAcessos, escolherCondo, setOculto, openDesativar, desativarPassar, setZonaResp, passarZona, atribuirPorZona, armMat, togMat, onGrpSel, mudarGrupo, empresaTexto, empresaGuardar, empresaLogo, openEntrega, apagarEntrega, confirmarApagarEntrega, guiaPronta, render, renderListOnly, openSheet, closeSheet, armDelete, filterCondoSel, onCondoChange,
   doLogin, logout, enablePush, openPerfil, openPerfilDados, openPerfilAss, openPerfilPw, savePerfil, changePw, newUser, createUser, openPessoa, savePessoa, resetPw, setAtivo, copyText,
   exportJSON, exportCSV, openNotifs, editCondo, saveCondo, delCondo, openCondo, editEquip, saveEquip, delEquip, openEquip,
   editPlan, savePlan, openPlan, genFromPlan, editOt, saveOt, assignOt, setEstado, toggleCk, addPart, rmPart, onNotes, onTempo,

@@ -1,0 +1,61 @@
+# FLAT Condominios - instala o programa que envia os SMS da app de Manutencao.
+# (.txt e sem acentos de proposito: assim o Windows le-o sempre bem a partir do site)
+# No PC da MySMS, abrir o PowerShell como administrador e correr:
+#   irm https://denniskaos.github.io/manutencao/sms/instalar.txt | iex
+# Para desinstalar:  Unregister-ScheduledTask 'FLAT SMS' ; Remove-Item "$env:ProgramData\FlatSMS" -Recurse
+& {
+  $ErrorActionPreference = 'Stop'
+  [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
+  $site = 'https://denniskaos.github.io/manutencao'
+  $pasta = "$env:ProgramData\FlatSMS"; $tarefa = 'FLAT SMS'
+  if ($PSVersionTable.PSVersion.Major -lt 5) { Write-Host 'Este Windows tem um PowerShell antigo (e preciso o 5.1). Diga ao Claude.' -ForegroundColor Red; return }
+  $eu = New-Object Security.Principal.WindowsPrincipal([Security.Principal.WindowsIdentity]::GetCurrent())
+  if (-not $eu.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) { Write-Host 'Abra o PowerShell com "Executar como administrador" e tente de novo.' -ForegroundColor Red; return }
+
+  Write-Host ''; Write-Host 'Instalar o envio de SMS da app de Manutencao' -ForegroundColor Cyan
+  $ha = Get-ScheduledTask -TaskName $tarefa -ErrorAction SilentlyContinue
+  if ($ha) { Write-Host 'Ja estava instalado: vai ser substituido.'; Stop-ScheduledTask -TaskName $tarefa -ErrorAction SilentlyContinue }
+
+  function Cifrar([string]$v) {
+    Add-Type -AssemblyName System.Security
+    return [Convert]::ToBase64String([Security.Cryptography.ProtectedData]::Protect([Text.Encoding]::UTF8.GetBytes($v), $null, [Security.Cryptography.DataProtectionScope]::LocalMachine))
+  }
+  function Escondido([string]$p) {
+    $s = Read-Host $p -AsSecureString
+    return (New-Object Net.NetworkCredential('', $s)).Password.Trim()
+  }
+  Write-Host 'Use o utilizador e a palavra-passe da API que a MySMS ja usa. Nao mude nada no aparelho:'
+  Write-Host 'os outros programas e os SMS recebidos (codigos do banco) dependem dele. Este programa so envia.'
+  $chave = Escondido 'Chave criada na app (O meu perfil > SMS aos condominos)'
+  $ip = (Read-Host 'Endereco do aparelho TG200 na rede (ex.: 192.168.1.50)').Trim()
+  $porta = (Read-Host 'Porta da API do aparelho [Enter = 5038]').Trim(); if (-not $porta) { $porta = '5038' }
+  $user = (Read-Host 'Utilizador da API do aparelho').Trim()
+  $senha = Escondido 'Palavra-passe da API do aparelho'
+  $sim = (Read-Host 'Cartao SIM a usar, 1 ou 2 [Enter = 1]').Trim(); if ($sim -ne '2') { $sim = '1' }
+
+  # chaves publicas da app (as mesmas que o site ja usa)
+  $c = Invoke-RestMethod "$site/config.js"
+  $url = [regex]::Match($c, 'SUPABASE_URL:\s*"([^"]+)"').Groups[1].Value; $anon = [regex]::Match($c, 'SUPABASE_ANON_KEY:\s*"([^"]+)"').Groups[1].Value
+  if (-not $url -or -not $anon) { throw 'Nao consegui ler os dados da app. Verifique a internet.' }
+
+  New-Item -ItemType Directory -Force $pasta | Out-Null
+  & icacls.exe $pasta /inheritance:r /grant '*S-1-5-32-544:(OI)(CI)F' '*S-1-5-18:(OI)(CI)F' | Out-Null   # so administradores e o sistema
+  Invoke-WebRequest "$site/sms/enviar.ps1" -OutFile "$pasta\enviar.ps1" -UseBasicParsing
+  @{ url = $url; anon = $anon; chave = (Cifrar $chave); ip = $ip; portaTcp = $porta; utilizador = (Cifrar $user); senha = (Cifrar $senha); sim = $sim } | ConvertTo-Json | Set-Content "$pasta\config.json" -Encoding UTF8
+
+  Write-Host 'A testar a ligacao ao aparelho...'
+  $ps = "$env:SystemRoot\System32\WindowsPowerShell\v1.0\powershell.exe"
+  $r = & $ps -NoProfile -ExecutionPolicy Bypass -File "$pasta\enviar.ps1" -Verificar 2>&1 | Out-String
+  if ($r.Trim() -ne 'ok') {
+    Write-Host 'Nao consegui entrar no aparelho. Nada ficou a correr.' -ForegroundColor Red; Write-Host $r
+    Write-Host 'Confirme o endereco, o utilizador e a palavra-passe da API, e se este PC esta autorizado em SMS > API Settings.'; return
+  }
+  Write-Host 'Aparelho: ok' -ForegroundColor Green
+
+  $acao = New-ScheduledTaskAction -Execute $ps -Argument "-NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File `"$pasta\enviar.ps1`""
+  $quando = New-ScheduledTaskTrigger -AtStartup
+  $opc = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -StartWhenAvailable -MultipleInstances IgnoreNew -RestartCount 999 -RestartInterval (New-TimeSpan -Minutes 1) -ExecutionTimeLimit ([TimeSpan]::Zero)
+  Register-ScheduledTask -TaskName $tarefa -Action $acao -Trigger $quando -Settings $opc -User 'SYSTEM' -RunLevel Highest -Description 'Envia os SMS da app de Manutencao pelo aparelho TG200.' -Force | Out-Null
+  Start-ScheduledTask -TaskName $tarefa
+  Write-Host 'Instalado e a correr. Na app, em SMS aos condominos, o computador deve aparecer "Ligado" dentro de um minuto.' -ForegroundColor Green
+}
