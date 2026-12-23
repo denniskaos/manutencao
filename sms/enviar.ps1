@@ -14,10 +14,11 @@ function Registar([string]$t) {
   } catch { }
 }
 
-# palavra-passe e chave ficam cifradas pelo Windows: só servem neste computador
+# palavra-passe e chave ficam cifradas pelo Windows: só servem neste computador (e, na instalação sem administrador, só para este utilizador)
 function Abrir([string]$v) {
   Add-Type -AssemblyName System.Security
-  $b = [Security.Cryptography.ProtectedData]::Unprotect([Convert]::FromBase64String($v), $null, [Security.Cryptography.DataProtectionScope]::LocalMachine)
+  $ambito = $(if ($cfg.ambito -eq 'utilizador') { [Security.Cryptography.DataProtectionScope]::CurrentUser } else { [Security.Cryptography.DataProtectionScope]::LocalMachine })
+  $b = [Security.Cryptography.ProtectedData]::Unprotect([Convert]::FromBase64String($v), $null, $ambito)
   return [Text.Encoding]::UTF8.GetString($b)
 }
 
@@ -101,6 +102,9 @@ if ($Verificar) {   # usado pelo instalador: responde numa só linha, sem acento
   catch { $m = $_.Exception.Message; if ($m -match 'ligar ao aparelho|não responde$') { return 'erro-ligacao' }; if ($m -match 'recusou') { return 'erro-entrada' }; return 'erro-outro' }
 }
 if ($UmaVez) { Tratar; return }
+# só um programa a correr neste computador, mesmo com duas instalações
+$unico = $null
+try { $novo = $false; $unico = New-Object Threading.Mutex($true, 'Global\FlatSMS', [ref]$novo); if (-not $novo) { return } } catch { return }
 Registar 'Programa iniciado.'
 $ultimo = ''
 while ($true) {
