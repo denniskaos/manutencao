@@ -151,6 +151,40 @@ const DATAS = (process.env.DATAS || "2026-12-17T10:30:00Z,2027-01-20T10:30:00Z")
         await ver("hoje", dt.slice(0, 10).split("-").reverse().join("/"));
       }catch(e){ erros.push(`${onde} · ${aqui}: ${e.message.split("\n")[0]}`); }
     }
+    if(papel !== "dono"){ aqui = "atualizar condóminos"; await pg.evaluate(() => openAtualizarCdm()); if(await pg.evaluate(() => !!document.getElementById("acBox"))) erros.push(`${onde} · ${aqui}: abriu a quem não é o dono`); }
+    else {   // listas do Gecond: mostra o que mudou, não grava antes de confirmar, guarda o id da ficha e só apaga se for escolhido
+      aqui = "atualizar condóminos";
+      try{
+        await pg.evaluate(() => {
+          const m = ". Morada: Rua da Liberdade nº100, 4590-100, Freamunde", f = (n, fracao, nome, telefone, email, notas) => ({ id: "k00000000000" + n, condo_id: "c0", fracao, nome, telefone, email, notas });
+          window.__MOCKDB.condominos = window.__MOCKDB.condominos.filter(x => x.condo_id !== "c0").concat([f(1, "A - R/C Esq", "Maria Silva", "911 000 000", "maria.antigo@exemplo.pt", "Proprietário" + m), f(2, "B - R/C Dto", "Manuel Rocha", "911 000 777", "", "Proprietário" + m),
+            f(3, "C - 1º Esq", "Beatriz Moreira", "911 001 554 / 939 999 999", "", "Proprietário" + m), f(4, "D - 1º Dto", "António Lopes", "", "", "Inquilino. Só depois das 18h"), { ...f(5, "D", "Vizinho", "911 111 111", "", "Acrescentado por Teste"), id: "mao1" }]);
+          window.__MOCK_WRITES = []; openAtualizarCdm();
+        });
+        const cab = "Referência;Nome;NIF;Telemóvel;Telefone;Permite telefone;E-mail 1;E-mail 2;E-mail 3;Permite e-mail;Cônjuge;Morada;Código Postal;Localidade;País;Data de criação;Data de alteração";
+        const e = (n, t, t2, m, mor, c, a) => `1;${n};;${t};${t2};Sim;${m};;;Sim;;${mor};4590-100;Freamunde;Portugal;${c} 10:00;${a} 10:00`;
+        const csv = [cab, e("Sra. Maria Silva", "911000000", "", "maria.silva@exemplo.pt", "Rua da Liberdade nº100", "01-02-2020", "10-12-2026"), e("Sr. António Lopes", "+351 911 002 331", "", "", "Rua; da Liberdade nº100", "01-02-2020", "10-12-2026"),
+          e("Sra. Beatriz Moreira", "911001554", "", "", "", "01-02-2020", "01-02-2020"), e("Sr. Manuel Rocha", "", "", "", "", "01-02-2020", "01-02-2020"), e("Sr. Tiago Exemplo Novais", "960000111", "", "tiago.novais@exemplo.pt", "Rua da Liberdade nº100", "15-12-2026", "15-12-2026"), e("Antigo Dono", "960000999", "", "", "", "01-02-2020", "01-02-2020")].join("\r\n") + "\r\n";
+        const txt = () => pg.evaluate(() => document.getElementById("acBox").innerText.replace(/\s+/g, " ")), q = (ok, m) => { if(!ok) erros.push(`${onde} · ${aqui}: ${m}`); };
+        const lido = () => pg.waitForFunction(() => !document.querySelector(".ac-f .dis") && document.querySelector(".ac-f span"), null, { timeout: 5000 });
+        await pg.setInputFiles("#acFich", { name: "entidades.csv", mimeType: "text/csv", buffer: Buffer.from(csv, "latin1") }); await lido(); let t = await txt();
+        q(/Contactos alterados 2/i.test(t) && /911 002 331/.test(t) && /maria\.antigo@exemplo\.pt → maria\.silva@exemplo\.pt/.test(t), "contactos alterados: " + t.slice(0, 300));
+        q(/Pessoas novas 1/i.test(t) && /Tiago Exemplo Novais/.test(t) && /Prédio provável: C101/.test(t) && !/Antigo Dono/.test(t), "pessoas novas: " + t.slice(0, 500));
+        q(!/Beatriz/.test(t), "quis tirar um telefone escrito na app");
+        await pg.setInputFiles("#acFich", T + "/C101_lista_de_fracoes.xls"); await pg.waitForSelector(".ac-pr", { timeout: 5000 }); await lido(); t = await txt();
+        q(/Entram 2/.test(t) && /Marta Exemplo Reis/.test(t) && /Já não estão na lista 1/.test(t) && /Manuel Rocha/.test(t) && !/Vizinho/.test(t), "lista do prédio: " + t.slice(0, 600));
+        q(await pg.evaluate(() => !window.__MOCK_WRITES.filter(w => w[0] === "condominos").length), "gravou antes de confirmar");
+        await pg.click("#acGrava"); await pg.waitForTimeout(500);
+        const g = await pg.evaluate(() => window.__MOCK_WRITES.filter(w => w[0] === "condominos").map(w => w[1]));
+        q(g.length === 4 && g.every(Boolean), "gravações: " + JSON.stringify(g));   // 3 fichas mudadas, 2 novas de uma vez, nada apagado
+        q(g.some(x => x.notas === "Proprietário. Só depois das 18h" && x.telefone === "911 002 331"), "perdeu a nota escrita à mão");
+        q(g.some(x => Array.isArray(x) && x.length === 2 && x.some(y => y.fracao === "B - R/C Dto" && y.telefone === "960 000 111" && /^Proprietário\. Cônjuge: Rita Novais\. Morada: /.test(y.notas))), "pessoas novas mal gravadas");
+        await pg.click(".ac-s >> text=Apagar"); await pg.click("#acGrava"); await pg.waitForTimeout(400); t = await txt();
+        q(await pg.evaluate(() => window.__MOCK_WRITES.filter(w => w[0] === "condominos").length) === 5 && !/Manuel Rocha/.test(t) && /Está tudo igual na app/.test(t), "apagar quem saiu: " + t.slice(0, 300));
+        await pg.setInputFiles("#acFich", { name: "outra.xls", mimeType: "application/vnd.ms-excel", buffer: Buffer.from("isto não é um excel") }); await pg.waitForTimeout(400);
+        q(/outra\.xls: não é um ficheiro/.test(await txt()), "ficheiro errado sem aviso"); n++;
+      }catch(e){ erros.push(`${onde} · ${aqui}: ${e.message.split("\n")[0]}`); }
+    }
     await ctx.close();
   }
   await b.close(); srv.close();

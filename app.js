@@ -1296,7 +1296,7 @@ function viewCondosNovo(){
   for(const k in g) g[k].sort((a, b) => nomeOrd(a).localeCompare(nomeOrd(b), "pt", { numeric: true }));
   const grupos = Object.entries(g).sort((a, b) => a[0] === "Outras" ? 1 : b[0] === "Outras" ? -1 : b[1].length - a[1].length);
   const linha = c => `<tr onclick="openCondo('${c.id}')"><td class="mono n" style="color:var(--head-t,var(--head));font-weight:700">${esc(c.codigo || "")}</td><td class="tt" title="${esc(c.nome)}">${esc(c.nome.replace(/^(Edif[ií]cio|Ed\.|Condom[ií]nio)\s+/i, ""))}<small class="som">${esc(moradaCurta(c))}</small></td><td class="pr hm" title="${esc(c.morada || "")}">${esc(c.morada || "")}</td><td class="mono" style="${pendOf[c.id] ? "color:var(--amber);font-weight:700" : "color:#bbb"}">${pendOf[c.id] || "—"}</td><td class="mono hm" style="${imp.has(c.id) ? "color:var(--kt-2e7d32,#2e7d32)" : "color:var(--muted)"}">${imp.has(c.id) ? cdmN[c.id] : "falta"}</td>${temGeo(c) ? "<td class=hm style='color:var(--kt-2e7d32,#2e7d32)'>✓</td>" : "<td class=hm style='color:#bbb'>—</td>"}</tr>`;
-  return `<div class="pnov ordn"><h2>Condomínios <span class="mono" style="font-size:14px;color:var(--muted);margin-right:auto;margin-left:8px">${tot}</span>${IS_ADMIN ? '<button class="btn pri sm" onclick="editCondo()">+ Novo</button>' : ""}</h2>
+  return `<div class="pnov ordn"><h2>Condomínios <span class="mono" style="font-size:14px;color:var(--muted);margin-right:auto;margin-left:8px">${tot}</span>${VE_STOCK() ? '<button class="btn sm ac-topo" onclick="openAtualizarCdm()">Atualizar condóminos</button>' : ""}${IS_ADMIN ? '<button class="btn pri sm" onclick="editCondo()">+ Novo</button>' : ""}</h2>
 ${VIS27() ? `
   <div class="fchips">
     <button class="fc${!condoPend ? " on" : ""}" onclick="condoPend=false;render()">Todos <small>${tot}</small></button>
@@ -1781,8 +1781,8 @@ function openPerfil(){
     <div class=pf-list>
       ${row("ico-sign", "c-blue", "<b>Assinatura</b>", me.assinatura ? "Nos relatórios impressos" : "Ainda não tem assinatura", me.assinatura ? `<img class=pf-sig src="${esc(me.assinatura)}" alt="">` : `<span class=pf-warn>Assinar</span>`, "openPerfilAss()")}
     </div>
-    ${VE_STOCK() && S.smsCfg ? `<h3>Condóminos</h3>
-    <div class=pf-list>${row("ico-phone", "c-green", "<b>SMS aos condóminos</b>", S.smsCfg.ligado ? "Ligado — avisa quem reportou quando fecha" : "Desligado", "", "openSms()")}</div>` : ""}
+    ${VE_STOCK() ? `<h3>Condóminos</h3>
+    <div class=pf-list>${row("ico-users", "c-blue", "<b>Atualizar condóminos</b>", "Com as listas do Gecond", "", "openAtualizarCdm()")}${S.smsCfg ? row("ico-phone", "c-green", "<b>SMS aos condóminos</b>", S.smsCfg.ligado ? "Ligado — avisa quem reportou quando fecha" : "Desligado", "", "openSms()") : ""}</div>` : ""}
     <h3>Segurança</h3>
     <div class=pf-list>
       ${row("ico-lock", "c-grey", "<b>Mudar palavra-passe</b>", "", "", "openPerfilPw()")}
@@ -3043,6 +3043,283 @@ function saveCdm(id, condoId){
   put("cdm", x); toast("Condómino guardado."); cdmVoltar(condoId);
 }
 function cdmVoltar(condoId){ const o = cdmVolta; cdmVolta = null; if(o && S.ots[o]) openOt(o); else openCondo(condoId, "cdm");
+}
+
+/* ---------- atualizar condóminos com as listas do Gecond (só o dono) ---------- */
+// Lista de entidades (.csv): compara telefones e emails e mostra quem ainda não tem ficha.
+// Lista de frações de um prédio (.xls): põe as pessoas na fração certa e mostra quem saiu. Só grava depois de confirmar.
+let AC = null;   // { ent, nomeEnt, preds: [{ condoId, titulo, linhas }], nao: Set, junta: Set, apaga: Set, erros: [], aLer, aGravar }
+const acNovo = () => ({ ent: null, nomeEnt: "", preds: [], nao: new Set(), junta: new Set(), apaga: new Set(), erros: [], aLer: false, aGravar: false });
+const acSemSr = s => String(s || "").replace(/\s+/g, " ").trim().replace(/^(sr\.ª|sr\.a|sra\.|srs\.|sr\.)\s*/i, "");
+const acNome = s => norm(acSemSr(s)).replace(/[^a-z0-9 ]/g, "").replace(/\s+/g, " ").trim();
+const acNums = s => String(s || "").split(/[\/;,]|\s{2,}/).map(x => x.replace(/\D/g, "").replace(/^(00351|351)(?=\d{9}$)/, "")).filter(Boolean);
+const acFmt = ns => ns.map(n => n.length === 9 ? smsNum(n) : n).join(" / ");
+const acMail = s => String(s || "").trim().toLowerCase();
+const AC_TIPO = { P: "Proprietário", I: "Inquilino", U: "Usufrutuário", L: "Locatário" };
+const AC_RE_TIPO = /^(Proprietário|Inquilino|Usufrutuário|Locatário)( \([\d,]+%\))?( \(também da [^)]*\))?/;
+const acAMao = x => /^koc/.test(x.id) || /Acrescentado por /.test(x.notas || "");
+const acDeLista = x => !acAMao(x) && (/^k[0-9a-f]{12}$/.test(x.id) || AC_RE_TIPO.test(x.notas || ""));
+const acSemEnt = f => String(f || "").replace(/^.* · /, "");   // há fichas com a entrada à frente: "Ent. 60 · A - R/C DRT"
+const acLetra = f => norm(acSemEnt(f).split(" - ")[0]).trim();
+const acData = s => { const m = /(\d\d)-(\d\d)-(\d{4})/.exec(s || ""); return m ? `${m[3]}-${m[2]}-${m[1]}` : ""; };
+const acDeixados = () => lsGet("ac-deixados") || [];
+
+// ----- leitura dos ficheiros -----
+function acCsv(txt){
+  const linhas = []; let l = [], c = "", asp = false;
+  for(let i = 0; i < txt.length; i++){
+    const ch = txt[i];
+    if(asp){ if(ch === '"'){ if(txt[i + 1] === '"'){ c += '"'; i++; } else asp = false; } else c += ch; }
+    else if(ch === '"' && !c) asp = true;
+    else if(ch === ";"){ l.push(c); c = ""; }
+    else if(ch === "\n"){ l.push(c.replace(/\r$/, "")); linhas.push(l); l = []; c = ""; }
+    else c += ch;
+  }
+  if(c || l.length){ l.push(c.replace(/\r$/, "")); linhas.push(l); }
+  return linhas;
+}
+function acEntidades(buf){
+  const b = new Uint8Array(buf), utf = b[0] === 0xEF && b[1] === 0xBB;
+  const [cab, ...ls] = acCsv(new TextDecoder(utf ? "utf-8" : "windows-1252").decode(buf));
+  const col = {}; (cab || []).forEach((h, i) => col[norm(h).trim()] = i);
+  const falta = ["nome", "telemovel", "telefone", "e-mail 1", "data de criacao", "data de alteracao"].filter(k => !(k in col));
+  if(falta.length) throw new Error("não é a lista de entidades do Gecond");
+  const g = (l, k) => k in col ? String(l[col[k]] || "").trim() : "";
+  return ls.filter(l => l.length > 3).map(l => {
+    const fim = l.length > cab.length ? l.slice(-2) : [g(l, "data de criacao"), g(l, "data de alteracao")];   // há moradas com um ";" a mais
+    return { nome: acSemSr(g(l, "nome")), chave: acNome(g(l, "nome")), nums: [...new Set([...acNums(g(l, "telemovel")), ...acNums(g(l, "telefone"))])],
+      mails: ["e-mail 1", "e-mail 2", "e-mail 3"].map(k => g(l, k)).filter(Boolean), morada: g(l, "morada").replace(/\s+/g, " "), cp: g(l, "codigo postal"), criada: acData(fim[0]), alterada: acData(fim[1]) };
+  }).filter(e => e.chave);
+}
+// Excel antigo (.xls, BIFF8): devolve as células com valor da primeira folha, por linha: [{ coluna: valor }]
+function lerXls(buf){
+  const d = new DataView(buf), u16 = p => d.getUint16(p, true), u32 = p => d.getUint32(p, true);
+  if(buf.byteLength < 1024 || u32(0) !== 0xE011CFD0) throw new Error("não é um ficheiro .xls do Gecond");
+  const tam = 1 << u16(30), FIM = 0xFFFFFFFA, pos = s => (s + 1) * tam;
+  const fatS = []; for(let i = 0; i < 109; i++){ const s = u32(76 + i * 4); if(s < FIM) fatS.push(s); }
+  for(let s = u32(68), n = 0; s < FIM && n < 1000; n++){ for(let i = 0; i < tam / 4 - 1; i++){ const x = u32(pos(s) + i * 4); if(x < FIM) fatS.push(x); } s = u32(pos(s) + tam - 4); }
+  const fat = []; for(const s of fatS) for(let i = 0; i < tam / 4; i++) fat.push(pos(s) + i * 4 + 4 <= buf.byteLength ? u32(pos(s) + i * 4) : FIM);
+  const cadeia = s => { const p = []; for(let n = 0; s < FIM && n <= fat.length; n++){ p.push(new Uint8Array(buf, pos(s), Math.min(tam, buf.byteLength - pos(s)))); s = fat[s]; } const o = new Uint8Array(p.length * tam); p.forEach((x, i) => o.set(x, i * tam)); return o; };
+  const dir = cadeia(u32(48)), dd = new DataView(dir.buffer); let livro = null, raiz = null;
+  for(let p = 0; p + 128 <= dir.length; p += 128){
+    const n = dd.getUint16(p + 64, true); let nome = ""; for(let i = 0; i < n - 2 && i < 62; i += 2) nome += String.fromCharCode(dd.getUint16(p + i, true));
+    const e = { ini: dd.getUint32(p + 116, true), tam: dd.getUint32(p + 120, true) };
+    if(dir[p + 66] === 5) raiz = e; else if(/^(workbook|book)$/i.test(nome)) livro = e;
+  }
+  if(!livro) throw new Error("não é um ficheiro .xls do Gecond");
+  let w;
+  if(livro.tam >= u32(56)) w = cadeia(livro.ini).slice(0, livro.tam);
+  else { const mini = cadeia(raiz.ini), mf = new DataView(cadeia(u32(60)).buffer), ps = []; for(let s = livro.ini, n = 0; s < FIM && n < 9999; n++){ ps.push(...mini.slice(s * 64, s * 64 + 64)); s = mf.getUint32(s * 4, true); } w = new Uint8Array(ps).slice(0, livro.tam); }
+  const v = new DataView(w.buffer), h = p => v.getUint16(p, true), hh = p => v.getUint32(p, true);
+  // textos partilhados: uma cadeia pode continuar no registo CONTINUE seguinte
+  const sst = []; let folha = -1;
+  for(let p = 0; p + 4 <= w.length;){
+    const t = h(p), n = h(p + 2);
+    if(t === 0x85 && folha < 0) folha = hh(p + 4);
+    if(t === 0xFC){
+      const seg = [[p + 4, p + 4 + n]]; let q = p + 4 + n; while(q + 4 <= w.length && h(q) === 0x3C){ seg.push([q + 4, q + 4 + h(q + 2)]); q += 4 + h(q + 2); }
+      let k = 0, c = p + 12;
+      const by = () => { while(c >= seg[k][1]) c = seg[++k][0]; return w[c++]; }, sh = () => by() | by() << 8, lg = () => sh() + sh() * 65536;
+      for(let i = 0, tot = hh(p + 8); i < tot; i++){
+        const len = sh(); let fl = by(); const rt = fl & 8 ? sh() : 0, ex = fl & 4 ? lg() : 0; let s = "";
+        for(let j = 0; j < len; j++){ if(c >= seg[k][1]){ c = seg[++k][0]; fl = w[c++]; } s += String.fromCharCode(fl & 1 ? sh() : by()); }
+        for(let j = rt * 4 + ex; j > 0; j--) by();
+        sst.push(s);
+      }
+    }
+    if(t === 0x0A) break; p += 4 + n;
+  }
+  const rk = x => { let r; if(x & 2) r = x >> 2; else { const f = new DataView(new ArrayBuffer(8)); f.setUint32(4, x & 0xFFFFFFFC, true); r = f.getFloat64(0, true); } return x & 1 ? r / 100 : r; };
+  const ls = [], por = (r, c, x) => { if(x !== "") (ls[r] ||= {})[c] = x; };
+  for(let p = folha; p >= 0 && p + 4 <= w.length;){
+    const t = h(p), n = h(p + 2), a = p + 4;
+    if(t === 0xFD) por(h(a), h(a + 2), sst[hh(a + 6)] || "");
+    else if(t === 0x203) por(h(a), h(a + 2), String(v.getFloat64(a + 6, true)));
+    else if(t === 0x27E) por(h(a), h(a + 2), String(rk(v.getInt32(a + 6, true))));
+    else if(t === 0xBD) for(let i = 0; i < (n - 6) / 6; i++) por(h(a), h(a + 2) + i, String(rk(v.getInt32(a + 6 + i * 6, true))));
+    if(t === 0x0A) break; p = a + n;
+  }
+  return ls;
+}
+function acFracoes(buf, ficheiro){
+  const ls = lerXls(buf), sp = s => String(s).replace(/\s+/g, " ").trim(), titulo = sp((ls[0] || {})[3] || "");
+  if(!/frac+[cç]?[oõ]es/i.test(Object.values(ls[1] || {}).join(" "))) throw new Error("não é uma lista de frações do Gecond");
+  const cod = (/^([a-z]+\d+)(?=[_\s\-.(]|$)/i.exec(ficheiro) || [])[1];
+  const c = Object.values(S.condos).find(c => cod && norm(c.codigo) === norm(cod)) || (a => a.length === 1 ? a[0] : null)(Object.values(S.condos).filter(c => acNome(c.nome) === acNome(titulo)));
+  if(!c) throw new Error("não sei de que prédio é. O nome do ficheiro tem de começar pelo código do prédio, por exemplo FL18_lista_de_fracoes.xls");
+  const ps = []; let fr = "", p = null;
+  for(const v of ls){
+    if(!v || 0 in v || 3 in v) continue;
+    const a = String(v[1] || ""), so = Object.keys(v).length === 1;
+    if(/Permilagem/.test(v[5] || "")){ fr = sp(a); p = null; continue; }
+    const m = /^\[(\w)(?:\s+([\d,]+)%)?\]\s*([\s\S]*)/.exec(a);
+    if(m){
+      p = { fr, tipo: m[2] ? `Proprietário (${m[2]}%)` : AC_TIPO[m[1]] || "Condómino", nome: acNome(m[3]).length > 1 ? sp(m[3]) : "(sem nome no Gecond)", nums: [], mails: [], conj: "", mor: [] };
+      for(const k in v) if(+k >= 6){ const x = sp(v[k]); if(x.startsWith("T:")) p.nums = [...new Set(acNums(String(v[k]).trim().slice(2)))]; else if(x.includes("@")) p.mails.push(x); }
+      ps.push(p);
+    } else if(a.startsWith("Cônjuge:") && p) p.conj = sp(a.slice(8));
+    else if(a && p && so) p.mor.push(a.split(/\s{3,}|\n/).map(y => sp(y).replace(/^[ ,]+|[ ,]+$/g, "")).filter(Boolean).join(", "));
+  }
+  if(!ps.length) throw new Error("a lista não tem pessoas");
+  for(const q of ps){
+    const o = [...new Set(ps.filter(z => z !== q && z.nome === q.nome && z.tipo === q.tipo && acLetra(z.fr) !== acLetra(q.fr)).map(z => z.fr.split(" - ")[0]))];
+    q.pre = q.tipo + (o.length ? ` (também da ${o.join(", ")})` : "");
+    q.notas = q.pre + (q.conj ? ". Cônjuge: " + q.conj : "") + (q.mor.length ? ". Morada: " + q.mor.join(", ") : "");
+  }
+  return { condoId: c.id, titulo, linhas: ps };
+}
+
+// ----- comparação -----
+// O que muda num telefone/email. Se o Gecond vier vazio, ou a app já tiver tudo (e mais algum), não se mexe.
+function acContacto(x, nums, mails){
+  const r = {}, tem = [...new Set(acNums(x.telefone))], falta = nums.filter(n => !tem.includes(n)), aMais = tem.filter(n => !nums.includes(n));
+  // se o Gecond só tiver fixo, o telemóvel que está na app fica (é para lá que vão os SMS)
+  const junto = acFmt([...nums, ...aMais]), soFixo = !smsMovel(acFmt(nums)) && !!smsMovel(junto);
+  if(falta.length) r.tel = { de: x.telefone || "", para: soFixo ? junto : acFmt(nums), juntos: aMais.length && !soFixo ? junto : "" };
+  if(mails.length && !mails.some(m => acMail(m) === acMail(x.email))) r.mail = { de: x.email || "", para: mails[0] };
+  return r.tel || r.mail ? r : null;
+}
+function acCompararEnt(){
+  const porNome = {}; for(const e of AC.ent) (porNome[e.chave] ||= []).push(e);
+  const fichas = Object.values(S.cdm), nomes = new Set(fichas.map(x => acNome(x.nome))), ig = (a, b) => a.nums.slice().sort().join() === b.nums.slice().sort().join() && a.mails.map(acMail).sort().join() === b.mails.map(acMail).sort().join();
+  const unico = es => es.length && es.every(e => ig(e, es[0])) ? es[0] : null;
+  const g = {}, duvida = {};
+  for(const x of fichas) if(acDeLista(x)){
+    const es = porNome[acNome(x.nome)]; if(!es) continue;
+    // nomes repetidos no Gecond: só serve a entidade que já tem o telefone ou o email desta ficha
+    const tem = acNums(x.telefone), e = unico(es) || unico(es.filter(e => e.nums.some(n => tem.includes(n)) || e.mails.some(m => acMail(m) === acMail(x.email))));
+    if(!e){ (duvida[acNome(x.nome)] ||= []).push(x); continue; }
+    const m = acContacto(x, e.nums, e.mails); if(!m) continue;
+    const k = "c|" + acNome(x.nome) + "|" + JSON.stringify(m); (g[k] ||= { k, nome: x.nome, m, fichas: [] }).fichas.push(x);
+  }
+  const fim = AC.ent.reduce((a, e) => e.alterada > a ? e.alterada : a, ""), lim = new Date(new Date(fim + "T12:00:00Z") - 30 * 864e5).toISOString().slice(0, 10), novas = [];
+  const pal = s => new Set(acNome(s).split(" ").filter(Boolean)), moradas = fichas.filter(x => /\d{4}-\d{3}/.test(x.notas || "")).map(x => { const t = x.notas.split("Morada:").pop(); return { c: x.condoId, cp: /\d{4}-\d{3}/.exec(t)?.[0], p: pal(t) }; });
+  for(const e of AC.ent) if((e.criada >= lim || e.alterada >= lim) && !nomes.has(e.chave) && !novas.some(n => n.e.chave === e.chave)){
+    const ct = {}, p = pal(e.morada), mesmo = fichas.find(x => acNums(x.telefone).some(n => e.nums.includes(n)) || e.mails.some(m => acMail(m) === acMail(x.email)));
+    for(const m of moradas) if(e.cp && m.cp === e.cp){ const n = [...p].filter(w => m.p.has(w)).length; if(n >= 3) ct[m.c] = Math.max(ct[m.c] || 0, n) + .01; }
+    const [melhor, seg] = Object.entries(ct).sort((a, b) => b[1] - a[1]);
+    novas.push({ k: "n|" + e.chave, e, mesmo, condo: melhor && (!seg || melhor[1] > seg[1]) ? melhor[0] : mesmo ? mesmo.condoId : "" });
+  }
+  const dx = new Set(acDeixados());
+  return { fim, mud: Object.values(g).filter(x => !dx.has(x.k)).sort((a, b) => a.nome.localeCompare(b.nome, "pt")), novas: novas.filter(x => !dx.has(x.k)).sort((a, b) => cName(a.condo || "").localeCompare(cName(b.condo || ""), "pt")),
+    duvida: Object.values(duvida), deixados: Object.keys(g).concat(novas.map(x => x.k)).filter(k => dx.has(k)).length };
+}
+function acCompararPred(P){
+  const fs = Object.values(S.cdm).filter(x => x.condoId === P.condoId), livres = new Set(fs), par = new Map();
+  const casar = f => { for(const q of P.linhas) if(!par.has(q)){ const cs = [...livres].filter(x => f(q, x)); const x = cs.find(x => (x.notas || "").startsWith(q.tipo)) || cs[0]; if(x){ par.set(q, x); livres.delete(x); } } };
+  const mN = (q, x) => acNome(q.nome) === acNome(x.nome), mF = (q, x) => acLetra(q.fr) === acLetra(x.fracao);
+  const parecido = (a, b) => { a = acNome(a).split(" "); b = acNome(b).split(" "); const n = a.filter(w => w.length > 2 && b.includes(w)).length; return n >= 2 && a[0] === b[0]; };
+  casar((q, x) => mN(q, x) && mF(q, x)); casar((q, x) => mN(q, x) && !q.nome.startsWith("(sem nome")); casar((q, x) => mF(q, x) && acDeLista(x) && parecido(q.nome, x.nome));
+  const r = { P, novos: [], mud: [], sairam: [], total: P.linhas.length };
+  P.linhas.forEach((q, i) => {
+    const x = par.get(q); if(!x){ r.novos.push({ k: `p|${P.condoId}|n|${i}|${acNome(q.nome)}`, q }); return; }
+    const m = acContacto(x, q.nums, q.mails) || {}, n = x.notas || "";
+    if(!mN(q, x)) m.nome = { de: x.nome, para: q.nome };
+    if(acSemEnt(x.fracao).replace(/\s+/g, " ").trim() !== q.fr) m.fracao = { de: x.fracao || "", para: q.fr };
+    const t = AC_RE_TIPO.exec(n);   // só o tipo e as outras frações; o que alguém escreveu nas notas fica
+    const soFalta = t && !t[3] && q.pre.startsWith(t[0]) && !P.linhas.some(z => z.nome === q.nome && !par.has(z));   // só faltava dizer que tem outras frações: não é uma mudança
+    if(t ? t[0] !== q.pre && !soFalta : acAMao(x)) m.notas = { de: t ? t[0] : "", para: q.pre, valor: t ? q.pre + n.slice(t[0].length) : q.notas + (n ? "\n" + n : "") };
+    if(Object.keys(m).length) r.mud.push({ k: `p|${x.id}|` + JSON.stringify(m), nome: x.nome, m, fichas: [x] });
+  });
+  r.sairam = [...livres].filter(acDeLista);
+  return r;
+}
+
+// ----- ecrã -----
+function openAtualizarCdm(){
+  if(!VE_STOCK()) return;
+  AC = AC && AC.aGravar ? AC : acNovo(); acMostrar();
+}
+function acMostrar(){ openSheet("Atualizar condóminos", `<div id="acBox">${acHtml()}</div>`, acDesenhar); }
+function acDesenhar(){ const b = $("#acBox"); if(b && AC) b.innerHTML = acHtml(); }
+const acSeta = (rot, d) => `<span class=ac-d><em>${rot}</em>${d.de ? `<s>${esc(d.de)}</s> → ` : ""}<b>${esc(d.para)}</b></span>`;
+function acLinhaMud(x){
+  const on = !AC.nao.has(x.k), m = x.m, j = AC.junta.has(x.k), onde = [...new Set(x.fichas.map(f => [(S.condos[f.condoId] || {}).codigo, String(f.fracao || "").split(" - ")[0]].filter(Boolean).join(" ")))];
+  return `<div class="ac-l${on ? "" : " off"}"><label class=otog><span class=t><b>${esc(x.nome)}</b><small>${esc(onde.join(", "))}</small></span><input type=checkbox ${on ? "checked" : ""} aria-label="Gravar ${esc(x.nome)}" onchange="acMarca('nao',this)" data-k="${esc(x.k)}"></label>
+    <div class=ac-m>${m.nome ? acSeta("Nome", m.nome) : ""}${m.fracao ? acSeta("Fração", m.fracao) : ""}${m.tel ? acSeta("Telefone", j && m.tel.juntos ? { de: m.tel.de, para: m.tel.juntos } : m.tel) : ""}${m.mail ? acSeta("Email", m.mail) : ""}${m.notas ? acSeta("Tipo", m.notas) : ""}
+    ${m.tel && m.tel.juntos ? `<button class=ac-j data-k="${esc(x.k)}" onclick="acMarca('junta',this)">${j ? "Ficar só com o novo" : "Guardar também o antigo"}</button>` : ""}</div></div>`;
+}
+function acSecEnt(r){
+  const nv = x => { const c = S.condos[x.condo]; return `<div class="ac-l"><div class=ac-n><span class=t><b>${esc(x.e.nome)}</b><small>${esc([acFmt(x.e.nums), x.e.mails[0]].filter(Boolean).join(" · ") || "Sem contactos no Gecond")}</small>
+      ${c ? `<span class=ac-p>Prédio provável: <b>${esc(cLabel(c))}</b></span>` : `<span class="ac-p nao">Prédio por identificar${x.e.morada ? `: ${esc(x.e.morada)}` : ""}</span>`}
+      ${x.mesmo ? `<small>Mesmo contacto de ${esc(x.mesmo.nome)} (${esc([(S.condos[x.mesmo.condoId] || {}).codigo, String(x.mesmo.fracao || "").split(" - ")[0]].filter(Boolean).join(" "))})</small>` : ""}</span><button class="btn sm" data-k="${esc(x.k)}" onclick="acEsconder(this)">Esconder</button></div></div>`; };
+  const ult = (lsGet("ac-ultima") || ""), velha = ult && r.fim < ult;
+  return `${velha ? `<div class=note>Esta lista vai até ${fmtDate(r.fim)}. A última que carregou ia até ${fmtDate(ult)}. Tire uma nova do Gecond.</div>` : ""}
+    <h3>Contactos alterados <span class=ac-c>${r.mud.length}</span></h3>${r.mud.length ? `<div class=pf-list>${r.mud.map(acLinhaMud).join("")}</div>` : `<div class=ac-v>Está tudo igual ao Gecond.</div>`}
+    <h3>Pessoas novas <span class=ac-c>${r.novas.length}</span></h3>${r.novas.length ? `<div class=ac-v>Entraram no Gecond nos últimos 30 dias e não têm ficha na app. Tire a lista de frações do prédio e carregue-a aqui em cima. Se for um fornecedor, esconda.</div><div class=pf-list>${r.novas.map(nv).join("")}</div>` : `<div class=ac-v>Nenhuma nos últimos 30 dias.</div>`}
+    ${r.duvida.length ? `<details class=rep style="margin-top:14px"><summary>${r.duvida.length} nome${r.duvida.length === 1 ? "" : "s"} em que não mexo</summary><div class=ac-v style="margin-top:6px">Estão repetidos no Gecond com contactos diferentes e não dá para saber qual é o certo.</div>${r.duvida.map(xs => `<div class=ac-r><b>${esc(xs[0].nome)}</b> <small>${esc(xs.map(x => [(S.condos[x.condoId] || {}).codigo, String(x.fracao || "").split(" - ")[0]].filter(Boolean).join(" ")).join(", "))}</small></div>`).join("")}</details>` : ""}
+    ${r.deixados ? `<div class=ac-v style="margin-top:12px">${r.deixados} escondida${r.deixados === 1 ? "" : "s"} por si. <button class=ac-j onclick="acRepor()">Voltar a mostrar</button></div>` : ""}`;
+}
+function acSecPred(r){
+  const c = S.condos[r.P.condoId], novo = x => { const on = !AC.nao.has(x.k), q = x.q; return `<div class="ac-l${on ? "" : " off"}"><label class=otog><span class=t><b>${esc(q.nome)}</b><small>${esc([q.fr, q.pre].join(" · "))}</small><small>${esc([acFmt(q.nums), q.mails[0]].filter(Boolean).join(" · ") || "Sem contactos no Gecond")}</small></span><input type=checkbox ${on ? "checked" : ""} aria-label="Acrescentar ${esc(q.nome)}" data-k="${esc(x.k)}" onchange="acMarca('nao',this)"></label></div>`; };
+  const saiu = x => { const on = AC.apaga.has(x.id), n = Object.values(S.ots).filter(o => o.cdmId === x.id).length; return `<div class=ac-l><div class=ac-n><span class=t><b>${esc(x.nome)}</b><small>${esc([x.fracao, x.telefone].filter(Boolean).join(" · "))}</small>${n ? `<small>Reportou ${n} ${n === 1 ? "ordem" : "ordens"}. Se apagar, ${n === 1 ? "a ordem fica" : "as ordens ficam"}, mas sem esta ligação.</small>` : ""}</span><div class="seg ac-s"><button class="${on ? "" : "on"}" data-k="${esc(x.id)}" onclick="acApagar(this,false)">Fica</button><button class="${on ? "on ver" : ""}" data-k="${esc(x.id)}" onclick="acApagar(this,true)">Apagar</button></div></div></div>`; };
+  const nada = !r.novos.length && !r.mud.length && !r.sairam.length;
+  return `<section class=ac-pr><h3>${esc(cLabel(c))}</h3>${acNome(r.P.titulo) && acNome(r.P.titulo) !== acNome(c.nome) ? `<div class=ac-v>Na lista: ${esc(r.P.titulo)}</div>` : ""}
+    ${r.sairam.length > 3 && r.sairam.length > r.total / 2 ? `<div class=note>Há muita gente a sair. Confirme que a lista é mesmo deste prédio.</div>` : ""}
+    ${nada ? `<div class=ac-v>${r.total} pessoas na lista. Está tudo igual na app.</div>` : ""}
+    ${r.novos.length ? `<h4>Entram <span class=ac-c>${r.novos.length}</span></h4><div class=pf-list>${r.novos.map(novo).join("")}</div>` : ""}
+    ${r.mud.length ? `<h4>Mudam <span class=ac-c>${r.mud.length}</span></h4><div class=pf-list>${r.mud.map(acLinhaMud).join("")}</div>` : ""}
+    ${r.sairam.length ? `<h4>Já não estão na lista <span class=ac-c>${r.sairam.length}</span></h4><div class=pf-list>${r.sairam.map(saiu).join("")}</div>` : ""}</section>`;
+}
+function acContas(){
+  const e = AC.ent ? acCompararEnt() : null, ps = AC.preds.map(acCompararPred), on = x => !AC.nao.has(x.k), feitas = new Set(ps.flatMap(p => p.mud.flatMap(m => m.fichas.map(f => f.id))));
+  // uma ficha que já aparece na lista do prédio não se repete nos contactos das entidades
+  if(e) e.mud = e.mud.map(x => ({ ...x, fichas: x.fichas.filter(f => !feitas.has(f.id)) })).filter(x => x.fichas.length);
+  const mud = [...(e ? e.mud : []), ...ps.flatMap(p => p.mud)], novos = ps.flatMap(p => p.novos.map(x => ({ ...x, condoId: p.P.condoId })));
+  return { e, ps, mud, novos, gMud: mud.filter(on), gNovos: novos.filter(on), gApaga: ps.flatMap(p => p.sairam).filter(x => AC.apaga.has(x.id)) };
+}
+function acHtml(){
+  const c = acContas(), n = c.gMud.length + c.gNovos.length, a = c.gApaga.length, ha = AC.ent || AC.preds.length, ult = (lsGet("ac-ultima") || ""), off = AC.aLer || AC.aGravar;
+  const bt = [n ? `Gravar ${n} ${n === 1 ? "alteração" : "alterações"}` : "", a ? `${n ? "apagar" : "Apagar"} ${a} ${a === 1 ? "ficha" : "fichas"}` : ""].filter(Boolean).join(" e ") || "Deixar como está";
+  return `<div class=ac-f><label class="btn ${ha ? "" : "pri"} upl${off ? " dis" : ""}"><i class=ico-clip></i>${AC.aLer ? "A ler…" : ha ? "Carregar outra lista" : "Escolher ficheiro"}<input id=acFich type=file multiple accept=".csv,.xls" ${off ? "disabled" : ""} onchange="acLer([...this.files]);this.value=''"></label>
+    ${ha ? `<span>${esc([AC.ent ? "Lista de entidades até " + fmtDate(c.e.fim) : "", ...AC.preds.map(p => (S.condos[p.condoId] || {}).codigo)].filter(Boolean).join(" · "))}</span>` : ult ? `<span>Última lista de entidades: ${fmtDate(ult)}</span>` : ""}</div>
+    ${AC.erros.map(e => `<div class=note>${esc(e)}</div>`).join("")}
+    ${ha ? "" : `<div class=pf-list><div class=ac-x><b>Lista de entidades</b> (entidades.csv)<br>Mostra os telefones e emails que mudaram e as pessoas novas.</div><div class=ac-x><b>Lista de frações de um prédio</b> (FL18_lista_de_fracoes.xls)<br>Põe as pessoas na fração certa e mostra quem saiu.</div></div><div class=ac-v style="margin-top:10px">Nada é gravado sem confirmar.</div>`}
+    ${c.ps.slice().reverse().map(acSecPred).join("")}${c.e ? acSecEnt(c.e) : ""}
+    ${c.mud.length || c.novos.length || a ? `<div class=ofoot><button class=btn onclick="closeSheet()">Cancelar</button><button class="btn pri" id=acGrava ${off ? "disabled" : ""} onclick="acGravar()">${AC.aGravar ? "A gravar…" : bt}</button></div>` : ""}`;
+}
+function acMarca(qual, el){ const k = el.dataset.k, s = AC[qual]; if(s.has(k)) s.delete(k); else s.add(k); acDesenhar(); }
+function acApagar(el, sim){ if(sim) AC.apaga.add(el.dataset.k); else AC.apaga.delete(el.dataset.k); acDesenhar(); }
+function acEsconder(el){ lsSet("ac-deixados", [...new Set([...acDeixados(), el.dataset.k])].slice(-2000)); acDesenhar(); }
+function acRepor(){ lsSet("ac-deixados", []); AC.nao.clear(); acDesenhar(); }
+// as fichas mais recentes do servidor, para comparar com o que está mesmo gravado
+async function acFichas(){
+  const o = {};
+  for(let i = 0; ; i += 1000){ const { data, error } = await sb.from("condominos").select("*").order("id").range(i, i + 999); if(error) throw error; for(const r of data) o[r.id] = fromRow(r); if(data.length < 1000) break; }
+  S.cdm = o;
+}
+async function acLer(fs){
+  if(!fs.length || !AC || AC.aLer) return; const ac = AC; ac.aLer = true; ac.erros = []; acDesenhar();
+  try{
+    await acFichas();
+    for(const f of fs) try{
+      const buf = await f.arrayBuffer();
+      if(/\.csv$/i.test(f.name)){ ac.ent = acEntidades(buf); if(!ac.ent.length || !ac.ent.some(e => e.alterada)){ ac.ent = null; throw new Error("a lista está vazia"); } }
+      else { const p = acFracoes(buf, f.name); ac.preds = [...ac.preds.filter(x => x.condoId !== p.condoId), p]; }
+    }catch(e){ console.warn(e); ac.erros.push(`${f.name}: ${/^(não|a lista)/.test(e.message) ? e.message : "não consegui ler o ficheiro"}.`); }
+  }catch(e){ console.warn(e); ac.erros.push("Sem ligação à internet. Tente de novo."); }
+  ac.aLer = false; acDesenhar();
+}
+async function acGravar(){
+  if(!AC || AC.aGravar) return; const ac = AC, c = acContas();
+  // o que ficou desligado não volta a aparecer, a não ser que mude outra vez
+  const deixa = (c.e ? c.e.mud : []).filter(x => ac.nao.has(x.k)).map(x => x.k);
+  ac.aGravar = true; ac.erros = []; acDesenhar(); let n = 0;
+  const ver = ({ error }) => { if(error) throw error; };
+  try{
+    for(const x of c.gMud) for(const f of x.fichas){
+      const m = x.m, r = {}; if(m.tel) r.telefone = ac.junta.has(x.k) && m.tel.juntos ? m.tel.juntos : m.tel.para; if(m.mail) r.email = m.mail.para;
+      if(m.nome) r.nome = m.nome.para; if(m.fracao) r.fracao = m.fracao.para; if(m.notas) r.notas = m.notas.valor;
+      ver(await sb.from("condominos").update(r).eq("id", f.id)); S.cdm[f.id] = { ...S.cdm[f.id], ...r }; n++;
+    }
+    const nv = c.gNovos.map(({ q, condoId }) => ({ id: "k" + [...crypto.getRandomValues(new Uint8Array(6))].map(b => b.toString(16).padStart(2, "0")).join(""), condo_id: condoId, fracao: q.fr, nome: q.nome, telefone: acFmt(q.nums), email: q.mails[0] || "", notas: q.notas }));
+    if(nv.length){ ver(await sb.from("condominos").upsert(nv)); for(const r of nv) S.cdm[r.id] = fromRow(r); n += nv.length; }
+    if(c.gApaga.length){ const ids = c.gApaga.map(x => x.id); ver(await sb.from("condominos").delete().in("id", ids)); for(const i of ids){ delete S.cdm[i]; ac.apaga.delete(i); } n += ids.length; }
+    if(deixa.length) lsSet("ac-deixados", [...new Set([...acDeixados(), ...deixa])].slice(-2000));
+    if(c.e && c.e.fim > (lsGet("ac-ultima") || "")) lsSet("ac-ultima", c.e.fim);
+    toast(n ? "Condóminos atualizados." : "Ficou tudo como estava.");
+  }catch(e){ writeErr(e); ac.erros.push(n ? "Parou a meio. O que falta gravar continua aqui em baixo." : "Não ficou nada gravado. Tente de novo."); }
+  ac.aGravar = false; render(); acDesenhar();
 }
 
 /* ---------- equipamentos ---------- */
@@ -6063,7 +6340,7 @@ function dadosPanelNovo(){
     <div class="mini">O Supabase suspende projetos gratuitos sem uso durante uma semana — em férias, abra a app pelo menos uma vez por semana.</div>`;
 }
 
-Object.assign(window, { smsLer, smsInfo, smsTel, cdmNovo, smsCancelar, openSms, smsLigar, smsTeste, smsChave, avisoFechar, mvQuemAuto, printMovFolha, repDesenhar, repJuntar, repOutra, concEscolhe, concMudar, folhaExcelSemana, folhaExcelPeriodo, descFolha, setRondaOn, rvAgora, rvAddPart, rvTirar, rvGuardar, rvServico, rvCompleta, openRondas, rondaAbrir, rondaServico, openRonda, rondaMarca, rondaFiltrar, rondaGuardar, rondaImprimir, devolverExcesso, openAvisos, setTema, setVePrev, raImprimir, openResumoAno, printResumoAno, pnPasso, ccComecei, ccPausa, ccRetomar, ccTerminei, tempoRapido, openFatTec, fatPasso, fatAtualizar, setVeFat, printFat, pTog, dcSet, dcOutra, dcAbrir, dcMud, qStep, chipPick, zVer, mvJuntar, mvQ, mvQset, mvPreco, ftFiltro, rqResumo, rqVer, bSemana, notifsTodasLidas, rcConta, hAgora, openCondoFiltro, cf2Lista, openOrdensMais, openPrintMenu, otSecToggle, agLimparArm, openOt, openFolhaOc, focFechar, focNaoE, setSemCusto, setAcomp, openEqSec, openPainelCondo, openTile, updOt, ctPrintLoc, openLocStock, openStockTudo, openMovs, mvSet, mvMais, openRegContagem, rcSet, rcRever, rcGuardar, openContagem, ctTog, ctSet, printContagem, rqVoltar, openLotacao, guardarLotacao, mrSemana, openMinhaReq, printMinhaReq, openRequisicao, entregarRequisicao, printRequisicao, rqMudar, rqSemana, rqSet, cdmPor, agTec, agSugerir, agLimpar, agSemana, agSel, agPor, agCelula, agTirar, agDrop, agNaoAbrir, agNaoGuardar, agMarcar, agMarcarTipo, agMarcarGuardar, agMarcarTirar, condoSync, condoAbrir, avalAbrir, pedirOrc, setOrc, orcAprovar, orcRecusarAbrir, orcRecusar, fhModo, fhTog, fhDia, fhApagarSel, ftProcurar, jtAbrir, fecharTratada, openFecharTratadas, ftDesenhar, ftUma, ftTodas, ftFechar, markNotifsRead, batchUma, batchGrupo, batchTodas, go, tarefaRapida, setFolhaVer, printSemana, printPeriodo, fecharFolha, abrirFolha, openHora, hTot, guardarHora, apagarHora, openFolha, printFolha, openDeclaracao, printDeclaracao, setFolhaHoras, fhMover, mpkAbrir, mpkLista, mpkEscolher, geoInfo, geoAqui, guardarAqui, detetarPredio, mudarLocalMeteo, procLocalMeteo, escolherLocalMeteo, usarLocalizacaoMeteo, togAlmoco, mudarForn, procCondoF, sugMat, verPredio, openResumos, svcTab, setSoRegMat, poeServico, cdmVoltar, naoTerminado, setFalta, horaDia, limparHoras, tirarDia, maisDia, twDiasMud, onTempo, ajudaNotificacoes, origemEntrega, verAcessos, abrirAcessos, escolherCondo, setOculto, openDesativar, desativarPassar, setZonaResp, passarZona, atribuirPorZona, armMat, togMat, onGrpSel, mudarGrupo, empresaTexto, empresaGuardar, empresaLogo, openEntrega, apagarEntrega, confirmarApagarEntrega, guiaPronta, render, renderListOnly, openSheet, closeSheet, armDelete, filterCondoSel, onCondoChange,
+Object.assign(window, { openAtualizarCdm, acLer, acMarca, acApagar, acEsconder, acRepor, acGravar, smsLer, smsInfo, smsTel, cdmNovo, smsCancelar, openSms, smsLigar, smsTeste, smsChave, avisoFechar, mvQuemAuto, printMovFolha, repDesenhar, repJuntar, repOutra, concEscolhe, concMudar, folhaExcelSemana, folhaExcelPeriodo, descFolha, setRondaOn, rvAgora, rvAddPart, rvTirar, rvGuardar, rvServico, rvCompleta, openRondas, rondaAbrir, rondaServico, openRonda, rondaMarca, rondaFiltrar, rondaGuardar, rondaImprimir, devolverExcesso, openAvisos, setTema, setVePrev, raImprimir, openResumoAno, printResumoAno, pnPasso, ccComecei, ccPausa, ccRetomar, ccTerminei, tempoRapido, openFatTec, fatPasso, fatAtualizar, setVeFat, printFat, pTog, dcSet, dcOutra, dcAbrir, dcMud, qStep, chipPick, zVer, mvJuntar, mvQ, mvQset, mvPreco, ftFiltro, rqResumo, rqVer, bSemana, notifsTodasLidas, rcConta, hAgora, openCondoFiltro, cf2Lista, openOrdensMais, openPrintMenu, otSecToggle, agLimparArm, openOt, openFolhaOc, focFechar, focNaoE, setSemCusto, setAcomp, openEqSec, openPainelCondo, openTile, updOt, ctPrintLoc, openLocStock, openStockTudo, openMovs, mvSet, mvMais, openRegContagem, rcSet, rcRever, rcGuardar, openContagem, ctTog, ctSet, printContagem, rqVoltar, openLotacao, guardarLotacao, mrSemana, openMinhaReq, printMinhaReq, openRequisicao, entregarRequisicao, printRequisicao, rqMudar, rqSemana, rqSet, cdmPor, agTec, agSugerir, agLimpar, agSemana, agSel, agPor, agCelula, agTirar, agDrop, agNaoAbrir, agNaoGuardar, agMarcar, agMarcarTipo, agMarcarGuardar, agMarcarTirar, condoSync, condoAbrir, avalAbrir, pedirOrc, setOrc, orcAprovar, orcRecusarAbrir, orcRecusar, fhModo, fhTog, fhDia, fhApagarSel, ftProcurar, jtAbrir, fecharTratada, openFecharTratadas, ftDesenhar, ftUma, ftTodas, ftFechar, markNotifsRead, batchUma, batchGrupo, batchTodas, go, tarefaRapida, setFolhaVer, printSemana, printPeriodo, fecharFolha, abrirFolha, openHora, hTot, guardarHora, apagarHora, openFolha, printFolha, openDeclaracao, printDeclaracao, setFolhaHoras, fhMover, mpkAbrir, mpkLista, mpkEscolher, geoInfo, geoAqui, guardarAqui, detetarPredio, mudarLocalMeteo, procLocalMeteo, escolherLocalMeteo, usarLocalizacaoMeteo, togAlmoco, mudarForn, procCondoF, sugMat, verPredio, openResumos, svcTab, setSoRegMat, poeServico, cdmVoltar, naoTerminado, setFalta, horaDia, limparHoras, tirarDia, maisDia, twDiasMud, onTempo, ajudaNotificacoes, origemEntrega, verAcessos, abrirAcessos, escolherCondo, setOculto, openDesativar, desativarPassar, setZonaResp, passarZona, atribuirPorZona, armMat, togMat, onGrpSel, mudarGrupo, empresaTexto, empresaGuardar, empresaLogo, openEntrega, apagarEntrega, confirmarApagarEntrega, guiaPronta, render, renderListOnly, openSheet, closeSheet, armDelete, filterCondoSel, onCondoChange,
   doLogin, logout, enablePush, openPerfil, openPerfilDados, openPerfilAss, openPerfilPw, savePerfil, changePw, newUser, createUser, openPessoa, savePessoa, resetPw, setAtivo, copyText,
   exportJSON, exportCSV, openNotifs, editCondo, saveCondo, delCondo, openCondo, editEquip, saveEquip, delEquip, openEquip,
   editPlan, savePlan, openPlan, genFromPlan, editOt, saveOt, assignOt, setEstado, toggleCk, addPart, rmPart, onNotes, onTempo,
