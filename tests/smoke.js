@@ -117,8 +117,12 @@ const DATAS = (process.env.DATAS || "2026-12-17T10:30:00Z,2027-01-20T10:30:00Z")
           q.push(["mostra o SMS por enviar", /TEXTO DO SMS/.test($("#sheet").innerText) && /Não enviar/.test($("#sheet").innerText)]);
           window.__MOCKDB.sms_fila[0].estado = "enviado"; window.__MOCKDB.sms_fila[0].enviado_em = new Date().toISOString(); openOt(o.id); await esp(300);
           q.push(["mostra enviado", /SMS enviado/.test($("#sheet").innerText)]);
-          window.__MOCKDB.sms_fila.length = 0; closeSheet(); await openSms(); await esp(100);
-          q.push(["definições só para o dono", /Computador da MySMS/i.test($("#sheet").innerText) === !!window.__MOCKDB.perfis.find(p => p.id === window.__MOCKME).ve_stock]); closeSheet(); return q; });
+          const cfg = window.__MOCKDB.sms_config[0], eDono = !!window.__MOCKDB.perfis.find(p => p.id === window.__MOCKME).ve_stock;
+          const avisa = async () => { await smsLer(); go("inicio"); await esp(100); return /SMS aos condóminos estão parados/.test($("#app").innerText); };
+          cfg.ultimo_contacto = null; window.__MOCKDB.sms_fila.length = 0; closeSheet(); await esp(200); q.push(["PC desligado sem SMS parados não avisa", !(await avisa())]);
+          window.__MOCKDB.sms_fila.push({ id: 2, nome: "X", numero: "", texto: "", estado: "espera", enviar_apos: new Date(Date.now() - 36e5).toISOString(), criado_em: new Date().toISOString() }); q.push(["SMS parados avisa só o dono", (await avisa()) === eDono]);
+          window.__MOCKDB.sms_fila.length = 0; await openSms(); await esp(100);
+          q.push(["definições só para o dono", /Computador que envia/i.test($("#sheet").innerText) === !!window.__MOCKDB.perfis.find(p => p.id === window.__MOCKME).ve_stock]); closeSheet(); return q; });
         for(const [nome, ok] of r) if(!ok) erros.push(`${onde} · ${aqui}: falhou "${nome}"`); n++;
       }catch(e){ erros.push(`${onde} · ${aqui}: ${e.message.split("\n")[0]}`); }
     }
