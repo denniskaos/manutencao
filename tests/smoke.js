@@ -1,6 +1,6 @@
 // Teste automático: abre todos os separadores e várias janelas da app, como dono, administrativo e técnicos,
 // no telemóvel e no PC, com um Supabase falso e dados inventados (tests/dados.js). Falha com qualquer erro.
-// Correr: node tests/smoke.js   (precisa de: npm i playwright && npx playwright install chromium)
+// Correr: node tests/smoke.js  (só uma parte: PAPEL="dono" DATAS="2026-12-17T10:30:00Z")   (precisa de: npm i playwright && npx playwright install chromium)
 const { chromium } = require("playwright");
 const http = require("http"), fs = require("fs"), path = require("path");
 const ROOT = path.join(__dirname, ".."), T = __dirname;
@@ -23,7 +23,7 @@ const DATAS = (process.env.DATAS || "2026-12-17T10:30:00Z,2027-01-20T10:30:00Z")
     fs.readFile(f, (e, b) => { if(e){ r.writeHead(404); r.end(); return; } r.writeHead(200, { "content-type": mime[path.extname(f)] || "application/octet-stream" }); r.end(b); }); });
   await new Promise(r => srv.listen(0, r)); const port = srv.address().port;
   const b = await chromium.launch(); const erros = []; let n = 0;
-  for(const dt of DATAS) for(const [papel, me] of PAPEIS) for(const w of [390, 1400]){
+  for(const dt of DATAS) for(const [papel, me] of PAPEIS.filter(p => !process.env.PAPEL || p[0] === process.env.PAPEL)) for(const w of [390, 1400]){
     const onde = `${papel} · ${w < 500 ? "telemóvel" : "PC"} · ${dt.slice(0, 10)}`;
     const ctx = await b.newContext({ viewport: { width: w, height: 900 }, serviceWorkers: "block", locale: "pt-PT", timezoneId: "Europe/Lisbon", isMobile: w < 500, hasTouch: w < 500 });
     await ctx.addInitScript({ content: fs.readFileSync(T + "/dados.js", "utf8") + `;window.__MOCKME=${JSON.stringify(me)};try{localStorage.setItem("natal-msg-2026-"+${JSON.stringify(me)},"1")}catch(e){};(()=>{const F=Date;const t=new F(${JSON.stringify(dt)}).getTime();const o=F.now();class D extends F{constructor(...a){if(a.length)super(...a);else super(t+(F.now()-o));}static now(){return t+(F.now()-o);}}window.Date=D;})();` });
@@ -41,6 +41,24 @@ const DATAS = (process.env.DATAS || "2026-12-17T10:30:00Z,2027-01-20T10:30:00Z")
       if(vazio) erros.push(`${onde} · ${aqui}: ecrã vazio`);
     }
     for(const [nome, js] of JANELAS){ aqui = nome; await pg.evaluate(js).catch(e => erros.push(`${onde} · ${nome}: ${e.message.split("\n")[0]}`)); await pg.waitForTimeout(300); await pg.evaluate(() => { try{ closeSheet(); }catch(_){} }); n++; }
+    if(dt === DATAS[0]){   // aviso a toda a equipa: aparece no Início, fica lido depois de visto, sai ao fechar a app e não volta
+      aqui = "aviso à equipa";
+      try{
+        const av = await ctx.newPage(); await av.goto(`http://localhost:${port}/`); await av.waitForTimeout(1200);   // página nova, no Início
+        await av.evaluate(me => { window.__MOCKDB.notificacoes.push({ id: 99001, user_id: me, tipo: "aviso", titulo: "Aviso de teste", corpo: "Texto do aviso", ordem_id: null, condo_id: null, lida: false, criada_em: new Date().toISOString() }); }, me);
+        const ha = () => av.evaluate(() => [...document.querySelectorAll(".aveq")].some(e => e.innerText.includes("Aviso de teste")));
+        const lido = () => av.evaluate(() => (window.__MOCK_WRITES || []).some(w => w[0] === "notificacoes" && w[1] && w[1].lida));
+        await av.evaluate(() => { window.__MOCK_WRITES = []; const F = Date.now; Date.now = () => F() + 60000; window.dispatchEvent(new Event("focus")); });
+        await av.waitForSelector(".aveq", { timeout: 4000 }); await av.evaluate(() => scrollTo(0, 0));
+        if(await lido()) erros.push(`${onde} · ${aqui}: ficou lido antes de ser visto`);
+        await av.waitForTimeout(6500);
+        if(!(await lido())) erros.push(`${onde} · ${aqui}: não ficou lido depois de visto`);
+        if(!(await ha())) erros.push(`${onde} · ${aqui}: fugiu a meio da leitura`);
+        await av.evaluate(() => { window.__MOCKDB.notificacoes.find(n => n.id === 99001).lida = true; Object.defineProperty(document, "hidden", { value: true, configurable: true }); document.dispatchEvent(new Event("visibilitychange")); delete document.hidden; });
+        if(await ha()) erros.push(`${onde} · ${aqui}: voltou a aparecer`);
+        await av.close(); n++;
+      }catch(e){ erros.push(`${onde} · ${aqui}: ${e.message.split("\n")[0]}`); }
+    }
     if(papel === "dono"){   // Resumo do ano: os botões têm de chegar mesmo a imprimir
       aqui = "resumo do ano";
       try{

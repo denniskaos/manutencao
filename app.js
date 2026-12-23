@@ -912,7 +912,7 @@ function viewInicioAdm(){
     const mine = ots.filter(o => o.tecnico === x.id); const pend = mine.filter(o => ativa(o)); const lt = pend.filter(o => o.data && o.data < t).length; const curso = mine.filter(o => o.estado === "curso").length;
     const ini = String(x.nome || "?").trim().split(/\s+/); const iniciais = ((ini[0] || "?")[0] + (ini.length > 1 ? ini[ini.length - 1][0] : "")).toUpperCase();
     return `<div class="pf-row" style="cursor:pointer" onclick="techF='${x.id}';otFilter='ativas';go('ordens')"><span class="av">${esc(iniciais)}</span><span class=t><b>${esc(x.nome)}</b><span>${pend.length} pendente${pend.length === 1 ? "" : "s"} · ${curso} em curso</span></span>${lt ? `<span class="cnt r" onclick="event.stopPropagation();techF='${x.id}';otFilter='atraso';go('ordens')">${lt} em atraso</span>` : `<span class="cnt g">em dia</span>`}${pend.length ? `<button class="prt" title="Imprimir as ocorrências em aberto" onclick="event.stopPropagation();openPendPrint('${esc(x.nome).replace(/'/g, "\\'")}')"><i class=ico-print></i></button>` : ""}</div>`; }).join("");
-  return `<div class="pnov"><h2>Painel <span class="hoje-data"><i class=ico-cal></i>${dataLonga(t)}</span></h2>${installBanner()}${pushBanner()}${copiaBanner()}${folhaOcBanner()}${meteoAviso()}
+  return `<div class="pnov"><h2>Painel <span class="hoje-data"><i class=ico-cal></i>${dataLonga(t)}</span></h2>${avisosEquipa()}${installBanner()}${pushBanner()}${copiaBanner()}${folhaOcBanner()}${meteoAviso()}
   <div class="kpi3"><button class="${porAtribuir.length ? "w" : ""}" onclick="techF='-';otFilter='ativas';otOrig='';go('ordens')"><b>${porAtribuir.length}</b><span>Por atribuir</span></button><button onclick="techF='';otFilter='aberta';otOrig='';go('ordens')"><b>${ots.filter(o=>o.estado==="aberta").length}</b><span>Abertas</span></button><button onclick="techF='';otFilter='curso';otOrig='';go('ordens')"><b>${ots.filter(o=>o.estado==="curso").length}</b><span>Em curso</span></button></div>
   <button class="btn pri bigbtn inbig" onclick="editOt()">+ Nova ocorrência</button>
   <div class="ics4"><button class="nova" onclick="editOt()"><b>+</b>Nova ocorrência</button><button onclick="openResumos()"><i class=ico-clip></i>Resumos</button><button onclick="openSaidaDireta()"><i class=ico-box></i>Entrega de material</button><button onclick="openBatchPrint()"><i class=ico-print></i>Relatórios da semana</button><button onclick="openPendPrint()"><i class=ico-print></i>Em aberto por técnico</button></div>
@@ -941,7 +941,7 @@ function viewInicio(){
     const mes = mine.filter(o => o.estado === "concluida" && (o.concluida||"").slice(0,7) === t.slice(0,7)).length;
     const first = ((S.equipa[ME]||{}).nome||"").split(" ")[0];
     const md = meuDiaBloco();
-    return `<div class="pnov tecn"><h2>Olá${first?", "+esc(first):""} <span class="hoje-data"><i class=ico-cal></i>${dataLonga(t)}</span></h2>${meteoAviso()}${avisosTec()}
+    return `<div class="pnov tecn"><h2>Olá${first?", "+esc(first):""} <span class="hoje-data"><i class=ico-cal></i>${dataLonga(t)}</span></h2>${avisosEquipa()}${meteoAviso()}${avisosTec()}
     <button class="btn pri tbig" onclick="openTrabalho()">+ Registar trabalho</button>
     <div class="stats">
       ${statCard(hoje.length, "Hoje / em atraso", "otFilter='hoje';go('ordens')", true)}
@@ -960,7 +960,7 @@ function viewInicio(){
     const prox = mine.filter(o => ativa(o) && o.data && o.data > t);
     const mes = mine.filter(o => o.estado === "concluida" && (o.concluida||"").slice(0,7) === t.slice(0,7)).length;
     const first = ((S.equipa[ME]||{}).nome||"").split(" ")[0];
-    return `<h2>Olá${first?", "+esc(first):""} <span class="hoje-data"><i class=ico-cal></i>${dataLonga(t)}</span></h2>${meteoAviso()}${avisosTec()}
+    return `<h2>Olá${first?", "+esc(first):""} <span class="hoje-data"><i class=ico-cal></i>${dataLonga(t)}</span></h2>${avisosEquipa()}${meteoAviso()}${avisosTec()}
     ${visitaBloco()}
     ${rondaBloco()}
     ${meuDiaBloco()}
@@ -2733,6 +2733,34 @@ function exportCSV(){
   const rows = sortOts(Object.values(S.ots)).map(o => { const c = S.condos[condoOf(o)] || {}; return [numOt(o), o.titulo, c.codigo, c.nome, c.morada, eqName(o.equipId), o.zona, nm(o.tecnico), tipoNome(o.tipo), (PRIOR[o.prioridade]||PRIOR.media)[0], ESTADOS[o.estado], fmtDate(o.data), o.concluida?fmtDate(o.concluida):"", o.solicitante, o.descricao, (o.pecas||[]).map(p => partLabel(p) + " x" + p.q).join("; "), o.tempo, ...(v => [v.mat, v.mo, v.nd, v.desl, v.exTipo ? exNome(v.exTipo) : "", v.ex, v.total].map((x, k) => k === 2 || k === 4 ? x : x.toFixed(2).replace(".", ",")))(valores(o)), o.notas].map(cell).join(";"); });
   download(`ordens-${today()}.csv`, "﻿" + [head.map(cell).join(";"), ...rows].join("\r\n"), "text/csv;charset=utf-8");
 }
+
+/* ---------- avisos a toda a equipa (notificações do tipo "aviso") no Início ----------
+   Cada pessoa vê uma vez: depois de 5 s no ecrã (ou no ✕) fica lido e não volta a aparecer.
+   Enquanto a app estiver aberta o aviso não foge a meio da leitura; sai ao fechar ou trocar de app. */
+const avisoVisto = new Set(); let avisoTimer = null;
+const avisosPorVer = () => S.notifs.filter(n => n.tipo === "aviso" && (!n.lida || avisoVisto.has(n.id)));
+function avisosEquipa(){
+  const l = avisosPorVer(); if(l.some(n => !n.lida)) avisoContar();
+  return l.map(n => `<div class="note wxnote aveq" data-id="${Number(n.id)}"><span style="font-size:22px;line-height:1">📢</span><span class="t"><b>${esc(n.titulo)}.</b> ${esc(n.corpo)}</span><button type="button" onclick="avisoFechar(${Number(n.id)})" aria-label="Fechar aviso">✕</button></div>`).join("");
+}
+function avisoContar(){
+  if(avisoTimer) return; const seg = {};   // segundos seguidos à vista, aviso a aviso
+  avisoTimer = setInterval(() => {
+    const novos = avisosPorVer().filter(n => !n.lida);
+    if(!novos.length){ clearInterval(avisoTimer); avisoTimer = null; return; }
+    // só conta com a app em uso e o aviso mesmo à vista (sem janelas nem mensagem de Natal por cima)
+    const uso = !document.hidden && document.hasFocus() && !$("#scrim").classList.contains("open") && !document.querySelector(".natal-msg");
+    const vistos = novos.filter(n => {
+      const e = document.querySelector(`.aveq[data-id="${Number(n.id)}"]`), b = e && e.getBoundingClientRect(), meio = b ? (b.top + b.bottom) / 2 : -1;
+      seg[n.id] = uso && b && meio > 0 && meio < innerHeight ? (seg[n.id] || 0) + 1 : 0;
+      return seg[n.id] >= 5;
+    });
+    if(!vistos.length) return;
+    vistos.forEach(n => avisoVisto.add(n.id)); markNotifsRead(vistos.map(n => n.id));
+  }, 1000);
+}
+function avisoFechar(id){ avisoVisto.delete(id); markNotifsRead([id]); render(); }
+document.addEventListener("visibilitychange", () => { if(document.hidden && avisoVisto.size){ avisoVisto.clear(); render(); } });
 
 /* ---------- notificações (sino) ---------- */
 function markNotifsRead(ids){
@@ -5917,7 +5945,7 @@ function dadosPanelNovo(){
     <div class="mini">O Supabase suspende projetos gratuitos sem uso durante uma semana — em férias, abra a app pelo menos uma vez por semana.</div>`;
 }
 
-Object.assign(window, { mvQuemAuto, printMovFolha, repDesenhar, repJuntar, repOutra, concEscolhe, concMudar, folhaExcelSemana, folhaExcelPeriodo, descFolha, setRondaOn, rvAgora, rvAddPart, rvTirar, rvGuardar, rvServico, rvCompleta, openRondas, rondaAbrir, rondaServico, openRonda, rondaMarca, rondaFiltrar, rondaGuardar, rondaImprimir, devolverExcesso, openAvisos, setTema, setVePrev, raImprimir, openResumoAno, printResumoAno, pnPasso, ccComecei, ccPausa, ccRetomar, ccTerminei, tempoRapido, openFatTec, fatPasso, fatAtualizar, setVeFat, printFat, pTog, dcSet, dcOutra, dcAbrir, dcMud, qStep, chipPick, zVer, mvJuntar, mvQ, mvQset, mvPreco, ftFiltro, rqResumo, rqVer, bSemana, notifsTodasLidas, rcConta, hAgora, openCondoFiltro, cf2Lista, openOrdensMais, openPrintMenu, otSecToggle, agLimparArm, openOt, openFolhaOc, focFechar, focNaoE, setSemCusto, setAcomp, openEqSec, openPainelCondo, openTile, updOt, ctPrintLoc, openLocStock, openStockTudo, openMovs, mvSet, mvMais, openRegContagem, rcSet, rcRever, rcGuardar, openContagem, ctTog, ctSet, printContagem, rqVoltar, openLotacao, guardarLotacao, mrSemana, openMinhaReq, printMinhaReq, openRequisicao, entregarRequisicao, printRequisicao, rqMudar, rqSemana, rqSet, cdmPor, agTec, agSugerir, agLimpar, agSemana, agSel, agPor, agCelula, agTirar, agDrop, agNaoAbrir, agNaoGuardar, agMarcar, agMarcarTipo, agMarcarGuardar, agMarcarTirar, condoSync, condoAbrir, avalAbrir, pedirOrc, setOrc, orcAprovar, orcRecusarAbrir, orcRecusar, fhModo, fhTog, fhDia, fhApagarSel, ftProcurar, jtAbrir, fecharTratada, openFecharTratadas, ftDesenhar, ftUma, ftTodas, ftFechar, markNotifsRead, batchUma, batchGrupo, batchTodas, go, tarefaRapida, setFolhaVer, printSemana, printPeriodo, fecharFolha, abrirFolha, openHora, hTot, guardarHora, apagarHora, openFolha, printFolha, openDeclaracao, printDeclaracao, setFolhaHoras, fhMover, mpkAbrir, mpkLista, mpkEscolher, geoInfo, geoAqui, guardarAqui, detetarPredio, mudarLocalMeteo, procLocalMeteo, escolherLocalMeteo, usarLocalizacaoMeteo, togAlmoco, mudarForn, procCondoF, sugMat, verPredio, openResumos, svcTab, setSoRegMat, poeServico, cdmVoltar, naoTerminado, setFalta, horaDia, limparHoras, tirarDia, maisDia, twDiasMud, onTempo, ajudaNotificacoes, origemEntrega, verAcessos, abrirAcessos, escolherCondo, setOculto, openDesativar, desativarPassar, setZonaResp, passarZona, atribuirPorZona, armMat, togMat, onGrpSel, mudarGrupo, empresaTexto, empresaGuardar, empresaLogo, openEntrega, apagarEntrega, confirmarApagarEntrega, guiaPronta, render, renderListOnly, openSheet, closeSheet, armDelete, filterCondoSel, onCondoChange,
+Object.assign(window, { avisoFechar, mvQuemAuto, printMovFolha, repDesenhar, repJuntar, repOutra, concEscolhe, concMudar, folhaExcelSemana, folhaExcelPeriodo, descFolha, setRondaOn, rvAgora, rvAddPart, rvTirar, rvGuardar, rvServico, rvCompleta, openRondas, rondaAbrir, rondaServico, openRonda, rondaMarca, rondaFiltrar, rondaGuardar, rondaImprimir, devolverExcesso, openAvisos, setTema, setVePrev, raImprimir, openResumoAno, printResumoAno, pnPasso, ccComecei, ccPausa, ccRetomar, ccTerminei, tempoRapido, openFatTec, fatPasso, fatAtualizar, setVeFat, printFat, pTog, dcSet, dcOutra, dcAbrir, dcMud, qStep, chipPick, zVer, mvJuntar, mvQ, mvQset, mvPreco, ftFiltro, rqResumo, rqVer, bSemana, notifsTodasLidas, rcConta, hAgora, openCondoFiltro, cf2Lista, openOrdensMais, openPrintMenu, otSecToggle, agLimparArm, openOt, openFolhaOc, focFechar, focNaoE, setSemCusto, setAcomp, openEqSec, openPainelCondo, openTile, updOt, ctPrintLoc, openLocStock, openStockTudo, openMovs, mvSet, mvMais, openRegContagem, rcSet, rcRever, rcGuardar, openContagem, ctTog, ctSet, printContagem, rqVoltar, openLotacao, guardarLotacao, mrSemana, openMinhaReq, printMinhaReq, openRequisicao, entregarRequisicao, printRequisicao, rqMudar, rqSemana, rqSet, cdmPor, agTec, agSugerir, agLimpar, agSemana, agSel, agPor, agCelula, agTirar, agDrop, agNaoAbrir, agNaoGuardar, agMarcar, agMarcarTipo, agMarcarGuardar, agMarcarTirar, condoSync, condoAbrir, avalAbrir, pedirOrc, setOrc, orcAprovar, orcRecusarAbrir, orcRecusar, fhModo, fhTog, fhDia, fhApagarSel, ftProcurar, jtAbrir, fecharTratada, openFecharTratadas, ftDesenhar, ftUma, ftTodas, ftFechar, markNotifsRead, batchUma, batchGrupo, batchTodas, go, tarefaRapida, setFolhaVer, printSemana, printPeriodo, fecharFolha, abrirFolha, openHora, hTot, guardarHora, apagarHora, openFolha, printFolha, openDeclaracao, printDeclaracao, setFolhaHoras, fhMover, mpkAbrir, mpkLista, mpkEscolher, geoInfo, geoAqui, guardarAqui, detetarPredio, mudarLocalMeteo, procLocalMeteo, escolherLocalMeteo, usarLocalizacaoMeteo, togAlmoco, mudarForn, procCondoF, sugMat, verPredio, openResumos, svcTab, setSoRegMat, poeServico, cdmVoltar, naoTerminado, setFalta, horaDia, limparHoras, tirarDia, maisDia, twDiasMud, onTempo, ajudaNotificacoes, origemEntrega, verAcessos, abrirAcessos, escolherCondo, setOculto, openDesativar, desativarPassar, setZonaResp, passarZona, atribuirPorZona, armMat, togMat, onGrpSel, mudarGrupo, empresaTexto, empresaGuardar, empresaLogo, openEntrega, apagarEntrega, confirmarApagarEntrega, guiaPronta, render, renderListOnly, openSheet, closeSheet, armDelete, filterCondoSel, onCondoChange,
   doLogin, logout, enablePush, openPerfil, openPerfilDados, openPerfilAss, openPerfilPw, savePerfil, changePw, newUser, createUser, openPessoa, savePessoa, resetPw, setAtivo, copyText,
   exportJSON, exportCSV, openNotifs, editCondo, saveCondo, delCondo, openCondo, editEquip, saveEquip, delEquip, openEquip,
   editPlan, savePlan, openPlan, genFromPlan, editOt, saveOt, assignOt, setEstado, toggleCk, addPart, rmPart, onNotes, onTempo,
