@@ -100,6 +100,28 @@ const DATAS = (process.env.DATAS || "2026-12-17T10:30:00Z,2027-01-20T10:30:00Z")
         await pg.waitForTimeout(300); await pg.evaluate(() => closeSheet()); n++;
       }catch(e){ erros.push(`${onde} · ${aqui}: ${e.message.split("\n")[0]}`); }
     }
+    if(papel === "dono" || papel === "administrativo"){   // SMS ao condómino que reportou: escolher ao criar, sem telemóvel, e estado na ficha
+      aqui = "SMS ao condómino";
+      try{
+        const r = await pg.evaluate(async () => {
+          const q = [], W = t => (window.__MOCK_WRITES || []).filter(w => w[0] === t).map(w => w[1]), esp = ms => new Promise(f => setTimeout(f, ms)), $ = s => document.querySelector(s);
+          const escolhe = id => { const s = $("#f_cdm"); s.value = id; s.onchange(); };
+          await esp(100); editOt(null, "c0"); q.push(["Quem reportou à vista", !!$("#f_cdm") && !$("#f_cdm_w").hidden && !$("#f_smson")]);
+          escolhe("m0_1"); q.push(["aviso ligado", $("#f_smson").checked && /911 000 777/.test($("#f_sms").innerText)]);
+          $("#f_tit").value = "Assunto único para o teste do SMS"; saveOt(""); if($("#rep_conf .rep-o")) $("#rep_conf .rep-o").click(); await esp(150);
+          const o = W("ordens").pop(); q.push(["grava quem reportou", o.cdm_id === "m0_1" && o.sms_avisar === true]);
+          editOt(o.id); q.push(["continua ao editar", $("#f_cdm").value === "m0_1" && $("#f_smson").checked]); $("#f_smson").checked = false; saveOt(o.id); await esp(150);
+          q.push(["desligar grava", W("ordens").pop().sms_avisar === false]);
+          window.__MOCKDB.sms_fila.push({ id: 1, ordem_id: o.id, nome: "Manuel Rocha (B)", numero: "911000777", texto: "TEXTO DO SMS", estado: "espera", enviar_apos: new Date(Date.now() + 18e5).toISOString(), erro: "", criado_em: new Date().toISOString() });
+          updOt(o.id, { estado: "concluida", concluida: new Date().toISOString().slice(0, 10) }); await esp(100); openOt(o.id); await esp(300);
+          q.push(["mostra o SMS por enviar", /TEXTO DO SMS/.test($("#sheet").innerText) && /Não enviar/.test($("#sheet").innerText)]);
+          window.__MOCKDB.sms_fila[0].estado = "enviado"; window.__MOCKDB.sms_fila[0].enviado_em = new Date().toISOString(); openOt(o.id); await esp(300);
+          q.push(["mostra enviado", /SMS enviado/.test($("#sheet").innerText)]);
+          window.__MOCKDB.sms_fila.length = 0; closeSheet(); await openSms(); await esp(100);
+          q.push(["definições só para o dono", /Computador da MySMS/i.test($("#sheet").innerText) === !!window.__MOCKDB.perfis.find(p => p.id === window.__MOCKME).ve_stock]); closeSheet(); return q; });
+        for(const [nome, ok] of r) if(!ok) erros.push(`${onde} · ${aqui}: falhou "${nome}"`); n++;
+      }catch(e){ erros.push(`${onde} · ${aqui}: ${e.message.split("\n")[0]}`); }
+    }
     if(papel === "dono"){   // reabrir e voltar a fechar mantém a data de conclusão; "Hoje" e a correção sem reabrir também funcionam
       aqui = "data ao reabrir";
       try{
