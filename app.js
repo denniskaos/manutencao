@@ -2737,23 +2737,26 @@ function exportCSV(){
 /* ---------- avisos a toda a equipa (notificações do tipo "aviso") no Início ----------
    Cada pessoa vê uma vez: depois de 5 s no ecrã (ou no ✕) fica lido e não volta a aparecer.
    Enquanto a app estiver aberta o aviso não foge a meio da leitura; sai ao fechar ou trocar de app. */
-const avisoVisto = new Set(); let avisoSeg = 0, avisoTimer = null;
+const avisoVisto = new Set(); let avisoTimer = null;
 const avisosPorVer = () => S.notifs.filter(n => n.tipo === "aviso" && (!n.lida || avisoVisto.has(n.id)));
 function avisosEquipa(){
   const l = avisosPorVer(); if(l.some(n => !n.lida)) avisoContar();
-  return l.map(n => `<div class="note wxnote aveq"><span style="font-size:22px;line-height:1">📢</span><span class="t"><b>${esc(n.titulo)}.</b> ${esc(n.corpo)}</span><button type="button" onclick="avisoFechar(${Number(n.id)})" aria-label="Fechar aviso">✕</button></div>`).join("");
+  return l.map(n => `<div class="note wxnote aveq" data-id="${Number(n.id)}"><span style="font-size:22px;line-height:1">📢</span><span class="t"><b>${esc(n.titulo)}.</b> ${esc(n.corpo)}</span><button type="button" onclick="avisoFechar(${Number(n.id)})" aria-label="Fechar aviso">✕</button></div>`).join("");
 }
 function avisoContar(){
-  if(avisoTimer) return; avisoSeg = 0;
+  if(avisoTimer) return; const seg = {};   // segundos seguidos à vista, aviso a aviso
   avisoTimer = setInterval(() => {
     const novos = avisosPorVer().filter(n => !n.lida);
     if(!novos.length){ clearInterval(avisoTimer); avisoTimer = null; return; }
-    // só conta com o aviso mesmo à vista (Início aberto, sem janelas nem mensagem de Natal por cima)
-    const e = document.querySelector(".aveq"), b = e && e.getBoundingClientRect();
-    if(!b || document.hidden || b.bottom < 0 || b.top > innerHeight || $("#scrim").classList.contains("open") || document.querySelector(".natal-msg")){ avisoSeg = 0; return; }
-    if(++avisoSeg < 5) return;
-    clearInterval(avisoTimer); avisoTimer = null;
-    novos.forEach(n => avisoVisto.add(n.id)); markNotifsRead(novos.map(n => n.id));
+    // só conta com a app em uso e o aviso mesmo à vista (sem janelas nem mensagem de Natal por cima)
+    const uso = !document.hidden && document.hasFocus() && !$("#scrim").classList.contains("open") && !document.querySelector(".natal-msg");
+    const vistos = novos.filter(n => {
+      const e = document.querySelector(`.aveq[data-id="${Number(n.id)}"]`), b = e && e.getBoundingClientRect(), meio = b ? (b.top + b.bottom) / 2 : -1;
+      seg[n.id] = uso && b && meio > 0 && meio < innerHeight ? (seg[n.id] || 0) + 1 : 0;
+      return seg[n.id] >= 5;
+    });
+    if(!vistos.length) return;
+    vistos.forEach(n => avisoVisto.add(n.id)); markNotifsRead(vistos.map(n => n.id));
   }, 1000);
 }
 function avisoFechar(id){ avisoVisto.delete(id); markNotifsRead([id]); render(); }

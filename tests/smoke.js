@@ -44,19 +44,19 @@ const DATAS = (process.env.DATAS || "2026-12-17T10:30:00Z,2027-01-20T10:30:00Z")
     if(dt === DATAS[0]){   // aviso a toda a equipa: aparece no Início, fica lido depois de visto, sai ao fechar a app e não volta
       aqui = "aviso à equipa";
       try{
-        await pg.goto(`http://localhost:${port}/`); await pg.waitForTimeout(1200);   // página limpa, no Início
-        await pg.evaluate(me => { window.__MOCKDB.notificacoes.push({ id: 99001, user_id: me, tipo: "aviso", titulo: "Aviso de teste", corpo: "Texto do aviso", ordem_id: null, condo_id: null, lida: false, criada_em: new Date().toISOString() }); }, me);
-        const ha = () => pg.evaluate(() => [...document.querySelectorAll(".aveq")].some(e => e.innerText.includes("Aviso de teste")));
-        const lido = () => pg.evaluate(() => (window.__MOCK_WRITES || []).some(w => w[0] === "notificacoes" && w[1] && w[1].lida));
-        await pg.evaluate(() => { window.__MOCK_WRITES = []; const F = Date.now; Date.now = () => F() + 60000; window.dispatchEvent(new Event("focus")); });
-        await pg.waitForSelector(".aveq", { timeout: 4000 }); await pg.evaluate(() => scrollTo(0, 0));
+        const av = await ctx.newPage(); await av.goto(`http://localhost:${port}/`); await av.waitForTimeout(1200);   // página nova, no Início
+        await av.evaluate(me => { window.__MOCKDB.notificacoes.push({ id: 99001, user_id: me, tipo: "aviso", titulo: "Aviso de teste", corpo: "Texto do aviso", ordem_id: null, condo_id: null, lida: false, criada_em: new Date().toISOString() }); }, me);
+        const ha = () => av.evaluate(() => [...document.querySelectorAll(".aveq")].some(e => e.innerText.includes("Aviso de teste")));
+        const lido = () => av.evaluate(() => (window.__MOCK_WRITES || []).some(w => w[0] === "notificacoes" && w[1] && w[1].lida));
+        await av.evaluate(() => { window.__MOCK_WRITES = []; const F = Date.now; Date.now = () => F() + 60000; window.dispatchEvent(new Event("focus")); });
+        await av.waitForSelector(".aveq", { timeout: 4000 }); await av.evaluate(() => scrollTo(0, 0));
         if(await lido()) erros.push(`${onde} · ${aqui}: ficou lido antes de ser visto`);
-        await pg.waitForTimeout(6500);
+        await av.waitForTimeout(6500);
         if(!(await lido())) erros.push(`${onde} · ${aqui}: não ficou lido depois de visto`);
         if(!(await ha())) erros.push(`${onde} · ${aqui}: fugiu a meio da leitura`);
-        await pg.evaluate(() => { window.__MOCKDB.notificacoes.find(n => n.id === 99001).lida = true; Object.defineProperty(document, "hidden", { value: true, configurable: true }); document.dispatchEvent(new Event("visibilitychange")); delete document.hidden; });
+        await av.evaluate(() => { window.__MOCKDB.notificacoes.find(n => n.id === 99001).lida = true; Object.defineProperty(document, "hidden", { value: true, configurable: true }); document.dispatchEvent(new Event("visibilitychange")); delete document.hidden; });
         if(await ha()) erros.push(`${onde} · ${aqui}: voltou a aparecer`);
-        n++;
+        await av.close(); n++;
       }catch(e){ erros.push(`${onde} · ${aqui}: ${e.message.split("\n")[0]}`); }
     }
     if(papel === "dono"){   // Resumo do ano: os botões têm de chegar mesmo a imprimir
