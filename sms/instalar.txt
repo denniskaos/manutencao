@@ -26,12 +26,8 @@
   }
   Write-Host 'Use o utilizador e a palavra-passe da API que a MySMS ja usa. Nao mude nada no aparelho:'
   Write-Host 'os outros programas e os SMS recebidos (codigos do banco) dependem dele. Este programa so envia.'
-  $chave = Escondido 'Chave criada na app (O meu perfil > SMS aos condominos)'
-  $ip = (Read-Host 'Endereco do aparelho TG200 na rede (ex.: 192.168.1.50)').Trim()
-  $porta = (Read-Host 'Porta da API do aparelho [Enter = 5038]').Trim(); if (-not $porta) { $porta = '5038' }
-  $user = (Read-Host 'Utilizador da API do aparelho').Trim()
-  $senha = Escondido 'Palavra-passe da API do aparelho'
-  $sim = (Read-Host 'Cartao SIM a usar, 1 ou 2 [Enter = 1]').Trim(); if ($sim -ne '2') { $sim = '1' }
+  $chave = ''
+  while (-not $chave) { $chave = Escondido 'Chave criada na app (O meu perfil > SMS aos condominos)' }
 
   # chaves publicas da app (as mesmas que o site ja usa)
   $c = Invoke-RestMethod "$site/config.js"
@@ -41,14 +37,62 @@
   New-Item -ItemType Directory -Force $pasta | Out-Null
   & icacls.exe $pasta /inheritance:r /grant '*S-1-5-32-544:(OI)(CI)F' '*S-1-5-18:(OI)(CI)F' | Out-Null   # so administradores e o sistema
   Invoke-WebRequest "$site/sms/enviar.ps1" -OutFile "$pasta\enviar.ps1" -UseBasicParsing
-  @{ url = $url; anon = $anon; chave = (Cifrar $chave); ip = $ip; portaTcp = $porta; utilizador = (Cifrar $user); senha = (Cifrar $senha); sim = $sim } | ConvertTo-Json | Set-Content "$pasta\config.json" -Encoding UTF8
-
-  Write-Host 'A testar a ligacao ao aparelho...'
   $ps = "$env:SystemRoot\System32\WindowsPowerShell\v1.0\powershell.exe"
-  $r = & $ps -NoProfile -ExecutionPolicy Bypass -File "$pasta\enviar.ps1" -Verificar 2>&1 | Out-String
-  if ($r.Trim() -ne 'ok') {
-    Write-Host 'Nao consegui entrar no aparelho. Nada ficou a correr.' -ForegroundColor Red; Write-Host $r
-    Write-Host 'Confirme o endereco, o utilizador e a palavra-passe da API, e se este PC esta autorizado em SMS > API Settings.'; return
+
+  # procurar o aparelho: ligacoes abertas a porta 5038 e, na rede deste PC, equipamentos com endereco fisico (MAC) da Yeastar
+  function Atende([string]$h) {
+    $c = New-Object Net.Sockets.TcpClient
+    try { $a = $c.BeginConnect($h, 5038, $null, $null); if ($a.AsyncWaitHandle.WaitOne(1500)) { $c.EndConnect($a); return $true }; return $false } catch { return $false } finally { $c.Close() }
+  }
+  Write-Host 'A procurar o aparelho na rede (uns segundos)...'
+  $lista = @()
+  try { $lista += @(Get-NetTCPConnection -RemotePort 5038 -ErrorAction SilentlyContinue | ForEach-Object { $_.RemoteAddress }) } catch { }
+  try {
+    foreach ($meu in @(Get-NetIPAddress -AddressFamily IPv4 -ErrorAction SilentlyContinue | Where-Object { $_.IPAddress -match '^(10|172|192)\.' } | ForEach-Object { $_.IPAddress })) {
+      $base = $meu -replace '\.\d+$', ''
+      $pings = 1..254 | ForEach-Object { (New-Object Net.NetworkInformation.Ping).SendPingAsync("$base.$_", 800) }
+      try { [void][Threading.Tasks.Task]::WaitAll($pings, 5000) } catch { }
+    }
+    $lista += @(Get-NetNeighbor -AddressFamily IPv4 -ErrorAction SilentlyContinue | Where-Object { ($_.LinkLayerAddress -replace '[-:]', '') -like 'F4B549*' } | ForEach-Object { $_.IPAddress })
+  } catch { }
+  $lista = @($lista | Where-Object { $_ -match '^\d+\.\d+\.\d+\.\d+$' -and $_ -notmatch '^(127|0)\.' } | Select-Object -Unique)
+  $achado = ''
+  foreach ($h in $lista) {
+    $ok = Atende $h
+    Write-Host ("  Aparelho Yeastar em $h - " + $(if ($ok) { 'aceita ligacoes na porta 5038' } else { 'a porta 5038 nao responde' }))
+    if ($ok -and -not $achado) { $achado = $h }
+  }
+  if ($achado) { Write-Host "Vou sugerir $achado" -ForegroundColor Green }
+  elseif ($lista.Count) { Write-Host 'Encontrei o aparelho, mas a API nao responde. Pode estar desligada, noutra porta, ou so autorizada para outro PC.' -ForegroundColor Yellow; $achado = $lista[0] }
+  else { Write-Host 'Nao encontrei nenhum aparelho Yeastar na rede deste PC.' -ForegroundColor Yellow }
+  $ip = [string]$achado; $porta = '5038'; $user = ''; $senha = ''; $sim = '1'
+
+  # pergunta, testa e, se falhar, deixa corrigir (Enter mantem o que ja estava)
+  function Pergunta([string]$t, [string]$atual) {
+    $r = (Read-Host $(if ($atual) { "$t [Enter = $atual]" } else { $t })).Trim()
+    if ($r) { return $r }; return $atual
+  }
+  while ($true) {
+    $ip = Pergunta 'Endereco do aparelho TG200 (na MySMS, na ficha do aparelho; nao e o endereco deste PC)' $ip
+    $porta = Pergunta 'Porta da API do aparelho' $porta
+    $user = Pergunta 'Utilizador da API do aparelho' $user
+    $nova = Escondido $(if ($senha) { 'Palavra-passe da API do aparelho [Enter = a mesma]' } else { 'Palavra-passe da API do aparelho' }); if ($nova) { $senha = $nova }
+    $sim = Pergunta 'Cartao SIM a usar, 1 ou 2' $sim; if ($sim -ne '2') { $sim = '1' }
+    if (-not $ip -or -not $user -or -not $senha -or $porta -notmatch '^\d+$') { Write-Host 'Falta preencher o endereco, a porta, o utilizador ou a palavra-passe.' -ForegroundColor Red; continue }
+
+    @{ url = $url; anon = $anon; chave = (Cifrar $chave); ip = $ip; portaTcp = $porta; utilizador = (Cifrar $user); senha = (Cifrar $senha); sim = $sim } | ConvertTo-Json | Set-Content "$pasta\config.json" -Encoding UTF8
+    Write-Host 'A testar a ligacao ao aparelho...'
+    $r = (& $ps -NoProfile -ExecutionPolicy Bypass -File "$pasta\enviar.ps1" -Verificar | Out-String).Trim()
+    if ($r -eq 'ok') { break }
+    Write-Host ''; Write-Host "Nao consegui entrar no aparelho em ${ip}:$porta" -ForegroundColor Red
+    if ($r -match '^erro-ligacao') {
+      Write-Host 'Ninguem respondeu nesse endereco. O mais provavel e o endereco ou a porta estarem errados.'
+      Write-Host 'Na MySMS, veja na ficha do aparelho o IP e a porta que ela usa e escreva esses.'
+    } elseif ($r -match '^erro-entrada') {
+      Write-Host 'O endereco esta certo, mas o aparelho recusou o utilizador ou a palavra-passe da API.'
+      Write-Host 'Use os que estao na ficha do aparelho na MySMS (nao sao os da pagina do aparelho).'
+    } else { Write-Host "O aparelho atendeu mas nao respondeu como esperado. $r" }
+    Write-Host 'Nada ficou a correr. Pode corrigir agora, ou carregar em Ctrl+C para sair.'; Write-Host ''
   }
   Write-Host 'Aparelho: ok' -ForegroundColor Green
 

@@ -96,7 +96,10 @@ function Tratar {   # trata todos os SMS que estão à espera, um de cada vez
 }
 
 $cfg = Get-Content (Join-Path $Pasta 'config.json') -Raw -Encoding UTF8 | ConvertFrom-Json
-if ($Verificar) { $l = Ligar; $l.tcp.Close(); return 'ok' }
+if ($Verificar) {   # usado pelo instalador: responde numa só linha, sem acentos nem erros do PowerShell
+  try { $l = Ligar; $l.tcp.Close(); return 'ok' }
+  catch { $m = $_.Exception.Message; if ($m -match 'ligar ao aparelho|não responde$') { return 'erro-ligacao' }; if ($m -match 'recusou') { return 'erro-entrada' }; return 'erro-outro' }
+}
 if ($UmaVez) { Tratar; return }
 Registar 'Programa iniciado.'
 $ultimo = ''
