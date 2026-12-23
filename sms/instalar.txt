@@ -1,6 +1,6 @@
 # FLAT Condominios - instala o programa que envia os SMS da app de Manutencao.
 # (.txt e sem acentos de proposito: assim o Windows le-o sempre bem a partir do site)
-# No PC da MySMS, abrir o PowerShell como administrador e correr:
+# Num so PC do escritorio (sempre ligado, de preferencia), abrir o PowerShell como administrador e correr:
 #   irm https://denniskaos.github.io/manutencao/sms/instalar.txt | iex
 # Para desinstalar:  Unregister-ScheduledTask 'FLAT SMS' ; Remove-Item "$env:ProgramData\FlatSMS" -Recurse
 & {
@@ -72,6 +72,11 @@
     $r = (Read-Host $(if ($atual) { "$t [Enter = $atual]" } else { $t })).Trim()
     if ($r) { return $r }; return $atual
   }
+  function Limite {
+    $meus = @(Get-NetIPAddress -AddressFamily IPv4 -ErrorAction SilentlyContinue | Where-Object { $_.IPAddress -match '^(10|172|192)\.' } | ForEach-Object { $_.IPAddress }) -join ' ou '
+    Write-Host '  Na pagina do TG200, em SMS > API Settings, veja a lista de enderecos permitidos. Tire uma foto antes de mexer.'
+    Write-Host "  Se a lista tiver enderecos, ACRESCENTE o deste PC ($meus) sem apagar os outros: a MySMS e o APPSMS dependem deles."
+  }
   while ($true) {
     $ip = Pergunta 'Endereco do aparelho TG200 (na MySMS, na ficha do aparelho; nao e o endereco deste PC)' $ip
     $porta = Pergunta 'Porta da API do aparelho' $porta
@@ -88,9 +93,11 @@
     if ($r -match '^erro-ligacao') {
       Write-Host 'Ninguem respondeu nesse endereco. O mais provavel e o endereco ou a porta estarem errados.'
       Write-Host 'Na MySMS, veja na ficha do aparelho o IP e a porta que ela usa e escreva esses.'
+      Write-Host 'Se estiverem certos, o aparelho pode so aceitar certos PCs (ver abaixo).'; Limite
     } elseif ($r -match '^erro-entrada') {
       Write-Host 'O endereco esta certo, mas o aparelho recusou o utilizador ou a palavra-passe da API.'
       Write-Host 'Use os que estao na ficha do aparelho na MySMS (nao sao os da pagina do aparelho).'
+      Write-Host 'Se estiverem certos, o aparelho pode so aceitar certos PCs (ver abaixo).'; Limite
     } else { Write-Host "O aparelho atendeu mas nao respondeu como esperado. $r" }
     Write-Host 'Nada ficou a correr. Pode corrigir agora, ou carregar em Ctrl+C para sair.'; Write-Host ''
   }
