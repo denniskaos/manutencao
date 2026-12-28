@@ -517,6 +517,7 @@ begin
     'gasto', coalesce((select jsonb_object_agg(codigo, q) from (select codigo, sum(qtd) q from stock_mov where tipo = 'servico' and origem = car.id and data between ini and fim group by codigo) g), '{}'::jsonb),
     'extra', coalesce((select jsonb_object_agg(codigo, q) from (select codigo, sum(qtd) q from stock_mov where tipo = 'carga' and destino = car.id and data between ini and fim and coalesce(obs,'') not like 'Requisição %' group by codigo) x), '{}'::jsonb),
     'stock', coalesce((select jsonb_object_agg(codigo, q) from (select codigo, sum(case when destino = car.id then qtd else -qtd end) q from stock_mov where destino = car.id or origem = car.id group by codigo) s), '{}'::jsonb),
+    'depois', coalesce((select jsonb_object_agg(codigo, q) from (select codigo, sum(qtd) q from stock_mov where tipo = 'servico' and origem = car.id and data > fim group by codigo) d), '{}'::jsonb),
     'entregue', coalesce((select jsonb_agg(jsonb_build_object('c', codigo, 'q', qtd, 'd', data, 'obs', obs)) from stock_mov where tipo = 'carga' and destino = car.id and data >= ini and obs like 'Requisição %'), '[]'::jsonb)
   ) into r;
   return r;
