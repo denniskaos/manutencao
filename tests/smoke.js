@@ -71,6 +71,18 @@ const DATAS = (process.env.DATAS || "2026-12-17T10:30:00Z,2027-01-20T10:30:00Z")
         if(!(await pg.evaluate(() => window.__imprimiu)) && !/Não há ordens/.test(tst)) erros.push(`${onde} · ${aqui}: o botão Imprimir não imprimiu`);
       }catch(e){ erros.push(`${onde} · ${aqui}: ${e.message.split("\n")[0]}`); }
     }
+    if(papel === "dono"){   // declaração da folha de horas: leva sempre a data do dia em que se imprime, seja qual for o período
+      aqui = "declaração";
+      try{
+        await pg.evaluate(async () => { window.__imprimiu = 0; window.print = () => { window.__imprimiu++; }; await openDeclaracao("00000000-0000-4000-8000-000000000003"); });
+        await pg.fill("#dc_de", "2026-11-01"); await pg.fill("#dc_ate", "2026-11-30"); await pg.fill("#dc_loc", "Freamunde");
+        await pg.click("text=Imprimir declaração"); await pg.waitForFunction(() => window.__imprimiu, null, { timeout: 5000 });
+        const d = await pg.evaluate(() => document.querySelector("#printArea .dcl-data").textContent), quer = dt.startsWith("2026-12-17") ? "Freamunde, 17 de dezembro de 2026" : "Freamunde, 20 de janeiro de 2027";
+        if(DATAS.length === 2 && d !== quer) erros.push(`${onde} · ${aqui}: data errada: ${d}`);
+        if(process.env.FOTO && w > 500){ await pg.pdf({ path: `${process.env.FOTO}/${dt.slice(0, 10)}.pdf`, preferCSSPageSize: true }); }
+        await pg.evaluate(() => closeSheet()); await pg.waitForTimeout(300); n++;
+      }catch(e){ erros.push(`${onde} · ${aqui}: ${e.message.split("\n")[0]}`); }
+    }
     if(papel === "dono"){   // material que alguém leva: «Registar e imprimir» grava e imprime a folha; «Só registar» não imprime; reimprime nos movimentos
       aqui = "folha do material";
       try{
