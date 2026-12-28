@@ -4850,7 +4850,8 @@ function gecondExcel(){
   const list = batchSel(); if(!list.length){ toast("Não há nenhuma ordem selecionada."); return; }
   const de = val("b_de"), ate = val("b_ate");
   const L = [["Condominio","Rubrica","Descricao","Fornecedor","Numero","Valor","Pagamento","Data","Zonas","Resultado","Lancamento","Nota"]];
-  const res = {}; let nl = 0; const compras = [];
+  const res = {}; let nl = 0; const compras = [], fora = [];   // fora: ordens escolhidas que não dão nenhuma linha na 1.ª folha
+  const semLinha = (o, motivo) => fora.push([((S.condos[condoOf(o)] || {}).codigo || "").toUpperCase(), numOt(o), fmtDate(o.concluida), [nm(o.tecnico) || "Sem técnico", o.titulo, motivo, (o.pecas || []).map(x => `${String(x.q).replace(".", ",")}× ${x.n}`).join(", ")].filter(Boolean).join(" — ")]);
   const linha = (o, rub, desc, forn, valor, nota, duvida) => {
     const c = S.condos[condoOf(o)] || {}; const cod = (c.codigo || "").toUpperCase();
     const y = duvida || !cod || !forn || valor === null; const st = y ? 2 : 0;
@@ -4859,8 +4860,9 @@ function gecondExcel(){
       { v: [nota, !cod ? "FALTA o código do prédio" : "", !forn ? "FALTA o fornecedor" : "", valor === null ? "FALTA o preço de algum material" : ""].filter(Boolean).join(" — "), s: st }]); nl++;
   };
   for(const o of list){
-    if(isExt(o) || o.semCusto === true) continue;   // acompanhamento sem custo: não se lança
-    const v = valores(o), tec = o.tecnico || "", nome = nm(tec) || "Sem técnico", duarte = /duarte/i.test(nome);
+    if(isExt(o)) continue;
+    if(o.semCusto === true){ semLinha(o, "Acompanhamento sem custo"); continue; }   // não se lança
+    const antes = nl, v = valores(o), tec = o.tecnico || "", nome = nm(tec) || "Sem técnico", duarte = /duarte/i.test(nome);
     const ref = `Ocorrência ${numOt(o)} · ${nome} · ${fmtDate(o.concluida)}`;
     const r = (res[nome] ||= { n: 0, min: 0, nd: 0, mo: 0, desl: 0, ex: 0, mat: 0, tot: 0 });
     r.n++; r.min += v.so ? 0 : (Number(o.tempo) || 0); r.nd += v.nd; r.mo += v.mo; r.desl += v.desl; r.ex += v.ex; r.mat += v.mat; r.tot += v.total;
@@ -4874,6 +4876,8 @@ function gecondExcel(){
       for(const x of o.pecas){ const d = matDestino(x); const k = d.forn + "|" + d.desc; const g = (grp[k] ||= { ...d, v: 0, falta: false, itens: [] }); const t = lineTotal(x); if(t === null) g.falta = true; else g.v += t; g.itens.push(`${String(x.q).replace(".", ",")}× ${x.n}`); if(d.duvida) g.duvida = true; }
       for(const g of Object.values(grp)){ if(g.compra){ compras.push([{ v: (S.condos[condoOf(o)] || {}).codigo || "" }, numOt(o), nome, g.itens.join(", ")]); continue; } linha(o, g.rub, g.desc, g.forn, g.falta ? null : g.v, ref + " — " + g.itens.join(", "), g.duvida); }
     }
+    if(nl === antes) semLinha(o, (v.rl ? "Visita da ronda semanal, sem serviço" : v.so ? "Só aplicação de material, sem mão de obra" : !(Number(o.tempo) > 0) ? "Sem horas registadas" : "Sem valor de mão de obra")
+      + (!(o.pecas || []).length ? "" : duarte ? "; o material do Duarte vem faturado à parte" : "; o material vem com fatura própria"));
   }
   if(nl === 0){ toast("As ordens escolhidas não têm valores para lançar."); return; }
   const hm = m => `${Math.floor(m/60)}h${pad(m%60)}`;
@@ -4882,10 +4886,11 @@ function gecondExcel(){
   for(const [n, r] of Object.entries(res).sort((a, b) => a[0].localeCompare(b[0], "pt"))){ R.push([n, r.n, hm(r.min), r.nd, { v: r2(r.mo), s: 3 }, { v: r2(r.desl), s: 3 }, { v: r2(r.ex), s: 3 }, { v: r2(r.mat), s: 3 }, { v: r2(r.tot), s: 3 }]); for(const k in tot) tot[k] += r[k]; }
   R.push([{ v: "TOTAL", s: 1 }, tot.n, hm(tot.min), tot.nd, { v: r2(tot.mo), s: 5 }, { v: r2(tot.desl), s: 5 }, { v: r2(tot.ex), s: 5 }, { v: r2(tot.mat), s: 5 }, { v: r2(tot.tot), s: 5 }]);
   R.push([]); R.push([`Período: ${fmtDate(de)} a ${fmtDate(ate)}. O material do Duarte não vai para a 1.ª folha (vem faturado à parte).`]);
+  if(fora.length){ R.push([]); R.push([{ v: "Ordens sem linha na 1.ª folha (nada para lançar)", s: 1 }]); R.push(["Prédio", "Ocorrência", "Concluída", "Trabalho e motivo"].map(v => ({ v, s: 1 }))); for(const l of fora) R.push(l); }
   if(compras.length){ R.push([]); R.push([{ v: "Material comprado (não lançado — vem com fatura própria)", s: 1 }]); R.push(["Prédio", "Ocorrência", "Técnico", "Material"].map(v => ({ v, s: 1 }))); for(const l of compras) R.push(l); }
   const blob = xlsxBlob([{ nome: "Lançamentos", linhas: L.map((l, i) => i ? l : l.map(v => ({ v, s: 1 }))), larg: [10, 28, 34, 34, 11, 11, 13, 11, 8, 14, 12, 60] }, { nome: "Resumo por técnico", linhas: R.map((l, i) => i ? l : l.map(v => ({ v, s: 1 }))), larg: [26, 12, 10, 12, 13, 15, 11, 12, 13] }]);
   const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = `lancamentos_ocorrencias_${de}_a_${ate}.xlsx`; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 5000);
-  toast(`Excel criado: ${nl} ${nl === 1 ? "linha" : "linhas"} para lançar.`);
+  toast(`Excel criado: ${nl} ${nl === 1 ? "linha" : "linhas"} para lançar.` + (fora.length ? ` ${fora.length} ${fora.length === 1 ? "ordem" : "ordens"} sem valor: veja a 2.ª folha.` : ""));
 }
 
 /* ---------- Excel para o Gecond a partir da folha de horas (ex.: Jorge Meireles), só o dono ----------

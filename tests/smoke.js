@@ -149,6 +149,25 @@ const DATAS = (process.env.DATAS || "2026-12-17T10:30:00Z,2027-01-20T10:30:00Z")
         for(const [nome, ok] of r) if(!ok) erros.push(`${onde} · ${aqui}: falhou "${nome}"`); n++;
       }catch(e){ erros.push(`${onde} · ${aqui}: ${e.message.split("\n")[0]}`); }
     }
+    if(papel === "dono"){   // Excel das ordens: as que não têm valor para lançar aparecem na 2.ª folha, com o motivo
+      aqui = "Excel das ordens";
+      try{
+        const r = await pg.evaluate(async () => {
+          const os = window.__MOCKDB.ordens.filter(o => o.tipo === "corretiva").slice(0, 3), dia = "2026-11-05"; let blob = null;
+          const base = { estado: "concluida", concluida: dia, tecnico: "00000000-0000-4000-8000-000000000001", tempo: 60, dias: [], pecas: [], semCusto: false, jaTratada: false, soMaterial: false, extra: "" };
+          updOt(os[0].id, { ...base, titulo: "Trabalho com horas", notas: "Trabalho com horas" });
+          updOt(os[1].id, { ...base, titulo: "Troca de tecla", soMaterial: true, pecas: [{ n: "Tecla", q: 1, f: true }] });
+          updOt(os[2].id, { ...base, titulo: "Visita com a empresa", semCusto: true });
+          openBatchPrint(); document.getElementById("b_de").value = document.getElementById("b_ate").value = dia; batchCount();
+          const F = URL.createObjectURL, C = HTMLAnchorElement.prototype.click; URL.createObjectURL = b => { blob = b; return "#"; }; HTMLAnchorElement.prototype.click = () => {};
+          try{ gecondExcel(); }finally{ URL.createObjectURL = F; HTMLAnchorElement.prototype.click = C; }
+          const f = (await blob.text()).split("<worksheet ").slice(1); closeSheet();
+          return { n: os.length, f1: f[0], f2: f[1] }; });
+        const q = (ok, m) => { if(!ok) erros.push(`${onde} · ${aqui}: ${m}`); };
+        q(r.n === 3 && /Trabalho com horas/.test(r.f1) && !/Troca de tecla|Visita com a empresa/.test(r.f1), "1.ª folha errada");
+        q(/Troca de tecla — Só aplicação de material, sem mão de obra; o material vem com fatura própria — 1× Tecla/.test(r.f2) && /Visita com a empresa — Acompanhamento sem custo/.test(r.f2) && !/Trabalho com horas/.test(r.f2), "2.ª folha sem as ordens que ficam de fora"); n++;
+      }catch(e){ erros.push(`${onde} · ${aqui}: ${e.message.split("\n")[0]}`); }
+    }
     if(papel === "dono"){   // reabrir e voltar a fechar mantém a data de conclusão; "Hoje" e a correção sem reabrir também funcionam
       aqui = "data ao reabrir";
       try{
