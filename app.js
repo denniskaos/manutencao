@@ -2545,6 +2545,7 @@ async function printDeclaracao(tec){
   const totH = l.reduce((a, h) => a + h.minutos, 0) / 60; const totE = Math.round(totH * v * 100) / 100;
   const sl = s0 => { const a = s0 < ini ? ini : s0; let b = addDays(s0, 4) < fim ? addDays(s0, 4) : fim; if(b < a) b = addDays(s0, 6) < fim ? addDays(s0, 6) : fim; const ult = l.filter(h => segDe(h.dia) === s0).map(h => h.dia).sort().pop(); if(ult && ult > b) b = ult; return fmtDate(a).slice(0, 5) + " – " + fmtDate(b).slice(0, 5); };
   const ext = d => { const x = new Date(d + "T12:00:00"); return x.getDate() + " de " + x.toLocaleDateString("pt-PT", { month: "long" }) + (d.slice(0, 4) !== fim.slice(0, 4) || d === fim ? " de " + d.slice(0, 4) : ""); };
+  const hj = new Date(), hojeExt = `${hj.getDate()} de ${hj.toLocaleDateString("pt-PT", { month: "long" })} de ${hj.getFullYear()}`;   // a data é sempre a do dia em que se imprime
   const linhas = Object.keys(lin).sort((a, b) => a.localeCompare(b, "pt"));
   const emp = S.empresa || {}; const cor = /^#[0-9a-f]{6}$/i.test(emp.cor || "") ? emp.cor : "#404040";
   // igual à declaração em Excel: logo, linha de cor, DECLARAÇÃO ao centro, tabela por semana, resumo com total a receber em destaque, data e assinaturas
@@ -2556,7 +2557,7 @@ async function printDeclaracao(tec){
     <tbody>${linhas.map(k => `<tr><td class="l">${esc(k)}</td>${sems.map(s0 => `<td>${n1(lin[k][s0])}</td>`).join("")}<td class="b">${n1(Object.values(lin[k]).reduce((a, b) => a + b, 0))}</td></tr>`).join("") || `<tr><td class="l" colspan="${sems.length + 2}">Sem horas neste período.</td></tr>`}</tbody>
     <tfoot><tr><td class="l">Total por semana</td>${sems.map(s0 => `<td>${n1(totS(s0))}</td>`).join("")}<td>${totH.toFixed(1)}</td></tr></tfoot></table>
     <table class="dcl-r"><tr><td>Total de horas</td><td>${totH.toFixed(1)} h</td></tr><tr><td>Valor por hora</td><td>${eur(v)}</td></tr><tr class="tot"><td>Total a receber</td><td>${eur(totE)}</td></tr></table>
-    <p class="dcl-data">${esc(loc)}${loc ? ", " : ""}____ de ________________ de ${fim.slice(0, 4)}</p>
+    <p class="dcl-data">${esc(loc)}${loc ? ", " : ""}${hojeExt}</p>
     <div class="dcl-ass"><div>A Administração</div><div>O Colaborador<small>(${esc(nm(tec))})</small></div></div>
     ${emp.nome ? `<div class="dcl-rod">${esc(emp.nome)}${emp.subtitulo ? " — " + esc(emp.subtitulo) : ""}</div>` : ""}</div>`);
 }
