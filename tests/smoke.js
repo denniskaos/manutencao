@@ -83,6 +83,32 @@ const DATAS = (process.env.DATAS || "2026-12-17T10:30:00Z,2027-01-20T10:30:00Z")
         await pg.evaluate(() => closeSheet()); await pg.waitForTimeout(300); n++;
       }catch(e){ erros.push(`${onde} · ${aqui}: ${e.message.split("\n")[0]}`); }
     }
+    if(papel === "dono"){   // requisição: o gasto depois da semana escolhida fica para a seguinte, no ecrã, na folha e ao registar a entrega
+      aqui = "requisição até à data";
+      try{
+        const rq = await ctx.newPage(); rq.on("pageerror", e => erros.push(`${onde} · requisição até à data: ${e.message}`));
+        await rq.addInitScript(() => { const m = (id, data, tipo, qtd, origem, destino) => ({ id, data, criado_em: data + "T10:00:00Z", tipo, codigo: "LED9", qtd, origem, destino, ordem_id: null, condo_id: null, preco: null, fornecedor: "", documento: "", obs: "" });
+          window.__MOCK_DEVOLVE = true; window.__MOCKDB.stock_mov = [m(1, "2026-11-01", "compra", 50, null, "principal"), m(2, "2026-11-30", "ajuste", 10, null, "car2"), m(3, "2026-12-08", "servico", 1, "car2", null), m(4, "2026-12-14", "servico", 1, "car2", null)]; });
+        await rq.goto(`http://localhost:${port}/`); await rq.waitForTimeout(1200);
+        const r = await rq.evaluate(async () => {
+          const esp = ms => new Promise(f => setTimeout(f, ms)), q = [], W = () => (window.__MOCK_WRITES || []).filter(w => w[0] === "stock_mov").flatMap(w => w[1]);
+          const pede = () => Number(document.querySelector('#rq_lista [data-c="LED9"] input').value), folha = async () => { window.print = () => {}; await printRequisicao(); await esp(300); return [...document.querySelectorAll("#printArea .rq-t tr")].find(t => /LED9/.test(t.innerText)).querySelector("td.b").innerText; };
+          openRequisicao("2026-12-14", "car2"); q.push(["semana seguinte repõe tudo", pede() === 2]);
+          rqSemana(-7); q.push(["não conta o gasto depois da semana", pede() === 1 && /mais 1 depois de 13\/12/.test(document.getElementById("sheet").innerText)]);
+          q.push(["folha impressa", await folha() === "1"]);
+          await entregarRequisicao(); await esp(200); q.push(["entrega só o da semana", W().length === 1 && W()[0].qtd === 1]);
+          q.push(["folha depois de entregue", await folha() === "1"]);
+          rqSemana(7); q.push(["o resto fica para a semana seguinte", pede() === 1]); return q; });
+        for(const [nome, ok] of r) if(!ok) erros.push(`${onde} · ${aqui}: falhou "${nome}"`); await rq.close(); n++;
+      }catch(e){ erros.push(`${onde} · ${aqui}: ${e.message.split("\n")[0]}`); }
+    }
+    if(papel === "técnico"){   // a requisição do técnico faz a mesma conta
+      aqui = "a minha requisição";
+      try{
+        const t = await pg.evaluate(async () => { window.__MOCK_REQ = { carrinha: "car1", nome: "Carrinha 1 — Rui", lotacao: { LED9: 10 }, gasto: { LED9: 1 }, extra: {}, stock: { LED9: 8 }, depois: { LED9: 1 }, entregue: [] }; await openMinhaReq("2026-12-07"); const t = document.getElementById("sheet").innerText; window.__MOCK_REQ = null; closeSheet(); return t; });
+        if(!/1 · 9 · 1/.test(t)) erros.push(`${onde} · ${aqui}: conta errada`); await pg.waitForTimeout(300); n++;
+      }catch(e){ erros.push(`${onde} · ${aqui}: ${e.message.split("\n")[0]}`); }
+    }
     if(papel === "dono"){   // material que alguém leva: «Registar e imprimir» grava e imprime a folha; «Só registar» não imprime; reimprime nos movimentos
       aqui = "folha do material";
       try{

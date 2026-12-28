@@ -5202,17 +5202,23 @@ function devLinhas(lot, tem){
     .sort((a, b) => ((S.mat[a.c] || {}).ordem ?? 999) - ((S.mat[b.c] || {}).ordem ?? 999));
 }
 const rqDev = car => devLinhas((S.stk.locais[car] || {}).lotacao, stockQty()[car]);
-// linhas da requisição: lotação fixa da carrinha (o que tem de ter todas as semanas) − o que tem agora; nunca passa a lotação
+// gasto depois do fim da semana escolhida: não conta nesta requisição, fica para a seguinte
+function rqDepois(car, ini){
+  const fim = addDays(ini, 6); const g = {};
+  for(const m of S.stk.mov) if(m.tipo === "servico" && m.origem === car && m.data > fim) g[m.codigo] = (g[m.codigo] || 0) + Number(m.qtd || 0);
+  return g;
+}
+// linhas da requisição: lotação fixa da carrinha (o que tem de ter todas as semanas) − o que tem, sem descontar o gasto depois da semana; nunca passa a lotação
 function rqLinhas(car, ini){
   const g = rqGasto(car, ini); const lot = (S.stk.locais[car] || {}).lotacao || {}; const temLot = Object.keys(lot).length > 0;
-  const Q = stockQty(); const tem = Q[car] || {};
+  const Q = stockQty(); const tem = Q[car] || {}; const dep = rqDepois(car, ini);
   // cargas extra (feitas à mão, fora da requisição) nesta semana: o que se gastar delas não volta a ser pedido
   const ex = {}; const fimX = addDays(ini, 6); for(const m of S.stk.mov) if(m.tipo === "carga" && m.destino === car && m.data >= ini && m.data <= fimX && !(m.obs || "").startsWith("Requisição ")) ex[m.codigo] = (ex[m.codigo] || 0) + Number(m.qtd || 0);
   const cods = new Set([...Object.keys(lot), ...Object.keys(g)]);
   return stkArtigos().filter(a => cods.has(a.codigo)).map(a => {
-    const L = temLot ? (Number(lot[a.codigo]) || 0) : null; const t = tem[a.codigo] || 0; const gs = g[a.codigo] || 0;
+    const L = temLot ? (Number(lot[a.codigo]) || 0) : null; const dp = dep[a.codigo] || 0; const t = (tem[a.codigo] || 0) + dp; const gs = g[a.codigo] || 0;
     const pedir = L == null ? Math.max(0, gs - (ex[a.codigo] || 0)) : Math.max(0, L - t);
-    return { c: a.codigo, nome: a.nome, lot: L, tem: t, gasto: gs, pedir };
+    return { c: a.codigo, nome: a.nome, lot: L, tem: t, gasto: gs, dep: dp, pedir };
   }).filter(x => x.gasto || x.pedir || x.lot);
 }
 function openRequisicao(ini, car){
@@ -5234,9 +5240,9 @@ function rqSet(c, inp){ let v = inp.value === "" ? 0 : Number(inp.value); if(inp
 /* técnico: consulta a requisição da sua carrinha (só quantidades, sem preços) */
 let mrIni = "", mrDados = null;
 function mrLinhas(){
-  const g = mrDados.gasto || {}, lot = mrDados.lotacao || {}, st = mrDados.stock || {}; const temLot = Object.keys(lot).length > 0;
+  const g = mrDados.gasto || {}, lot = mrDados.lotacao || {}, st = mrDados.stock || {}, dep = mrDados.depois || {}; const temLot = Object.keys(lot).length > 0;
   const cods = [...new Set([...Object.keys(lot), ...Object.keys(g)])].sort((a, b) => ((S.mat[a] || {}).ordem ?? 999) - ((S.mat[b] || {}).ordem ?? 999));
-  return cods.map(c => { const L = temLot ? (Number(lot[c]) || 0) : null; const t = Number(st[c]) || 0; const gs = Number(g[c]) || 0; return { c, nome: (S.mat[c] || {}).nome || c, lot: L, tem: t, gasto: gs, pedir: L == null ? Math.max(0, gs - (Number((mrDados.extra || {})[c]) || 0)) : Math.max(0, L - t) }; }).filter(x => x.gasto || x.pedir);
+  return cods.map(c => { const L = temLot ? (Number(lot[c]) || 0) : null; const t = (Number(st[c]) || 0) + (Number(dep[c]) || 0); const gs = Number(g[c]) || 0; return { c, nome: (S.mat[c] || {}).nome || c, lot: L, tem: t, gasto: gs, pedir: L == null ? Math.max(0, gs - (Number((mrDados.extra || {})[c]) || 0)) : Math.max(0, L - t) }; }).filter(x => x.gasto || x.pedir);
 }
 async function openMinhaReq(ini){
   mrIni = ini || mrIni || addDays(segDe(today()), -7);
@@ -5952,7 +5958,7 @@ function openRequisicaoNovo(ini, car){
     ${L.length ? `<div class="sum3" id="rq_sum"></div>
     <div class="fchips"><button type="button" class="fc on" id="rq_c1" onclick="rqVer(0,this)">A entregar <small id="rq_n1">${nPed}</small></button><button type="button" class="fc" onclick="rqVer(1,this)">Todos <small>${L.length}</small></button></div>
     <div class="pf-list" id="rq_lista">${L.map(x => { const disp = (Q[orig] || {})[x.c] || 0; const max = x.lot != null ? Math.max(0, x.lot - x.tem) : ""; const ent = rqEnt[x.c] || 0;
-      return `<div class="pf-row" data-c="${esc(x.c)}"${ent > 0 ? "" : ' style="display:none"'}><span class=t><b style="white-space:normal">${esc(x.nome)}</b><span>${x.lot != null ? `tem ${numTxt(x.tem)} de ${numTxt(x.lot)}` : `tem ${numTxt(x.tem)}`}${x.gasto ? ` · gastou ${numTxt(x.gasto)}` : ""} · <span class="rqd" data-d="${disp}" style="${disp < ent ? "color:var(--red);font-weight:700" : ""}">${oc} ${numTxt(disp)}</span></span></span>
+      return `<div class="pf-row" data-c="${esc(x.c)}"${ent > 0 ? "" : ' style="display:none"'}><span class=t><b style="white-space:normal">${esc(x.nome)}</b><span>${x.lot != null ? `tem ${numTxt(x.tem)} de ${numTxt(x.lot)}` : `tem ${numTxt(x.tem)}`}${x.gasto ? ` · gastou ${numTxt(x.gasto)}` : ""}${x.dep ? ` · mais ${numTxt(x.dep)} depois de ${fmtDate(fim).slice(0, 5)}` : ""} · <span class="rqd" data-d="${disp}" style="${disp < ent ? "color:var(--red);font-weight:700" : ""}">${oc} ${numTxt(disp)}</span></span></span>
         ${qtyIn(`min="0" ${max !== "" ? `max="${max}"` : ""} ${feito.length ? "disabled" : ""} oninput="rqSet('${esc(x.c)}',this);rqResumo()"`, rqEnt[x.c])}</div>`; }).join("")}</div>` : `<div class="list">${emptyBox("Nada a repor nesta carrinha.")}</div>`}
     ${devBloco(rqDev(rqCar), `<button class="btn" onclick="armDelete(this,()=>devolverExcesso())"><i class=ico-undo></i>Registar devolução</button>`)}
     <label class="f" style="margin-top:12px"><span>Observações</span><input id="rq_obs" placeholder="Opcional"></label>

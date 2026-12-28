@@ -3,7 +3,7 @@ const DB = window.__MOCKDB;
 const ME = window.__MOCKME;
 class Q {
   constructor(t){ this.t = t; this.f = []; this.op = "select"; this.single = 0; this.lim = null; this.rng = null; this.ord = null; }
-  select(){ return this; } insert(){ this.op = "w"; return this; } upsert(r){ this.op = "w"; this.pl = r; return this; } update(r){ this.op = "w"; this.pl = r; return this; } delete(){ this.op = "w"; return this; }
+  select(){ return this; } insert(r){ this.op = "w"; if(window.__MOCK_DEVOLVE){ this.pl = r; this.ins = [].concat(r).map((x, i) => ({ id: 90000 + i, ...x })); } return this; } upsert(r){ this.op = "w"; this.pl = r; return this; } update(r){ this.op = "w"; this.pl = r; return this; } delete(){ this.op = "w"; return this; }
   eq(k, v){ this.f.push(r => String(r[k]) === String(v)); return this; }
   neq(k, v){ this.f.push(r => String(r[k]) !== String(v)); return this; }
   in(k, a){ this.f.push(r => a.map(String).includes(String(r[k]))); return this; }
@@ -18,7 +18,7 @@ class Q {
     // sem rede (teste do trabalho sem rede): como o supabase-js, devolve um erro em vez de rebentar
     if(!navigator.onLine) return Promise.resolve({ data: null, error: { message: "TypeError: Failed to fetch" } }).then(res, rej);
     if(this.op === "w") (window.__MOCK_WRITES = window.__MOCK_WRITES || []).push([this.t, this.pl]);
-    if(this.op === "w") data = this.single ? null : [];
+    if(this.op === "w") data = this.ins && !this.single ? this.ins : this.single ? null : [];
     else {
       if(!(this.t in DB)) return Promise.resolve({ data: null, error: { message: "no table" } }).then(res, rej);
       data = DB[this.t].filter(r => this.f.every(f => f(r)));
@@ -36,6 +36,7 @@ export function createClient(){
   return {
     from: t => new Q(t),
     rpc: async (fn, a) => {
+      if(fn === "minha_requisicao" && window.__MOCK_REQ) return { data: window.__MOCK_REQ, error: null };
       if(fn === "fat_folha"){   // como a função fat_folha (supabase/42_fat_folha.sql)
         if(window.__MOCK_SEM_FAT_FOLHA) return { data: null, error: { message: "function not found" } };
         const eu = DB.perfis.find(p => p.id === ME) || {}; if(!(eu.ve_stock || (eu.ve_fat && eu.papel === "admin"))) return { data: [], error: null };
