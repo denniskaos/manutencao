@@ -540,6 +540,8 @@ declare
 begin
   -- ordem de orçamento criada por pedir_orcamento(): o aviso é feito pela própria função
   if coalesce(current_setting('app.orc', true), '') = '1' then return null; end if;
+  -- visita da ronda semanal aberta pelo próprio técnico: não avisa ninguém
+  if coalesce(new.ronda, false) and new.tecnico is not distinct from quem then return null; end if;
   if new.tecnico is not null and not coalesce(new.de_folha, false)
      and (tg_op = 'INSERT' or new.tecnico is distinct from old.tecnico)
      and new.tecnico is distinct from quem then
@@ -552,25 +554,21 @@ begin
     from public.perfis where ve_stock and ativo and id is distinct from quem;
     return null;
   end if;
-  -- técnico fechou como "já estava feito antes": aviso só a quem vê o stock (Daniel)
+  -- técnico fechou como "já estava feito antes": aviso só a quem vê o stock (Daniel), feche quem fechar
   if tg_op = 'UPDATE' and new.estado = 'concluida' and coalesce(new.ja_tratada, false)
-     and old.estado is distinct from 'concluida' and quem is not null and not quem_admin then
+     and old.estado is distinct from 'concluida' and quem is not null then
     insert into public.notificacoes (user_id, tipo, titulo, corpo, ordem_id)
     select id, 'jatrat', nquem || ' fechou como já feita', corpo, new.id
     from public.perfis where ve_stock and ativo and id is distinct from quem;
   end if;
   if new.estado = 'concluida' and not coalesce(new.ja_tratada, false) and (tg_op = 'INSERT' or old.estado is distinct from 'concluida') then
     dono := coalesce(new.criado_por, new.atribuido_por);
-    if dono is not null then
-      if dono is distinct from quem and exists (select 1 from public.perfis where id = dono and ativo) then
-        insert into public.notificacoes (user_id, tipo, titulo, corpo, ordem_id)
-        values (dono, 'concl', nquem || ' concluiu uma ordem', corpo, new.id);
-      end if;
-    elsif not quem_admin then
-      insert into public.notificacoes (user_id, tipo, titulo, corpo, ordem_id)
-      select id, 'concl', nquem || ' concluiu uma ordem', corpo, new.id
-      from public.perfis where ve_stock and ativo and id is distinct from quem;
-    end if;
+    -- avisa quem criou a ordem e sempre o dono da app (ve_stock); uma linha por pessoa, nunca a quem fechou
+    insert into public.notificacoes (user_id, tipo, titulo, corpo, ordem_id)
+    select id, 'concl', nquem || ' concluiu uma ordem', corpo, new.id
+    from public.perfis
+    where ativo and id is distinct from quem
+      and (id = dono or (ve_stock and (quem is not null or dono is null)));
   end if;
   return null;
 end $function$
