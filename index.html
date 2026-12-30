@@ -259,6 +259,8 @@ details.svcpick .chip.on{background:var(--kb-fbefe2);border-color:var(--accent);
 .drow input{border:1px solid var(--line);border-radius:10px;padding:8px 6px;background:var(--kb-ffffff);font:inherit;min-width:0}
 .drow .dd{flex:1 1 auto;max-width:160px}.drow .di,.drow .df{flex:0 1 120px}.drow .dh,.drow .dm{width:46px;flex:0 0 auto;text-align:center}
 .drow .dlab{color:var(--muted);font-size:12.5px}
+/* hora ainda por escolher (no iPhone aparece a hora atual): fica apagada para não parecer preenchida */
+.drow input[type=time]:invalid{color:var(--muted);opacity:.5;box-shadow:none}
 .drow .btn{margin-left:auto;flex:0 0 auto;padding:6px 9px}
 .badge.fat{background:var(--kb-e8f0fa);color:var(--kt-1d3b5c);font-weight:600;font-size:11.5px;white-space:nowrap}
 .fatchk{display:flex;gap:8px;align-items:center;margin-top:8px;font-size:14px;cursor:pointer}.fatchk input{width:20px;height:20px;accent-color:var(--accent)}
@@ -979,6 +981,11 @@ html.nv .sheet h3.nvg-t{margin:18px 0 2px;font-size:15.5px}.nvg-t span{color:var
 }
 /* encomendas de material (só o Daniel) */
 @media(max-width:1099.98px){#nav .so-lado{display:none!important}}
+/* tempo gasto alinhado e rodapé das janelas encostado ao fundo (visual novo) */
+html.nv .drow .dl2 .di,html.nv .drow .dl2 .df{flex:1 1 0;text-align:center}html.nv .drow .dl2{gap:8px;margin-top:8px}html.nv .drow .dl1{gap:8px}
+html.nv .drow .dh,html.nv .drow .dm{width:56px}
+html.nv .tw-desl{flex:1 0 100%;margin:4px 0 0!important;padding-top:12px;border-top:1px solid var(--line);justify-content:space-between;font-weight:600}html.nv .tw-desl input{text-align:center;background:var(--kb-ffffff);color:inherit;font:inherit}
+html.nv .sheet:has(.ofoot){padding-bottom:0}html.nv .sheet:has(.ofoot) .body{padding-bottom:0}html.nv .ofoot{padding-bottom:calc(10px + max(0px, env(safe-area-inset-bottom) - 12px))}
 /* barra flutuante no telemóvel (visual novo) */
 #fluB{display:none}
 @keyframes fluA{from{opacity:.3;transform:scaleX(.4)}}@keyframes fluF{from{opacity:.3;transform:scale(1.35)}}
@@ -1030,7 +1037,7 @@ html.nv .nvo.sel{background:var(--gry);box-shadow:-10px 0 0 var(--gry),10px 0 0 
 <nav><div class="in" id="nav"></div><button id="fluB" type="button"></button><div class="navver" id="navver"></div></nav>
 <div class="scrim" id="scrim"><div class="sheet" id="sheet"></div></div>
 <div class="toast" id="toast"></div>
-<script src="config.js?v=338"></script>
-<script type="module" src="app.js?v=338"></script>
+<script src="config.js?v=339"></script>
+<script type="module" src="app.js?v=339"></script>
 </body>
 </html>

@@ -348,7 +348,7 @@ async function loadAll(uid){
     S.equip = Object.fromEntries(equip.map(r => [r.id, fromRow(r)]));
     S.plans = Object.fromEntries(plans.map(r => [r.id, fromRow(r)]));
     S.cdm = Object.fromEntries(cdms.map(r => [r.id, fromRow(r)]));
-    S.ots = Object.fromEntries(ots.map(r => [r.id, fromRow(r)])); S.diasCol = ots.some(r => "dias" in r); S.faltaCol = ots.some(r => "falta" in r); S.folhaCol = ots.some(r => "de_folha" in r);
+    S.ots = Object.fromEntries(ots.map(r => [r.id, fromRow(r)])); S.diasCol = !ots.length || ots.some(r => "dias" in r); S.faltaCol = !ots.length || ots.some(r => "falta" in r); S.folhaCol = !ots.length || ots.some(r => "de_folha" in r);   // técnico ainda sem ordens: conta como tendo
     S.notifs = notifs.map(fromRow);
     if(tmR && !tmR.error && tmR.data){ S.tiposOk = true; S.tiposM = tmR.data.map(t => ({ chave: t.chave, nome: t.nome, ordem: Number(t.ordem) || 0, ativo: t.ativo !== false })); }
     S.empresa = (emR && emR.data) || {};
@@ -3722,7 +3722,7 @@ function saveOt(id){
   toast(IS_ADMIN && tecnico && (!prev || prev.tecnico !== tecnico) ? (tecnico === ME ? "Ordem guardada." : "Ordem atribuída a " + nm(tecnico) + " — vai receber notificação.") : "Ordem guardada.");
   openOt(o.id);
 }
-function updOt(id, patch, quiet){ const o = S.ots[id]; if(!o) return; if(patch.estado === "concluida" && o.concluidaAntes) patch = { ...patch, concluidaAntes: "" }; return put("ots", {...o, ...patch}, quiet); }
+function updOt(id, patch, quiet){ const o = S.ots[id]; if(!o) return; if(patch.estado === "concluida" && o.concluidaAntes) patch = { ...patch, concluidaAntes: "" }; if(patch.estado === "concluida"){ const t = twTitulo(o, patch.notas ?? o.notas, patch.dias || o.dias); if(t) patch = { ...patch, titulo: t }; } return put("ots", {...o, ...patch}, quiet); }
 function assignOt(id, tec){ updOt(id, {tecnico: tec, atribuida: tec ? today() : "", atribuidaEm: tec ? nowIso() : "", atribuidoPor: tec ? ME : ""}); toast(tec ? "Atribuída a " + nm(tec) + "." : "Ordem sem técnico atribuído."); }
 function svcPanel(o, id, locked){
   if(locked) return o.jaTratada ? `<div class="panel svc ok"><i class=ico-check></i><b>Fechada por já estar tratada</b>${o.concluida ? " (fechada em " + fmtDate(o.concluida) + ")" : ""} <span style="color:var(--muted);font-size:13px">— não entra nas semanas</span></div>`
@@ -4368,6 +4368,7 @@ function saveClose(id){
   clearTimeout(notesTimer);
   const patch = {};
   const tn = document.getElementById("t_notas"); if(tn && tn.value !== (o.notas || "")) patch.notas = tn.value;
+  { const t = tn && twTitulo(o, tn.value, o.dias); if(t) patch.titulo = t; }
   if(document.getElementById("t_h")){ const t = (parseInt(val("t_h"))||0)*60 + (parseInt(val("t_m"))||0); if(t !== (o.tempo||0)) patch.tempo = t; }
   if(isExt(o)){
     const sel = val("x_emp"); const emp = sel === "__outra" ? val("x_emp2") : sel;
@@ -4385,7 +4386,7 @@ function diasRows(lista, onch, semData, comX){
   const x_ = onch.replace(/"/g, "&quot;");
   return lista.map(x => `<div class="drow" data-onch="${x_}"${x.sa ? ' data-sa="1"' : ""}>
     <div class="dl1">${semData ? "" : `<input type="date" class="dd" value="${esc(x.d || today())}" onchange="${onch}">`}<input type="number" min="0" class="dh" value="${Math.floor((x.m || 0) / 60)}" onchange="limparHoras(this);${onch}"><span class="dlab">h</span><input type="number" min="0" max="59" step="5" class="dm" value="${(x.m || 0) % 60}" onchange="limparHoras(this);${onch}"><span class="dlab">min</span>${!semData && (comX || lista.length > 1) ? `<button type="button" class="btn sm" onclick="tirarDia(this)" aria-label="Tirar dia">✕</button>` : ""}</div>
-    <div class="dl2"><span class="dlab">ou das</span><input type="time" class="di" value="${esc(x.i || "")}" onchange="horaDia(this)"><span class="dlab">às</span><input type="time" class="df" value="${esc(x.f || "")}" onchange="horaDia(this)"></div><div class="dalm">${almTxt(x)}</div><div class="dl3"><input class="dn" maxlength="200" placeholder="O que fez neste dia" value="${esc(x.n || "")}" onchange="${onch}"></div></div>`).join("");
+    <div class="dl2"><span class="dlab">ou das</span><input type="time" required class="di" value="${esc(x.i || "")}" onchange="horaDia(this)"><span class="dlab">às</span><input type="time" required class="df" value="${esc(x.f || "")}" onchange="horaDia(this)"></div><div class="dalm">${almTxt(x)}</div><div class="dl3"><input class="dn" maxlength="200" placeholder="O que fez neste dia" value="${esc(x.n || "")}" onchange="${onch}"></div></div>`).join("");
 }
 // Hora de almoço: só se desconta 1 h quando um único período apanha todo o intervalo das 12h00 às 14h00
 // (almoçou algures lá dentro, à hora que for). Quem parte o dia em dois períodos (ex.: 9–13 e 14–18) não tem desconto.
@@ -4404,7 +4405,7 @@ function horaDia(el){
   if(a && b){ const [h1, m1] = a.split(":").map(Number), [h2, m2] = b.split(":").map(Number); const ini = h1 * 60 + m1; let fim = h2 * 60 + m2; if(fim < ini) fim += 24 * 60;
     let t = fim - ini; const sa = r.dataset.sa === "1";
     if(apanhaAlmoco(a, b) && !sa) t -= ALM_MIN;
-    nota = almHtml(a, b, sa);
+    nota = t ? almHtml(a, b, sa) : "As duas horas são iguais: dá 0 minutos.";
     r.querySelector(".dh").value = Math.floor(t / 60); r.querySelector(".dm").value = t % 60; }
   let n = r.querySelector(".dalm"); if(!n){ n = document.createElement("div"); n.className = "dalm"; r.appendChild(n); } n.innerHTML = nota;
   correrOnch(r);
@@ -5691,11 +5692,18 @@ function tituloDe(t){
   if(f.length > 60){ f = f.slice(0, 60); const k = f.lastIndexOf(" "); if(k > 30) f = f.slice(0, k); f += "…"; }
   return f.charAt(0).toUpperCase() + f.slice(1);
 }
-async function saveTrabalho(concluir){
+/* Comecei no "Novo trabalho": cria logo a ordem em curso e abre-a, já com Pausa e Terminei. O título provisório passa ao que foi feito quando se escreve */
+const TW_TIT = "Novo trabalho"; let twFeito = false;
+const twTitulo = (o, notas, dias) => o.titulo !== TW_TIT ? "" : tituloDe(notas) || tituloDe((dias || []).map(x => x.n).filter(Boolean)[0]);
+async function saveTrabalho(modo){
+  if(twFeito) return;   // dois toques seguidos não criam duas ordens
+  const concluir = modo === true, comecar = modo === "comecar";
   const smMe = !IS_ADMIN && !!(S.equipa[ME] || {}).soRegistaMaterial;
   const cid = val("f_condo"), desc = val("tw_notas");
-  const tit = smMe ? (val("tw_tit") || "Material aplicado") : tituloDe(desc);
+  const tit = smMe ? (val("tw_tit") || "Material aplicado") : tituloDe(desc) || (comecar ? TW_TIT : "");
+  if(comecar && !cid){ toast("Escolha primeiro o prédio."); return; }
   if(!cid || !tit){ toast("Escolha o prédio e escreva o que foi feito."); return; }
+  if(comecar && !desc && !twLines.length && !twFotos.length){ const ja = Object.values(S.ots).find(o => { const c = o.tecnico === ME && o.titulo === TW_TIT && condoOf(o) === cid && ativa(o) && ccLer(o.id); return c && !c.f; }); if(ja){ openOt(ja.id); toast("Já tinha começado um trabalho neste prédio."); return; } }
   ensinarPosicao(cid);
   if(val("tw_qtd") || (val("tw_sel") && val("tw_sel") !== "__outro") || val("tw_nome")) addTwLine();
   const so = !!($("#tw_so") || {}).checked;
@@ -5709,8 +5717,9 @@ async function saveTrabalho(concluir){
     deslocacoes: so ? 0 : Math.max(0, parseInt(val("tw_d")) || 0), soMaterial: so, criada: t, criadaEm: now, criadoPor: ME, atribuida: t, atribuidaEm: now, atribuidoPor: ME,
     ...(concluir ? { concluida: t, concluidaEm: now, concluidoPor: ME } : {}), ...(Object.values(S.ots).some(x => "extra" in x) || extra ? { extra } : {}) };
   const fotos = twFotos.slice();
-  put("ots", o); closeSheet();
-  toast(concluir ? "Trabalho concluído e registado." : "Trabalho guardado — pode acabá-lo depois.");
+  twFeito = true; put("ots", o);
+  if(comecar){ ccComecei(o.id); closeSheet(); render(); openOt(o.id); const b = document.getElementById("cc_box"); if(b) b.scrollIntoView({ block: "center" }); } else closeSheet();
+  if(!comecar) toast(concluir ? "Trabalho concluído e registado." : "Trabalho guardado — pode acabá-lo depois.");
   if(fotos.length){ await new Promise(r => setTimeout(r, 800)); await addFotos(o.id, { files: fotos, set value(v){} }); }
 }
 /* ---------- saída direta do armazém para um prédio ---------- */
@@ -6401,7 +6410,7 @@ function hAgora(){ const d = new Date(); const m = Math.round((d.getHours() * 60
 
 /* ---------- 28: novo trabalho (técnico) ---------- */
 function openTrabalhoNovo(cid){
-  twLines = []; twFotos = [];
+  twLines = []; twFotos = []; twFeito = false;
   const smMe = !IS_ADMIN && !!(S.equipa[ME] || {}).soRegistaMaterial;
   const temExtra = !Object.keys(S.ots).length || Object.values(S.ots).some(o => "extra" in o);
   const mat = `<div id="tw_lines" class="parts"></div>
@@ -6410,14 +6419,15 @@ function openTrabalhoNovo(cid){
   openSheet("Novo trabalho", `
     ${cid ? "" : aquiBox()}
     ${condoPicker(cid || "")}
+    ${smMe || !S.diasCol ? "" : `<div id="tw_cc"><div class="cc"><button type="button" class="btn pri" onclick="saveTrabalho('comecar')">▶ Comecei</button><button type="button" class="btn" disabled>■ Terminei</button></div><div class="cc-t">Vai começar agora? Carregue em <b>Comecei</b> e a app conta o tempo. Se já fez o trabalho, escreva as horas em baixo.</div></div>`}
     ${smMe ? `<label class="f"><span>O que foi feito</span><input id="tw_tit" placeholder="Opcional — ex.: material aplicado no hall"></label>`
       : `<label class="f"><span>O que foi feito *</span><textarea id="tw_notas" rows="4" placeholder="Descreva o serviço: o que estava avariado, o que fez, o que ficou por fazer…"></textarea></label>`}
     <label class="f"><span>Zona / fração</span><input id="tw_zona" placeholder="Ex.: escadas, garagem -1, 2º esq."></label>
     ${secAb("ico-box", "c-amber", "Material usado", "escolha e carregue em Adicionar", mat, true)}
-    ${smMe ? "" : `<div class="pf-list" style="margin-bottom:12px"><label class="otog"><span class=t><b>Só aplicação de material</b><small>sem horas nem deslocação</small></span><input type="checkbox" id="tw_so" onchange="document.getElementById('tw_tempo').style.display=this.checked?'none':''"></label></div>
+    ${smMe ? "" : `<div class="pf-list" style="margin-bottom:12px"><label class="otog"><span class=t><b>Só aplicação de material</b><small>sem horas nem deslocação</small></span><input type="checkbox" id="tw_so" onchange="for(const k of ['tw_tempo','tw_cc']){const e=document.getElementById(k);if(e)e.style.display=this.checked?'none':''}"></label></div>
     <div id="tw_tempo">${secAb("ico-cal", "c-blue", "Tempo gasto", "horas e deslocações", `<div id="tw_dias">${diasRows([{ d: today(), m: 0 }], "twDiasMud()", !S.diasCol)}</div>
         <div style="display:flex;gap:8px;align-items:center;margin-top:6px;flex-wrap:wrap">${S.diasCol ? `<button type="button" class="btn sm" onclick="maisDia('tw_dias', true)">+ Mais horas no mesmo dia</button><button type="button" class="btn sm" onclick="maisDia('tw_dias')">+ Mais um dia</button>` : ""}
-        <span style="display:flex;gap:6px;align-items:center;margin-left:auto">Deslocações <input id="tw_d" type="number" min="0" value="1" style="width:56px;border:1px solid var(--line);border-radius:10px;padding:8px"></span></div>
+        <span class="tw-desl" style="display:flex;gap:6px;align-items:center;margin-left:auto">Deslocações <input id="tw_d" type="number" min="0" value="1" style="width:56px;border:1px solid var(--line);border-radius:10px;padding:8px"></span></div>
         ${temExtra ? `<div style="margin-top:10px"><b style="font-size:14px">Manutenção extra</b><div class="${segCls()}" id="tw_extra" style="margin-top:6px">${exOpcoes().map(([k,l]) => `<button type="button" data-k="${k}" class="${k===""?"on":""}" onclick="[...this.parentNode.children].forEach(b=>b.classList.toggle('on', b===this))">${l}</button>`).join("")}</div></div>` : ""}`, true)}</div>
     ${secAb("ico-camera", "c-grey", "Fotografias", "nenhuma", `<label class="btn sm" style="cursor:pointer"><i class=ico-camera></i>Juntar fotos<input type="file" accept="image/*" multiple style="display:none" onchange="twFotos.push(...this.files);this.value='';document.getElementById('tw_nf').textContent=twFotos.length+' foto(s)'"></label>`, false, "tw_nf")}`}
     <div class="ofoot"><button class="btn" onclick="saveTrabalho(false)">Acabar depois</button><button class="btn pri" onclick="saveTrabalho(true)"><i class=ico-check></i>Concluir</button></div>`);
