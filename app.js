@@ -4715,6 +4715,7 @@ ${VIS27() ? `
     if(keep){ const el = document.getElementById(keep.id); if(el && "value" in el){ el.value = keep.v; el.focus(); try{ el.setSelectionRange(keep.s, keep.s); }catch(e){} } }
     $("#sheet").scrollTop = st;
   });
+  if(PEDE_MAT() && navigator.onLine){ const antes = JSON.stringify(S.pedMat); loadPed().then(() => { if(sheetOrdem === id && sheetRefresh && JSON.stringify(S.pedMat) !== antes) sheetRefresh(); }); }   // estado dos pedidos sempre atual ao abrir a ordem
   sheetOrdem = id; nvPredio = ""; nvDocar(true); delete SMSF[id]; smsOrdem(id);
   if(!nvConsulta(S.ots[id])) setTimeout(() => preTempoVisita(id), 50);
   // vai buscar a versão atual da ordem (o aparelho pode ter ficado desatualizado em segundo plano)
@@ -6800,7 +6801,7 @@ async function loadPed(){
 function pmBloco(o, mine, locked){
   if(!PEDE_MAT() || !mine) return "";
   const fila = [...VOO, ...FILA].filter(f => f.rpc === "pedir_material" && filaMinha(f) && f.args.vid === o.id), ids = new Set(fila.map(f => f.args.pid));
-  const l = [...(S.pedMat || []).filter(e => e.ordemId === o.id && !ids.has(e.id)).map(e => [enMat(e), e.estado === 1 ? "Encomendado" + (e.prevista ? ", deve chegar a " + fmtCurta(e.prevista) : "") : ["Pedido, por encomendar", "", "Já chegou", "Já não vem"][e.estado]]),
+  const l = [...(S.pedMat || []).filter(e => e.ordemId === o.id && !ids.has(e.id)).map(e => [enMat(e), e.estado === 1 ? "Encomendado" + (e.prevista ? ", deve chegar a " + fmtCurta(e.prevista) : "") : ["Pedido, por encomendar", "", "Já chegou", "Já não vem", "Chegou uma parte, o resto já não vem"][e.estado]]),
     ...fila.map(f => [`${numTxt(f.args.qtd)} × ${esc(f.args.material)}`, "Por enviar"])];
   if(!l.length && locked) return ""; const ab = !locked && pmF && pmF.id === o.id;
   return `<div class="panel" id="pm_box"><b>Material a encomendar</b>${l.map(([m, e]) => `<div class="part" style="margin-top:8px"><span class="n">${m}</span><span style="color:var(--muted);font-size:13px;text-align:right">${e}</span></div>`).join("")}
