@@ -75,55 +75,133 @@ const chains = {};
 
 // Depois de atribuída a alguém, a nota "Responsável no Gecond: …" já não é precisa
 const semNotaGecond = n => (n || "").replace(/^\s*Responsável no Gecond:[^\n]*\n?/m, "").replace(/^\n+/, "").replace(/\n+$/, "");
-/* ---------- sem rede (em teste, só o dono): o que se grava sem rede fica numa fila no telemóvel e segue quando a rede voltar ---------- */
-const OFF_ON = () => VE_STOCK();
-const semRedeErr = e => !navigator.onLine || /fetch|network|load failed|internet|offline|timed? ?out/i.test(String((e && (e.message || e.details)) || e));
-let FILA = (() => { try{ return JSON.parse(localStorage.getItem("fila:v1") || "[]"); }catch(_){ return []; } })();
-function filaGravar(){ try{ localStorage.setItem("fila:v1", JSON.stringify(FILA)); }catch(_){} filaAviso(); }
+/* ---------- sem rede (o dono e os técnicos): o que se grava sem rede fica numa fila no telemóvel e segue quando a rede voltar ----------
+   FILA = à espera de rede; VOO = pedidos a meio (se a app fechar antes da resposta, voltam a ser enviados; repetir não duplica nada);
+   "fila:rejeitadas" = o que o servidor não aceitou (não se perde: vê-se ao tocar no aviso do topo). */
+const OFF_ON = () => VE_STOCK() || !IS_ADMIN;
+const semRedeErr = e => !navigator.onLine || /fetch|network|load failed|internet|offline|abort|timed? ?out/i.test(String((e && (e.message || e.details)) || e));
+// recusa a sério (regra ou permissão da base de dados); tudo o resto (rede, servidor em baixo, sessão por renovar) tenta-se outra vez
+const recusaErr = e => /^(22|23|42|P0|PGRST[12])/.test(String((e && e.code) || ""));
+const lsLista = k => { try{ const r = JSON.parse(localStorage.getItem(k) || "[]"); return Array.isArray(r) ? r : []; }catch(_){ return []; } };
+let FILA = [...lsLista("fila:voo"), ...lsLista("fila:v1")], VOO = [], filaAtual = null, filaAvisoT = 0;
+function filaGravar(){ try{ localStorage.setItem("fila:v1", JSON.stringify(FILA)); localStorage.setItem("fila:voo", JSON.stringify(VOO)); }catch(_){} filaAviso(); }
+const filaMinha = f => !f.u || f.u === ME;   // telemóvel usado por duas pessoas: cada uma envia só o que é seu
 function filaJuntar(item){
-  // várias alterações seguidas ao mesmo registo juntam-se numa só (a ordem entre registos mantém-se)
+  item.u = ME;
+  // várias alterações seguidas ao mesmo registo juntam-se numa só (a ordem entre registos mantém-se); nunca à que já está a ser enviada
   const u = FILA[FILA.length - 1];
-  if(u && !u.foto && !item.foto && u.k === item.k && item.op === "update") Object.assign(u.row, item.row); else FILA.push(item);
+  if(u && u !== filaAtual && u.row && u.op !== "delete" && item.op === "update" && u.k === item.k && filaMinha(u)) Object.assign(u.row, item.row); else FILA.push(item);
   filaGravar();
+  if((item.row && item.row.estado === "concluida") || Date.now() - filaAvisoT > 60000){ filaAvisoT = Date.now(); toast("Sem rede: ficou guardado no telemóvel e segue sozinho."); }
 }
 // as alterações ainda por enviar voltam a ser postas por cima do que veio do servidor
-function filaReaplicar(){ for(const f of FILA) if(f.col && S[f.col]){ const r = fromRow(f.row); S[f.col][f.id] = { ...(S[f.col][f.id] || {}), ...r }; } }
+function filaReaplicar(){
+  for(const f of [...VOO, ...FILA]) if(f.col && S[f.col] && filaMinha(f)){
+    if(f.op === "delete"){ delete S[f.col][f.id]; continue; }
+    if(f.op === "update" && !S[f.col][f.id]) continue;   // já não é dele
+    S[f.col][f.id] = { ...(S[f.col][f.id] || {}), ...fromRow(f.row) };
+  }
+}
+const filaRecusadas = () => lsLista("fila:rejeitadas").filter(filaMinha);
 function filaAviso(){
   let el = document.getElementById("fila"); const sy = document.getElementById("sync");
-  if(!el && sy){ el = document.createElement("span"); el.id = "fila"; el.className = "fila-pill"; sy.after(el); }
-  if(!el) return; const n = FILA.length;
-  el.textContent = n ? (navigator.onLine ? "A enviar " : "Sem rede · ") + n + " por enviar" : ""; el.style.display = n ? "" : "none";
+  if(!el && sy){ el = document.createElement("span"); el.id = "fila"; el.className = "fila-pill"; el.setAttribute("role", "button"); el.onclick = openFila; sy.after(el); }
+  if(!el) return; const n = FILA.filter(filaMinha).length, r = filaRecusadas().length;
+  el.textContent = n ? (navigator.onLine ? "" : "Sem rede · ") + n + " por enviar" : r ? r + (r === 1 ? " não enviada" : " não enviadas") : ""; el.style.display = n || r ? "" : "none";
+  if(sy) sy.style.display = n ? "none" : "";   // no telemóvel não cabem os dois: o sino e o nome saíam do ecrã
 }
+function filaRecusar(f, erro){
+  // recusada pelo servidor (permissão/regra): não se perde, fica guardada à parte no telemóvel
+  try{ const r = lsLista("fila:rejeitadas"); r.push({ ...f, u: f.u || ME, erro: String((erro && erro.message) || erro), em: nowIso() }); localStorage.setItem("fila:rejeitadas", JSON.stringify(r.slice(-50))); }catch(_){}
+  toast("Uma alteração não foi aceite. Toque no aviso do topo para a ver."); filaAviso();
+}
+function filaNome(f){
+  if(f.foto) return "Fotografia · " + (((S.ots[f.foto.split("/")[0]] || {}).titulo) || "ordem");
+  if(f.rpc) return "Pedido de orçamento";
+  if(f.table === "horas") return "Folha de horas · " + fmtDate((f.row || S.horas[f.id] || {}).dia);
+  if(f.table === "visitas") return "Visita a um prédio";
+  const o = (S[f.col] || {})[f.id] || {}, r = f.row || {};
+  return (o.numero ? numOt(o) + " · " : "") + (r.titulo || o.titulo || o.nome || "Registo") + (r.estado ? " (" + (ESTADOS[r.estado] || r.estado) + ")" : "");
+}
+function openFila(){
+  const L = FILA.filter(filaMinha), R = filaRecusadas();
+  const txt = f => [f.rpc && f.args ? f.args.nota : "", f.row && f.row.notas, f.row && f.row.falta].filter(Boolean).join(" · ");
+  const li = (f, e) => `<div class="item"><div class="main"><div class="t">${esc(filaNome(f))}</div>${txt(f) ? `<div class="s">${esc(txt(f))}</div>` : ""}${e ? `<div class="s">${esc(f.erro || "")}</div>` : ""}</div></div>`;
+  openSheet("Por enviar", `${L.length ? `<p style="margin-top:0">Está guardado neste telemóvel e segue sozinho quando houver rede. Não saia da conta nem apague a aplicação até lá.</p><div class="list">${L.map(f => li(f)).join("")}</div>` : ""}
+    ${R.length ? `<h3>Não foi aceite</h3><p>Normalmente é porque a ordem passou para outra pessoa. Mostre ao escritório antes de apagar.</p><div class="list">${R.map(f => li(f, true)).join("")}</div>
+      <div class="actions"><button class="btn" onclick="filaLimpar()">Apagar da lista</button><span class="sp"></span><button class="btn pri" onclick="filaRepetir()">Tentar outra vez</button></div>` : ""}
+    ${L.length || R.length ? "" : emptyBox("Está tudo enviado.")}`);
+}
+function filaTirarRecusadas(){ const R = filaRecusadas(); try{ localStorage.setItem("fila:rejeitadas", JSON.stringify(lsLista("fila:rejeitadas").filter(f => !filaMinha(f)))); }catch(_){} return R; }
+function filaRepetir(){ for(const f of filaTirarRecusadas()){ delete f.erro; delete f.em; delete f.t; FILA.push(f); } filaGravar(); closeSheet(); filaEnviar(); }
+function filaLimpar(){ for(const f of filaTirarRecusadas()) if(f.foto) fotoApagar(f.foto).catch(() => {}); filaAviso(); closeSheet(); }
 // fotografias tiradas sem rede: guardadas no telemóvel (IndexedDB) até se conseguirem enviar
 const fotoDb = () => new Promise((res, rej) => { const r = indexedDB.open("manut-fotos", 1); r.onupgradeneeded = () => r.result.createObjectStore("f"); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); });
 const fotoOp = (modo, fn) => fotoDb().then(db => new Promise((res, rej) => { const t = db.transaction("f", modo); const q = fn(t.objectStore("f")); t.oncomplete = () => res(q && q.result); t.onerror = () => rej(t.error); }));
 const fotoGuardar = (p, b) => fotoOp("readwrite", s => s.put(b, p));
 const fotoLer = p => fotoOp("readonly", s => s.get(p));
 const fotoApagar = p => fotoOp("readwrite", s => s.delete(p));
+// sessão guardada neste telemóvel (sem rede a biblioteca não a consegue renovar e diz que não há sessão)
+function sessaoGuardada(){ try{ const s = JSON.parse(localStorage.getItem("sb-" + new URL(CFG.SUPABASE_URL).hostname.split(".")[0] + "-auth-token") || "null"); return s && s.refresh_token && s.user && s.user.id ? s : null; }catch(_){ return null; } }
+// há sessão válida? sem ela os pedidos seguem sem dono: as leituras vêm vazias e as gravações perdem-se sem erro
+async function temSessao(){
+  const g = sessaoGuardada(); if(!navigator.onLine && g && g.expires_at * 1000 < Date.now()) return false;
+  try{ const { data } = await sb.auth.getSession(); return !!(data && data.session); }catch(_){ return false; }
+}
+const PRAZO_ERR = { message: "timed out" };
+const comPrazo = (p, ms) => new Promise(res => { const t = setTimeout(() => res({ data: null, error: PRAZO_ERR }), ms); Promise.resolve(p).then(r => { clearTimeout(t); res(r); }, e => { clearTimeout(t); res({ data: null, error: e }); }); });
+// faz um pedido da fila; devolve { data, error }. Com rede muito fraca desiste ao fim do prazo, para não ficar pendurado
+async function filaPedido(f){
+  if(!(await comPrazo(temSessao(), 15000).then(r => r === true))) return { data: null, error: { message: "network: sessão por renovar" } };
+  if(f.foto){
+    const blob = await fotoLer(f.foto).catch(() => null); if(!blob) return { data: null, error: null };
+    const r = await comPrazo(sb.storage.from("fotos").upload(f.foto, blob, { contentType: "image/jpeg" }), 60000), e = r.error;
+    if(e && !/already exists|duplicate/i.test(e.message || "")){ const st = Number(e.statusCode || e.status) || 0; return { data: null, error: [400, 403, 413, 415].includes(st) ? { code: "42", message: e.message } : { message: e.message } }; }
+    return { data: null, error: null };
+  }
+  const ac = new AbortController();
+  let q = f.rpc ? sb.rpc(f.rpc, f.args)
+    : f.op === "delete" ? sb.from(f.table).delete().eq("id", f.id)
+    : (f.op === "update" ? sb.from(f.table).update(f.row).eq("id", f.id) : sb.from(f.table).upsert(f.row)).select(f.table === "ordens" ? "id,numero" : "id");
+  if(q.abortSignal) q = q.abortSignal(ac.signal);
+  const r = await comPrazo(q, 20000); if(r.error === PRAZO_ERR) ac.abort();
+  if(!r.error && f.op === "update" && !(r.data || []).length) return { data: null, error: { code: "42", message: "Este registo já não está atribuído a si." } };
+  return r;
+}
+const vooPor = item => { if(OFF_ON() && !VOO.includes(item)){ item.u = ME; VOO.push(item); filaGravar(); } };
+// grava já, ou põe na fila se não houver rede; { fila: true } quando ficou à espera
+async function gravarOuFila(item){
+  const tirar = () => { VOO = VOO.filter(f => f !== item); };
+  if(OFF_ON() && (!navigator.onLine || FILA.some(f => f.k === item.k))){ tirar(); filaJuntar(item); return { data: null, error: null, fila: true }; }
+  vooPor(item);
+  const r = await filaPedido(item);
+  tirar();
+  if(r.error && OFF_ON() && !recusaErr(r.error)){ filaJuntar(item); return { data: null, error: null, fila: true }; }
+  filaGravar(); return r;
+}
 let filaAEnviar = false;
 async function filaEnviar(){
-  if(filaAEnviar || !FILA.length || !navigator.onLine || mode !== "ok") return; filaAEnviar = true; let n = 0, falhou = false;
+  if(filaAEnviar || !navigator.onLine || mode !== "ok" || !FILA.some(filaMinha)) return; filaAEnviar = true; let n = 0, falhou = false;
   try{
-    while(FILA.length){
-      const f = FILA[0];
-      if(f.foto){
-        const blob = await fotoLer(f.foto).catch(() => null);
-        if(blob){ const { error } = await sb.storage.from("fotos").upload(f.foto, blob, { contentType: "image/jpeg", upsert: true }); if(error){ if(semRedeErr(error)){ falhou = true; break; } console.warn(error); } }
-        await fotoApagar(f.foto).catch(() => {});
-      } else {
-        const q = f.op === "update" ? sb.from(f.table).update(f.row).eq("id", f.id) : sb.from(f.table).upsert(f.row);
-        const { error } = await q; if(error){ if(semRedeErr(error)){ falhou = true; break; } writeErr(error);
-          // recusada pelo servidor (permissão/regra): não se perde, fica guardada à parte no telemóvel
-          try{ const r = JSON.parse(localStorage.getItem("fila:rejeitadas") || "[]"); r.push({ ...f, erro: String(error.message || error), em: nowIso() }); localStorage.setItem("fila:rejeitadas", JSON.stringify(r.slice(-50))); }catch(_){} }
-      }
-      FILA.shift(); n++; filaGravar();
+    let f;
+    while((f = FILA.find(filaMinha))){
+      filaAtual = f; const { error } = await filaPedido(f);
+      // erro do servidor que não é de rede nem recusa: insiste, mas não prende a fila para sempre
+      if(error && !recusaErr(error)){ if(!semRedeErr(error)) f.t = (f.t || 0) + 1; if((f.t || 0) < 40){ falhou = true; break; } }
+      FILA.splice(FILA.indexOf(f), 1); if(error) filaRecusar(f, error); else { n++; if(f.foto) await fotoApagar(f.foto).catch(() => {}); }
+      filaGravar();
     }
-  } finally { filaAEnviar = false; filaAviso(); }
-  if(n){ toast(n === 1 ? "Enviada 1 alteração feita sem rede." : "Enviadas " + n + " alterações feitas sem rede."); try{ flushPush(); }catch(_){} if(!falhou) refreshQuiet(); }
+  } finally { filaAtual = null; filaAEnviar = false; filaGravar(); }
+  if(n) toast(n === 1 ? "Enviada 1 alteração feita sem rede." : "Enviadas " + n + " alterações feitas sem rede.");
+  if(n) try{ flushPush(); }catch(_){}
+  if(!falhou) refreshQuiet();
 }
-window.addEventListener("online", () => setTimeout(filaEnviar, 1500));
+// a app abriu sem rede (com os dados guardados): quando a rede voltar, carrega tudo sem ser preciso fechar e abrir
+let porCarregar = false, aCarregar = false;
+async function religar(){ if(!porCarregar || aCarregar || !navigator.onLine || mode !== "ok") return; aCarregar = true; try{ await loadAll(ME); }finally{ aCarregar = false; } }
+window.addEventListener("online", () => setTimeout(() => { religar(); filaEnviar(); }, 1500));
 window.addEventListener("offline", filaAviso);
-setInterval(filaEnviar, 30000);
+setInterval(() => { religar(); filaEnviar(); }, 30000);
 async function put(col, obj, quiet){
   if(col === "ots" && obj.tecnico && /Responsável no Gecond:/.test(obj.notas || "")) obj = { ...obj, notas: semNotaGecond(obj.notas) };
   // ordens já existentes: envia só os campos que mudaram, para um aparelho desatualizado
@@ -136,25 +214,31 @@ async function put(col, obj, quiet){
   const full = toRow(table, obj);
   const row = mud ? Object.fromEntries(Object.entries(full).filter(([k]) => mud.some(m => snake(m) === k))) : full;
   if(mud && !Object.keys(row).length) return chains[key] || Promise.resolve();
+  const item = { k: key, col, id: obj.id, table, op: mud ? "update" : "upsert", row };
+  vooPor(item);   // guardado logo no telemóvel, mesmo que ainda esteja à espera da alteração anterior
   chains[key] = (chains[key] || Promise.resolve()).then(async () => {
-    const item = { k: key, col, id: obj.id, table, op: mud ? "update" : "upsert", row };
-    // sem rede, ou já há alterações deste registo à espera: vai para a fila (mantém a ordem)
-    if(OFF_ON() && (!navigator.onLine || FILA.some(f => f.k === key))){ filaJuntar(item); return; }
+    // dono e técnicos: sem rede, ou com alterações deste registo à espera, vai para a fila (mantém a ordem)
+    if(OFF_ON()){
+      const { data, error, fila } = await gravarOuFila(item); if(fila) return;
+      if(error){ if(error.code === "42") filaRecusar(item, error); else writeErr(error); await reloadRow(col, obj.id); return; }
+      if(col === "ots"){ const num = data && data[0] && data[0].numero; if(num && S.ots[obj.id] && S.ots[obj.id].numero !== num){ S.ots[obj.id] = { ...S.ots[obj.id], numero: num }; render(); } flushPush(); }
+      return;
+    }
     const q = mud ? sb.from(table).update(row).eq("id", obj.id) : sb.from(table).upsert(row);
     const { data, error } = col === "ots" ? await q.select("numero").maybeSingle() : await q;
-    if(error && OFF_ON() && semRedeErr(error)){ filaJuntar(item); return; }
     if(error){ writeErr(error); await reloadRow(col, obj.id); }
     else if(col === "ots"){ if(data && data.numero && S.ots[obj.id] && S.ots[obj.id].numero !== data.numero){ S.ots[obj.id] = { ...S.ots[obj.id], numero: data.numero }; render(); } flushPush(); }
   });
   return chains[key];
 }
 async function del(col, id){
-  delete S[col][id]; render();
+  const antes = S[col][id]; delete S[col][id]; render();
   const { error } = await sb.from(TABLES[col]).delete().eq("id", id);
-  if(error){ writeErr(error); await reloadRow(col, id); }
+  if(error){ writeErr(error); if(antes) S[col][id] = antes; await reloadRow(col, id); }
 }
 async function reloadRow(col, id){
-  const { data } = await sb.from(TABLES[col]).select("*").eq("id", id).maybeSingle();
+  const { data, error } = await sb.from(TABLES[col]).select("*").eq("id", id).maybeSingle();
+  if(error){ render(); return; }   // sem rede não se sabe: fica o que está no ecrã
   if(data) S[col][id] = fromRow(data); else delete S[col][id];
   render();
 }
@@ -210,11 +294,14 @@ async function start(){
       setInterval(() => reg.update().catch(() => {}), 15 * 60 * 1000);
     }catch(e){ console.warn(e); }
   }
-  const { data: { session } } = await sb.auth.getSession();
-  sb.auth.onAuthStateChange((ev, s) => {
+  const ouvir = () => sb.auth.onAuthStateChange((ev, s) => {
     if(ev === "SIGNED_OUT"){ location.reload(); }
     if(ev === "SIGNED_IN" && !ME && s) loadAll(s.user.id);
   });
+  // já tem sessão e dados neste telemóvel: abre logo com eles, mesmo sem rede (a sessão renova-se quando a rede voltar)
+  const g = sessaoGuardada(); if(g && lerSnap(g.user.id)){ ouvir(); await loadAll(g.user.id); return; }
+  const { data: { session } } = await sb.auth.getSession();
+  ouvir();
   if(session) await loadAll(session.user.id);
   else { mode = "login"; render(); }
 }
@@ -228,13 +315,14 @@ let snapTimer = null; const snapDepois = () => { clearTimeout(snapTimer); snapTi
 async function loadAll(uid){
   ME = uid;
   const snap = lerSnap(uid);
-  if(snap && snap.equipa && snap.equipa[uid] && snap.equipa[uid].ativo){
+  const religa = mode === "ok";   // a religar depois de abrir sem rede: o que está no ecrã é o mais recente
+  if(!religa && snap && snap.equipa && snap.equipa[uid] && snap.equipa[uid].ativo){
     for(const k of SNAP_KEYS) if(snap[k] !== undefined) S[k] = snap[k];
-    IS_ADMIN = S.equipa[uid].papel === "admin"; mode = "ok";
+    IS_ADMIN = S.equipa[uid].papel === "admin"; mode = "ok"; filaReaplicar();
     // tempo guardado da última vez: aparece logo (sem o aviso de chuva "saltar" depois); atualiza-se por trás
     try{ const mc = lsGet("meteo2"); if(mc && mc.d && !meteo && Date.now() - mc.t < 12 * 3600e3){ meteo = mc.d; meteoPos = mc.pos; } }catch(_){}
     render();
-  } else { mode = "loading"; render(); }
+  } else if(!religa){ mode = "loading"; render(); }
   const all = async (table, q = x => x) => {
     const out = []; let from = 0;
     for(;;){ const { data, error } = await q(sb.from(table).select("*")).range(from, from + 999); if(error) throw error; out.push(...data); if(data.length < 1000) break; from += 1000; }
@@ -242,6 +330,7 @@ async function loadAll(uid){
   };
   const opc = p => p.then(r => r, () => ({ data: null, error: true }));
   try{
+    if(!(await temSessao())){ if(navigator.onLine && !sessaoGuardada()){ mode = "login"; ME = null; render(); return; } throw new Error("sem ligação (sessão por renovar)"); }
     // tudo em paralelo (antes era em fila, um pedido de cada vez)
     const [perfis, condos, equip, plans, ots, notifs, matsR, cdms, prR, tfR, ttR, emR, zrR, tmR] = await Promise.all([
       all("perfis"), all("condominios"), all("equipamentos"), all("planos"), all("ordens"),
@@ -264,7 +353,8 @@ async function loadAll(uid){
     S.empresa = (emR && emR.data) || {};
     S.zonasOk = !!(zrR && !zrR.error); S.zonas = Object.fromEntries(((zrR && zrR.data) || []).map(r => [r.zona, r.tecnico]));
     window.__adm = { pr: prR.data, tf: tfR.data, tt: ttR.data };
-  }catch(e){ console.error(e); if(mode !== "ok"){ mode = "error"; render(); } else { const sy = $("#sync"); if(sy) sy.textContent = "Sem ligação"; filaAviso(); } return; }
+  }catch(e){ console.warn(e); porCarregar = true; if(mode !== "ok"){ mode = "error"; render(); } else { const sy = $("#sync"); if(sy) sy.textContent = "Sem ligação"; filaAviso(); } return; }
+  porCarregar = false;
   const me = S.equipa[ME];
   if(!me){ mode = "noprofile"; render(); return; }
   if(!me.ativo){ mode = "inactive"; render(); return; }
@@ -303,7 +393,7 @@ function subscribeRealtime(){
     ch.on("postgres_changes", { event: "*", schema: "public", table }, p => {
       if(p.eventType === "DELETE"){ if(p.old && p.old.id) delete S[col][p.old.id]; }
       else { const o = fromRow(p.new); const antes = col === "equipa" && o.id === ME && temFolha(ME); S[col][o.id] = o; if(col === "equipa" && o.id === ME){ IS_ADMIN = o.papel === "admin"; if(!o.ativo) location.reload(); if(o.folhaHoras && !antes){ fhIni = segDe(today()); carregarHoras(ME, addDays(fhIni, -28), addDays(fhIni, 6)).then(renderDepois).catch(() => {}); } } }
-      renderDepois();
+      filaReaplicar(); renderDepois();
     });
   }
   if(VE_STOCK()) for(const t of ["stock_mov", "stock_locais", "stock_artigos"]) ch.on("postgres_changes", { event: "*", schema: "public", table: t }, stockChanged);
@@ -347,6 +437,7 @@ let refreshing = false, ultimoRefresh = 0;
 async function refreshQuiet(){
   if(refreshing || mode !== "ok") return; refreshing = true; ultimoRefresh = Date.now();
   try{
+    if(!(await temSessao())) return;   // sem sessão válida as listas vinham vazias e as ordens desapareciam do ecrã
     const [{ data: ots }, { data: notifs }, { data: condos }] = await Promise.all([
       sb.from("ordens").select("*").range(0, 9999),
       sb.from("notificacoes").select("*").order("id", { ascending: false }).limit(80),
@@ -2051,7 +2142,7 @@ async function carregarHoras(tec, ini, fim){
   if(error){ toast("Não foi possível ler as horas."); return null; }
   for(const k of Object.keys(S.horas)){ const h = S.horas[k]; if(h.tecnico === tec && h.dia >= ini && h.dia <= fim) delete S.horas[k]; }
   for(const r of data || []) S.horas[r.id] = fromRow(r);
-  return data || [];
+  filaReaplicar(); return data || [];
 }
 const horasDe = (tec, ini, fim) => Object.values(S.horas).filter(h => h.tecnico === tec && h.dia >= ini && h.dia <= fim).sort((a, b) => a.dia.localeCompare(b.dia) || (a.entrada || "").localeCompare(b.entrada || ""));
 // bloco no ecrã Hoje do técnico
@@ -2101,8 +2192,8 @@ function pertoConf(co){
 const abertaHoje = () => Object.values(S.horas).find(h => h.tecnico === ME && h.dia === today() && h.condoId && !h.saida);
 async function fecharHora(h, sai){
   const m = minEntre(h.entrada, sai);
-  if(m < 5){ const { error } = await sb.from("horas").delete().eq("id", h.id); if(!error) delete S.horas[h.id]; return false; }   // só passou perto: não fica na folha
-  const r = { saida: sai, minutos: m }; const { error } = await sb.from("horas").update(r).eq("id", h.id);
+  if(m < 5){ const { error } = await gravarOuFila({ k: "horas/" + h.id, col: "horas", id: h.id, table: "horas", op: "delete" }); if(!error) delete S.horas[h.id]; return false; }   // só passou perto: não fica na folha
+  const r = { saida: sai, minutos: m }; const { error } = await gravarOuFila({ k: "horas/" + h.id, col: "horas", id: h.id, table: "horas", op: "upsert", row: { id: h.id, tecnico: h.tecnico, dia: h.dia, condo_id: h.condoId || null, local: h.local || "", entrada: h.entrada, descricao: h.descricao || "", ...r } });
   if(!error){ S.horas[h.id] = { ...h, ...r }; }
 }
 async function geoPosicao(co){
@@ -2132,7 +2223,7 @@ async function geoPosicao(co){
   }
   if(perto && !abertaHoje()){
     const r = { id: newId(), tecnico: ME, dia: t, condo_id: perto.c.id, local: "", entrada: hh, saida: "", minutos: 0, descricao: "" };
-    const { error } = await sb.from("horas").insert(r); if(error) return;
+    const { error } = await gravarOuFila({ k: "horas/" + r.id, col: "horas", id: r.id, table: "horas", op: "upsert", row: r }); if(error) return;
     S.horas[r.id] = fromRow(r);
     toast("Chegada ao " + curto(perto.c.nome) + " às " + hh + " — já está na folha.");
   }
@@ -2354,7 +2445,7 @@ function visitaSaiu(x){
   const dentroAlmoco = x.ent >= "12:00" && x.sai <= "14:30";
   if(dentroAlmoco && !Object.values(S.ots).some(o => o.tecnico === ME && ativa(o) && condoOf(o) === x.cid)) return;
   x.perg = true; x.id = x.id || newId();
-  sb.from("visitas").upsert({ id: x.id, tecnico: ME, condo_id: x.cid, dia: today(), entrada: x.ent, saida: x.sai, resposta: "", nota: "" }).then(() => {}, () => {});
+  gravarOuFila({ k: "visitas/" + x.id, id: x.id, table: "visitas", op: "upsert", row: { id: x.id, tecnico: ME, condo_id: x.cid, dia: today(), entrada: x.ent, saida: x.sai, resposta: "", nota: "" } }).then(() => {}, () => {});
   setTimeout(perguntaVisita, 300);
 }
 function perguntaVisita(){
@@ -2379,7 +2470,7 @@ async function respVisita(i, r, _n, oid){
   }
   if(r === "nada") for(const id of (x.auto || [])) if(S.ots[id] && S.ots[id].estado === "curso") updOt(id, { estado: "aberta" }, true);
   x.resp = r; lsSet(visKey(), v);
-  if(x.id) sb.from("visitas").update({ resposta: r, nota }).eq("id", x.id).then(() => {}, () => {});
+  if(x.id) gravarOuFila({ k: "visitas/" + x.id, id: x.id, table: "visitas", op: "update", row: { resposta: r, nota } }).then(() => {}, () => {});
   closeSheet();
   if(r === "fechar" && oid) setTimeout(() => openOt(oid), 250);
   else if(r === "outro") setTimeout(() => editOt(null, x.cid), 250);
@@ -2419,7 +2510,7 @@ async function guardarHora(id, tec, outra){
   if(!dia || !(cid || local) || !ent || !sai){ toast("Indique o dia, o prédio (ou a tarefa), a entrada e a saída."); return; }
   const m = minEntre(ent, sai); if(!m){ toast("A saída tem de ser depois da entrada."); return; }
   const r = { id: id || newId(), tecnico: tec, dia, condo_id: cid || null, local: cid ? "" : local, entrada: ent, saida: sai, minutos: m, descricao: val("h_desc") };
-  const { error } = await sb.from("horas").upsert(r); if(error){ writeErr(error); return; }
+  const { error } = await gravarOuFila({ k: "horas/" + r.id, col: "horas", id: r.id, table: "horas", op: "upsert", row: r }); if(error){ writeErr(error); return; }
   S.horas[r.id] = fromRow(r); window.__fhUltDia = dia;
   if(segDe(dia) !== fhIni) fhIni = segDe(dia);
   toast("Horas guardadas (" + hm(m) + ").");
@@ -2429,7 +2520,7 @@ async function apagarHora(id){
   // sai logo do ecrã; o servidor grava por trás (com rede fraca não fica à espera); se falhar, o registo volta
   const h = S.horas[id]; if(!h) return; delete S.horas[id]; toast("Registo apagado.");
   if(fhTec) openFolha(fhTec); else { closeSheet(); render(); }
-  const { error } = await sb.from("horas").delete().eq("id", id);
+  const { error } = await gravarOuFila({ k: "horas/" + id, col: "horas", id: id, table: "horas", op: "delete" });
   if(error){ S.horas[id] = h; writeErr(error); if(fhTec) openFolha(fhTec); else render(); }
 }
 // escritório: ver a semana de um técnico, imprimir a folha e (só o dono) a declaração
@@ -3609,8 +3700,9 @@ async function pedirOrc(id){
   const pend = pendingPart(); if(pend){ patch.pecas = [...(o.pecas || []), pend]; clearPart(); }
   if(document.getElementById("t_h")) patch.tempo = (parseInt(val("t_h")) || 0) * 60 + (parseInt(val("t_m")) || 0);
   clearTimeout(notesTimer); await updOt(id, patch); readNotifsForOrder(id);
-  const { data: nid, error } = await sb.rpc("pedir_orcamento", { vid: id, nota });
+  const { error, fila } = await gravarOuFila({ k: "ots/" + id, rpc: "pedir_orcamento", args: { vid: id, nota } });
   if(error){ writeErr(error); return; }
+  if(fila){ toast("Visita fechada. O pedido de orçamento segue quando houver rede."); return; }
   flushPush(); toast("Visita fechada — pedido de orçamento enviado ao escritório.");
   if(IS_ADMIN) refreshQuiet();
 }
@@ -3711,7 +3803,7 @@ function setEstado(id, estado, fromTop){
     const th = parseInt(val("t_h"))||0, tm = parseInt(val("t_m"))||0; if(document.getElementById("t_h")) patch.tempo = th*60+tm;
     if(pn) clearPart();
     updOt(id, patch).then(() => smsOrdem(id)); readNotifsForOrder(id);
-    toast(IS_ADMIN ? "Ordem concluída." : "Ordem concluída — o escritório foi avisado.");
+    toast(!navigator.onLine && OFF_ON() ? "Ordem concluída. Segue para o escritório quando houver rede." : IS_ADMIN ? "Ordem concluída." : "Ordem concluída — o escritório foi avisado.");
   } else {
     delete CONC_DIA[id];
     updOt(id, {estado, concluida: "", concluidaAntes: o.concluida || o.concluidaAntes || "", concluidaEm: "", concluidoPor: "", jaTratada: false});
@@ -4375,8 +4467,11 @@ function tempoRapido(m, id){
 /* ---------- fotografias ---------- */
 const URLS = {}; const URL_EXP = {};
 async function ensureUrls(paths){
+  // fotografias ainda por enviar: mostram-se a partir do telemóvel
+  let locais = false;
+  for(const p of paths) if(!URLS[p] && FILA.some(f => f.foto === p)){ const b = await fotoLer(p).catch(() => null); if(b && !URLS[p]){ URLS[p] = URL.createObjectURL(b); URL_EXP[p] = Infinity; locais = true; } }
   const need = paths.filter(p => !URLS[p] || URL_EXP[p] < Date.now());
-  if(!need.length) return false;
+  if(!need.length || !navigator.onLine) return locais;
   const { data } = await sb.storage.from("fotos").createSignedUrls(need, 3600);
   for(const d of data || []) if(d.signedUrl){ URLS[d.path] = d.signedUrl; URL_EXP[d.path] = Date.now() + 3500 * 1000; }
   return true;
@@ -4396,22 +4491,24 @@ function compress(file){
 async function addFotos(id, input){
   const files = [...input.files]; input.value = ""; if(!files.length) return;
   toast(`A enviar ${files.length} foto${files.length>1?"s":""}…`);
-  const novos = [];
+  const novos = []; let semRede = OFF_ON() && !navigator.onLine;
   for(const f of files){
     try{
       const blob = await compress(f); const path = `${id}/${Date.now()}-${Math.random().toString(36).slice(2,6)}.jpg`;
-      const { error } = await sb.storage.from("fotos").upload(path, blob, { contentType: "image/jpeg" });
+      const envio = () => sb.storage.from("fotos").upload(path, blob, { contentType: "image/jpeg" });
+      const { error } = semRede ? { error: PRAZO_ERR } : OFF_ON() ? await comPrazo(envio(), 25000) : await envio();
       if(error && OFF_ON() && semRedeErr(error)){
-        // sem rede: fica guardada no telemóvel e segue depois; aparece já na ordem
-        await fotoGuardar(path, blob); filaJuntar({ foto: path }); URLS[path] = URL.createObjectURL(blob); URL_EXP[path] = Infinity; novos.push(path); continue;
+        // sem rede (ou rede tão fraca que não passa): fica guardada no telemóvel e segue depois; aparece já na ordem
+        semRede = true; await fotoGuardar(path, blob); filaJuntar({ foto: path }); URLS[path] = URL.createObjectURL(blob); URL_EXP[path] = Infinity; novos.push(path); continue;
       }
       if(error) throw error; novos.push(path);
     }catch(e){ console.error(e); toast("Falhou o envio de uma foto: " + e.message); }
   }
-  if(novos.length){ await updOt(id, {fotos: [...(S.ots[id].fotos||[]), ...novos]}); toast("Fotos guardadas."); }
+  if(novos.length){ await updOt(id, {fotos: [...(S.ots[id].fotos||[]), ...novos]}); toast(semRede ? "Fotos guardadas no telemóvel. Seguem quando houver rede." : "Fotos guardadas."); }
 }
 function rmFoto(id, path){
   updOt(id, {fotos: (S.ots[id].fotos||[]).filter(p => p !== path)});
+  const i = FILA.findIndex(f => f.foto === path && f !== filaAtual); if(i >= 0){ FILA.splice(i, 1); filaGravar(); fotoApagar(path).catch(() => {}); return; }   // ainda nem tinha sido enviada
   sb.storage.from("fotos").remove([path]).then(() => {});
 }
 function viewFoto(path){ if(URLS[path]) window.open(URLS[path], "_blank", "noopener"); }
@@ -6663,7 +6760,7 @@ function openNvTec(id){
   openSheet("Ecrã do técnico", `<div class="fchips">${l.map(x => fChip(x.id === nvTecSel, `openNvTec('${x.id}')`, esc((x.nome || "").split(" ").slice(0, 2).join(" ")))).join("")}</div><p class="mini">Com as ordens verdadeiras, mas só para ver. Os técnicos continuam com o ecrã de sempre.</p><div class="nvi">${nvTecBloco(nvTecSel, true)}</div>`);
 }
 
-Object.assign(window, { ccFimFechar, ccFimMat, ccFimSim, ccFimNao, nvReabrir, nvZona, openCondosMais, nvPer, nvPerLer, nvVerAntigas, nvRegistar, nvVoltar, openNvAtribuir, openNvTec, nvSoVer, nvTerminei, openAtualizarCdm, acLer, acMarca, acApagar, acEsconder, acRepor, acGravar, smsLer, smsInfo, smsTel, cdmNovo, smsCancelar, openSms, smsLigar, smsTeste, smsChave, avisoFechar, mvQuemAuto, printMovFolha, repDesenhar, repJuntar, repOutra, concEscolhe, concMudar, folhaExcelSemana, folhaExcelPeriodo, descFolha, setRondaOn, rvAgora, rvAddPart, rvTirar, rvGuardar, rvServico, rvCompleta, openRondas, rondaAbrir, rondaServico, openRonda, rondaMarca, rondaFiltrar, rondaGuardar, rondaImprimir, devolverExcesso, openAvisos, setTema, setVePrev, raImprimir, openResumoAno, printResumoAno, pnPasso, ccComecei, ccPausa, ccRetomar, ccTerminei, tempoRapido, openFatTec, fatPasso, fatAtualizar, setVeFat, printFat, pTog, dcSet, dcOutra, dcAbrir, dcMud, qStep, chipPick, zVer, mvJuntar, mvQ, mvQset, mvPreco, ftFiltro, rqResumo, rqVer, bSemana, notifsTodasLidas, rcConta, hAgora, openCondoFiltro, cf2Lista, openOrdensMais, openPrintMenu, otSecToggle, agLimparArm, openOt, openFolhaOc, focFechar, focNaoE, setSemCusto, setAcomp, openEqSec, openPainelCondo, openTile, updOt, ctPrintLoc, openLocStock, openStockTudo, openMovs, mvSet, mvMais, openRegContagem, rcSet, rcRever, rcGuardar, openContagem, ctTog, ctSet, printContagem, rqVoltar, openLotacao, guardarLotacao, mrSemana, openMinhaReq, printMinhaReq, openRequisicao, entregarRequisicao, printRequisicao, rqMudar, rqSemana, rqSet, cdmPor, agTec, agSugerir, agLimpar, agSemana, agSel, agPor, agCelula, agTirar, agDrop, agNaoAbrir, agNaoGuardar, agMarcar, agMarcarTipo, agMarcarGuardar, agMarcarTirar, condoSync, condoAbrir, avalAbrir, pedirOrc, setOrc, orcAprovar, orcRecusarAbrir, orcRecusar, fhModo, fhTog, fhDia, fhApagarSel, ftProcurar, jtAbrir, fecharTratada, openFecharTratadas, ftDesenhar, ftUma, ftTodas, ftFechar, markNotifsRead, batchUma, batchGrupo, batchTodas, go, tarefaRapida, setFolhaVer, printSemana, printPeriodo, fecharFolha, abrirFolha, openHora, hTot, guardarHora, apagarHora, openFolha, printFolha, openDeclaracao, printDeclaracao, setFolhaHoras, fhMover, mpkAbrir, mpkLista, mpkEscolher, geoInfo, geoAqui, guardarAqui, detetarPredio, mudarLocalMeteo, procLocalMeteo, escolherLocalMeteo, usarLocalizacaoMeteo, togAlmoco, mudarForn, procCondoF, sugMat, verPredio, openResumos, svcTab, setSoRegMat, poeServico, cdmVoltar, naoTerminado, setFalta, horaDia, limparHoras, tirarDia, maisDia, twDiasMud, onTempo, ajudaNotificacoes, origemEntrega, verAcessos, abrirAcessos, escolherCondo, setOculto, openDesativar, desativarPassar, setZonaResp, passarZona, atribuirPorZona, armMat, togMat, onGrpSel, mudarGrupo, empresaTexto, empresaGuardar, empresaLogo, openEntrega, apagarEntrega, confirmarApagarEntrega, guiaPronta, render, renderListOnly, openSheet, closeSheet, armDelete, filterCondoSel, onCondoChange,
+Object.assign(window, { filaRepetir, filaLimpar, ccFimFechar, ccFimMat, ccFimSim, ccFimNao, nvReabrir, nvZona, openCondosMais, nvPer, nvPerLer, nvVerAntigas, nvRegistar, nvVoltar, openNvAtribuir, openNvTec, nvSoVer, nvTerminei, openAtualizarCdm, acLer, acMarca, acApagar, acEsconder, acRepor, acGravar, smsLer, smsInfo, smsTel, cdmNovo, smsCancelar, openSms, smsLigar, smsTeste, smsChave, avisoFechar, mvQuemAuto, printMovFolha, repDesenhar, repJuntar, repOutra, concEscolhe, concMudar, folhaExcelSemana, folhaExcelPeriodo, descFolha, setRondaOn, rvAgora, rvAddPart, rvTirar, rvGuardar, rvServico, rvCompleta, openRondas, rondaAbrir, rondaServico, openRonda, rondaMarca, rondaFiltrar, rondaGuardar, rondaImprimir, devolverExcesso, openAvisos, setTema, setVePrev, raImprimir, openResumoAno, printResumoAno, pnPasso, ccComecei, ccPausa, ccRetomar, ccTerminei, tempoRapido, openFatTec, fatPasso, fatAtualizar, setVeFat, printFat, pTog, dcSet, dcOutra, dcAbrir, dcMud, qStep, chipPick, zVer, mvJuntar, mvQ, mvQset, mvPreco, ftFiltro, rqResumo, rqVer, bSemana, notifsTodasLidas, rcConta, hAgora, openCondoFiltro, cf2Lista, openOrdensMais, openPrintMenu, otSecToggle, agLimparArm, openOt, openFolhaOc, focFechar, focNaoE, setSemCusto, setAcomp, openEqSec, openPainelCondo, openTile, updOt, ctPrintLoc, openLocStock, openStockTudo, openMovs, mvSet, mvMais, openRegContagem, rcSet, rcRever, rcGuardar, openContagem, ctTog, ctSet, printContagem, rqVoltar, openLotacao, guardarLotacao, mrSemana, openMinhaReq, printMinhaReq, openRequisicao, entregarRequisicao, printRequisicao, rqMudar, rqSemana, rqSet, cdmPor, agTec, agSugerir, agLimpar, agSemana, agSel, agPor, agCelula, agTirar, agDrop, agNaoAbrir, agNaoGuardar, agMarcar, agMarcarTipo, agMarcarGuardar, agMarcarTirar, condoSync, condoAbrir, avalAbrir, pedirOrc, setOrc, orcAprovar, orcRecusarAbrir, orcRecusar, fhModo, fhTog, fhDia, fhApagarSel, ftProcurar, jtAbrir, fecharTratada, openFecharTratadas, ftDesenhar, ftUma, ftTodas, ftFechar, markNotifsRead, batchUma, batchGrupo, batchTodas, go, tarefaRapida, setFolhaVer, printSemana, printPeriodo, fecharFolha, abrirFolha, openHora, hTot, guardarHora, apagarHora, openFolha, printFolha, openDeclaracao, printDeclaracao, setFolhaHoras, fhMover, mpkAbrir, mpkLista, mpkEscolher, geoInfo, geoAqui, guardarAqui, detetarPredio, mudarLocalMeteo, procLocalMeteo, escolherLocalMeteo, usarLocalizacaoMeteo, togAlmoco, mudarForn, procCondoF, sugMat, verPredio, openResumos, svcTab, setSoRegMat, poeServico, cdmVoltar, naoTerminado, setFalta, horaDia, limparHoras, tirarDia, maisDia, twDiasMud, onTempo, ajudaNotificacoes, origemEntrega, verAcessos, abrirAcessos, escolherCondo, setOculto, openDesativar, desativarPassar, setZonaResp, passarZona, atribuirPorZona, armMat, togMat, onGrpSel, mudarGrupo, empresaTexto, empresaGuardar, empresaLogo, openEntrega, apagarEntrega, confirmarApagarEntrega, guiaPronta, render, renderListOnly, openSheet, closeSheet, armDelete, filterCondoSel, onCondoChange,
   doLogin, logout, enablePush, openPerfil, openPerfilDados, openPerfilAss, openPerfilPw, savePerfil, changePw, newUser, createUser, openPessoa, savePessoa, resetPw, setAtivo, copyText,
   exportJSON, exportCSV, openNotifs, editCondo, saveCondo, delCondo, openCondo, editEquip, saveEquip, delEquip, openEquip,
   editPlan, savePlan, openPlan, genFromPlan, editOt, saveOt, assignOt, setEstado, toggleCk, addPart, rmPart, onNotes, onTempo,
