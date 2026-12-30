@@ -994,10 +994,12 @@ html.nv .sheet h3.nvg-t{margin:18px 0 2px;font-size:15.5px}.nvg-t span{color:var
   html.nv-flu nav button.on .nl{display:block;position:absolute;bottom:4px;left:50%;transform:translateX(-50%);max-width:none;overflow:visible}
   html.nv-flu nav button.on:first-child .nl{left:4px;transform:none}
   html.nv-flu nav button.on:last-child .nl{left:auto;right:2px;transform:none}
-  html.nv-flu nav{animation:fluA .16s ease-out}
-  html.nv-flu.nv-flu-min nav{left:50%;right:auto;width:56px;height:56px;margin:0 0 0 -28px;padding:0;border-radius:50%;animation-name:fluF}
+  html.nv-flu nav{animation:fluA .16s ease-out;transform-origin:100% 100%}
+  html.nv-flu.nv-flu-min nav #fluB svg{width:21px;height:21px;color:inherit}
+  html.nv-flu.nv-flu-min nav{left:auto;right:12px;width:46px;height:46px;margin:0;padding:0;border-radius:50%;background:var(--card);box-shadow:0 0 0 1px var(--line),0 4px 12px -2px rgba(0,0,0,.28);animation-name:fluF}
+  html.nv-flu.nv-flu-min.dk nav{background:#2b3337;box-shadow:0 0 0 1px #434c52,0 4px 12px -2px #000}
   html.nv-flu.nv-flu-min #nav{display:none}
-  html.nv-flu.nv-flu-min #fluB{display:flex;flex:none;width:56px;height:56px;padding:0;align-items:center;justify-content:center;color:#fff;-webkit-tap-highlight-color:transparent}
+  html.nv-flu.nv-flu-min #fluB{display:flex;flex:none;width:46px;height:46px;padding:0;align-items:center;justify-content:center;color:var(--ink);-webkit-tap-highlight-color:transparent}
   html.nv-flu main{padding-bottom:calc(96px + env(safe-area-inset-bottom))}
   @media(prefers-reduced-motion:reduce){html.nv-flu nav{animation:none}}
   html.nv-flu .toast{bottom:calc(88px + env(safe-area-inset-bottom))}
@@ -1027,7 +1029,7 @@ html.nv .nvo.sel{background:var(--gry);box-shadow:-10px 0 0 var(--gry),10px 0 0 
 <nav><div class="in" id="nav"></div><button id="fluB" type="button"></button><div class="navver" id="navver"></div></nav>
 <div class="scrim" id="scrim"><div class="sheet" id="sheet"></div></div>
 <div class="toast" id="toast"></div>
-<script src="config.js?v=336"></script>
-<script type="module" src="app.js?v=336"></script>
+<script src="config.js?v=337"></script>
+<script type="module" src="app.js?v=337"></script>
 </body>
 </html>
