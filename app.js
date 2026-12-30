@@ -6407,6 +6407,8 @@ function nvAplicar(){
   const h1 = document.querySelector("header h1"); const f = h1 && h1.querySelector(".nv-flat");
   if(h1 && on && !f) h1.insertAdjacentHTML("beforeend", `<img class="nv-flat" src="flat-logo.png" alt="FLAT Condomínios">`);
   if(!on && f) f.remove();
+  // ícone branco: o iPhone usa o que estiver aqui no momento de "Adicionar ao ecrã principal"
+  for(const [sel, n] of [['link[rel="apple-touch-icon"]', 180], ['link[rel="icon"]', 192]]){ const l = document.querySelector(sel), u = `icone${on ? 3 : 2}-${n}.png`; if(l && l.getAttribute("href") !== u) l.setAttribute("href", u); }
 }
 // PC, separador Ordens: a janela da ordem fica encostada à direita da lista em vez de abrir por cima
 const nvMQ = window.matchMedia ? matchMedia("(min-width:1100px)") : { matches: false };
