@@ -20,3 +20,5 @@ jobs:
           npx playwright install --with-deps chromium
       - name: Abrir todos os ecrãs (dados inventados)
         run: node tests/smoke.js
+      - name: Trabalhar sem rede (conta de técnico)
+        run: node tests/semrede.js

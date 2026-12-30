@@ -1,13 +1,20 @@
 // Service worker: permite instalar a aplicação e receber notificações.
-const CACHE = "manutencao-v328";
-const SHELL = ["./", "./index.html", "./app.js?v=328", "./config.js?v=328", "./manifest.webmanifest", "./icone2-192.png", "./icone2-512.png", "./icone3-180.png", "./icone3-192.png", "./flat-logo.png"];
+const CACHE = "manutencao-v329";
+const SHELL = ["./", "./index.html", "./app.js?v=329", "./config.js?v=329", "./manifest.webmanifest", "./icone2-192.png", "./icone2-512.png", "./icone3-180.png", "./icone3-192.png", "./flat-logo.png"];
 
 self.addEventListener("install", e => {
   e.waitUntil(caches.open(CACHE).then(c => c.addAll(SHELL.map(x => new Request(x, { cache: "reload" })))).catch(() => {}));
   self.skipWaiting();
 });
 self.addEventListener("activate", e => {
-  e.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k => k !== CACHE).map(k => caches.delete(k)))).then(() => self.clients.claim()));
+  e.waitUntil((async () => {
+    const ks = (await caches.keys()).filter(k => k !== CACHE);
+    // a biblioteca do servidor (cdn) passa da versão anterior para a nova: sem ela a app não abria sem rede logo a seguir a uma atualização
+    try{ const novo = await caches.open(CACHE);
+      for(const k of ks){ const c = await caches.open(k); for(const r of await c.keys()) if(new URL(r.url).hostname === "cdn.jsdelivr.net" && !(await novo.match(r))){ const v = await c.match(r); if(v) await novo.put(r, v); } } }catch(_){}
+    await Promise.all(ks.map(k => caches.delete(k)));
+    await self.clients.claim();
+  })());
 });
 // Ficheiros da aplicação: abre logo com a cópia guardada no telemóvel (rápido mesmo com rede fraca)
 // e vai buscar a versão nova por trás — fica pronta para a próxima vez que a app abrir.

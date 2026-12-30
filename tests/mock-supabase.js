@@ -3,7 +3,7 @@ const DB = window.__MOCKDB;
 const ME = window.__MOCKME;
 class Q {
   constructor(t){ this.t = t; this.f = []; this.op = "select"; this.single = 0; this.lim = null; this.rng = null; this.ord = null; }
-  select(){ return this; } insert(r){ this.op = "w"; if(window.__MOCK_DEVOLVE){ this.pl = r; this.ins = [].concat(r).map((x, i) => ({ id: 90000 + i, ...x })); } return this; } upsert(r){ this.op = "w"; this.pl = r; return this; } update(r){ this.op = "w"; this.pl = r; return this; } delete(){ this.op = "w"; return this; }
+  select(){ this.sel = 1; return this; } insert(r){ this.op = "w"; if(window.__MOCK_DEVOLVE){ this.pl = r; this.ins = [].concat(r).map((x, i) => ({ id: 90000 + i, ...x })); } return this; } upsert(r){ this.op = "w"; this.pl = r; return this; } update(r){ this.op = "w"; this.up = 1; this.pl = r; return this; } delete(){ this.op = "w"; return this; }
   eq(k, v){ this.f.push(r => String(r[k]) === String(v)); return this; }
   neq(k, v){ this.f.push(r => String(r[k]) !== String(v)); return this; }
   in(k, a){ this.f.push(r => a.map(String).includes(String(r[k]))); return this; }
@@ -16,9 +16,17 @@ class Q {
   then(res, rej){
     let data;
     // sem rede (teste do trabalho sem rede): como o supabase-js, devolve um erro em vez de rebentar
+    if(window.__MOCK_PENDURA) return new Promise(() => {});   // rede tão fraca que nunca responde
     if(!navigator.onLine) return Promise.resolve({ data: null, error: { message: "TypeError: Failed to fetch" } }).then(res, rej);
     if(this.op === "w") (window.__MOCK_WRITES = window.__MOCK_WRITES || []).push([this.t, this.pl]);
-    if(this.op === "w") data = this.ins && !this.single ? this.ins : this.single ? null : [];
+    if(this.op === "w"){
+      data = this.ins && !this.single ? this.ins : this.single ? null : [];
+      if(this.sel && !this.ins && this.pl && !window.__MOCK_RECUSA) data = this.up ? [{ id: "x" }] : [].concat(this.pl).map(r => ({ id: r.id }));
+      if(this.sel && this.single) data = data && data[0] || null;
+      if(window.__MOCK_GRAVA && DB[this.t]){   // grava mesmo nos dados inventados
+        if(this.up) for(const r of DB[this.t]) { if(this.f.every(f => f(r))) Object.assign(r, this.pl); }
+        else if(this.pl) for(const x of [].concat(this.pl)){ const r = DB[this.t].find(r => r.id === x.id); if(r) Object.assign(r, x); else DB[this.t].push({ ...x }); } }
+    }
     else {
       if(!(this.t in DB)) return Promise.resolve({ data: null, error: { message: "no table" } }).then(res, rej);
       data = DB[this.t].filter(r => this.f.every(f => f(r)));
@@ -36,6 +44,8 @@ export function createClient(){
   return {
     from: t => new Q(t),
     rpc: async (fn, a) => {
+      if(!navigator.onLine) return { data: null, error: { message: "TypeError: Failed to fetch" } };
+      (window.__MOCK_WRITES = window.__MOCK_WRITES || []).push(["rpc:" + fn, a]);
       if(fn === "minha_requisicao" && window.__MOCK_REQ) return { data: window.__MOCK_REQ, error: null };
       if(fn === "fat_folha"){   // como a função fat_folha (supabase/42_fat_folha.sql)
         if(window.__MOCK_SEM_FAT_FOLHA) return { data: null, error: { message: "function not found" } };
@@ -51,7 +61,7 @@ export function createClient(){
     functions: { invoke: async () => ({ data: null, error: null }) },
     storage: { from: () => ({ createSignedUrls: async () => ({ data: [], error: null }), upload: async () => (navigator.onLine ? ((window.__MOCK_WRITES = window.__MOCK_WRITES || []).push("foto"), {}) : { error: { message: "Failed to fetch" } }), remove: async () => ({}) }) },
     auth: {
-      getSession: async () => ({ data: { session: { user: { id: ME, email: "x@x.pt" } } } }),
+      getSession: async () => (window.__MOCK_SEM_SESSAO && !navigator.onLine) ? { data: { session: null }, error: { message: "Failed to fetch" } } : ({ data: { session: { user: { id: ME, email: "x@x.pt" } } } }),
       onAuthStateChange(){ return { data: { subscription: { unsubscribe(){} } } }; },
       signInWithPassword: async () => ({}), signOut: async () => ({}), updateUser: async () => ({}),
     },
