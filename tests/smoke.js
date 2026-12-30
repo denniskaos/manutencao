@@ -126,6 +126,9 @@ const DATAS = (process.env.DATAS || "2026-12-17T10:30:00Z,2027-01-20T10:30:00Z")
         const dl = en.waitForEvent("download", { timeout: 4000 }); await en.click("#en_xb"); const fx = fs.readFileSync(await (await dl).path()).toString("utf8"); await esp(300);
         q.push(["Excel do Gecond", /Lancamento/.test(fx) && /Fatura FT 7/.test(fx) && /Fatura FT 12/.test(fx) && /Transferência/.test(fx) && !/Relé/.test(fx)]);
         q.push(["não repete no Excel seguinte", (await e()).entregas.some(y => y.fn === "FT 7" && y.gx) && await en.evaluate(() => document.querySelectorAll(".en-x:checked").length === 0)]);
+        await en.evaluate(() => [...document.querySelectorAll(".en-xs")].pop().querySelector(".en-x").click()); q.push(["volta a incluir uma já lançada", /1 fatura,/.test(await txt("#en_xb"))]);
+        await en.click(".en-xt"); q.push(["marcar todas", await en.evaluate(() => document.querySelectorAll(".en-x").length > 1 && [...document.querySelectorAll(".en-x")].every(x => x.checked))]);
+        await en.click(".en-xt"); q.push(["desmarcar todas", await en.evaluate(() => document.querySelectorAll(".en-x:checked").length === 0 && document.getElementById("en_xb").disabled)]);
         const larg = await en.evaluate(() => document.documentElement.scrollWidth - innerWidth); q.push(["cabe na largura", larg <= 0]);
         for(const [k, ok] of q) if(!ok) erros.push(`${onde} · encomendas: ${k}`);
         await en.close(); n++;
