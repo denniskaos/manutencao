@@ -307,7 +307,7 @@ async function start(){
 }
 
 // Cópia local dos dados: a app abre logo com o que tinha da última vez e atualiza por trás.
-const SNAP_KEYS = ["equipa","condos","equip","plans","ots","cdm","mat","notifs","precos","tarifas","tiposM","tarTec","empresa","zonas","zonasOk","matGrupoCol","diasCol","faltaCol","stk"];
+const SNAP_KEYS = ["equipa","condos","equip","plans","ots","cdm","mat","notifs","precos","tarifas","tiposM","enc","tarTec","empresa","zonas","zonasOk","matGrupoCol","diasCol","faltaCol","stk"];
 function guardarSnap(){ try{ const o = { v: 1, t: Date.now() }; for(const k of SNAP_KEYS) o[k] = S[k]; localStorage.setItem("snap:" + ME, JSON.stringify(o)); }catch(_){ try{ localStorage.removeItem("snap:" + ME); }catch(__){} } }
 function lerSnap(uid){ try{ const o = JSON.parse(localStorage.getItem("snap:" + uid) || "null"); if(!o || o.v !== 1 || Date.now() - o.t > 7 * 86400e3) return null; return o; }catch(_){ return null; } }
 let snapTimer = null; const snapDepois = () => { clearTimeout(snapTimer); snapTimer = setTimeout(guardarSnap, 3000); };
@@ -369,7 +369,7 @@ async function loadAll(uid){
     const tt = window.__adm.tt;
     S.tarTec = Object.fromEntries((tt || []).map(x => [x.user_id, { hora1: Number(x.hora1), hora: Number(x.hora) }]));
   }
-  await loadStock();
+  await Promise.all([loadStock(), loadEnc()]);
   if(temFolha(ME)){ fhIni = segDe(today()); try{ await carregarHoras(ME, addDays(fhIni, -28), addDays(fhIni, 6)); }catch(e){ console.warn(e); } }
   const sy = $("#sync"); if(sy && sy.textContent === "A atualizar…") sy.textContent = "";
   loadMeteo(); setInterval(() => loadMeteo(), 30 * 60 * 1000);
@@ -397,6 +397,7 @@ function subscribeRealtime(){
     });
   }
   if(VE_STOCK()) for(const t of ["stock_mov", "stock_locais", "stock_artigos"]) ch.on("postgres_changes", { event: "*", schema: "public", table: t }, stockChanged);
+  if(ENC()) ch.on("postgres_changes", { event: "*", schema: "public", table: "encomendas" }, encMudou);
   ch.on("postgres_changes", { event: "*", schema: "public", table: "materiais" }, p => {
     if(p.eventType === "DELETE"){ if(p.old && p.old.codigo) delete S.mat[p.old.codigo]; } else S.mat[p.new.codigo] = p.new;
     render();
@@ -447,7 +448,7 @@ async function refreshQuiet(){
     if(condos && condos.length) S.condos = Object.fromEntries(condos.map(r => [r.id, fromRow(r)]));
     if(ots) S.ots = Object.fromEntries(ots.map(r => [r.id, fromRow(r)])); if(ots && ots.length) S.diasCol = ots.some(r => "dias" in r); if(ots && ots.length){ S.faltaCol = ots.some(r => "falta" in r); S.folhaCol = ots.some(r => "de_folha" in r); }
     if(notifs) S.notifs = notifs.map(fromRow);
-    filaReaplicar(); if(IS_ADMIN) smsLer();
+    await loadEnc(); filaReaplicar(); if(IS_ADMIN) smsLer();
     // interruptor da Preventiva (e outros dados da empresa) mudados pelo dono
     try{ const { data: em } = await sb.from("empresa").select("*").maybeSingle(); if(em) S.empresa = em; }catch(_){}
     // o próprio perfil pode ter mudado no escritório (ex.: folha de horas ligada) — apanha sem ter de sair da app
@@ -725,6 +726,7 @@ const ICONS = {
   prev:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4M9 15l2 2 4-4"/></svg>',
   condos:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 21V5a1 1 0 0 1 1-1h9a1 1 0 0 1 1 1v16M15 9h4a1 1 0 0 1 1 1v11M2 21h20M8 8h3M8 12h3M8 16h3"/></svg>',
   stock:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 8l9-5 9 5v8l-9 5-9-5z"/><path d="M3 8l9 5 9-5M12 13v8"/></svg>',
+  enc:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 5h12v11H2zM14 9h4l4 4v3h-8z"/><circle cx="6.5" cy="18" r="2"/><circle cx="17.5" cy="18" r="2"/></svg>',
   folha:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>',
   minhas:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="7.5" r="3.5"/><path d="M5 20.5c.8-3.6 3.6-5.5 7-5.5s6.2 1.9 7 5.5"/></svg>',
   fat:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17.5 6.5A7 7 0 1 0 17.5 17.5M4 10.5h9M4 13.5h9"/></svg>',
@@ -749,7 +751,7 @@ function atalhoMeireles(){
 // administrativo com ordens em aberto atribuídas a si (ex.: Nelson, elevadores): separador próprio para não as procurar no meio das dos técnicos
 const minhasAdm = () => IS_ADMIN && Object.values(S.ots || {}).some(o => o.tecnico === ME && ativa(o));
 const tabsFor = () => IS_ADMIN
-  ? [["inicio","Início"],["ordens","Ordens"],...(minhasAdm() ? [["minhas","As minhas"]] : []),...(PREV_ON() ? [["prev","Preventiva"]] : []),["condos","Condomínios"],...(VE_STOCK() ? [["stock","Stock"]] : []),...(VE_FAT() ? [["fat","Faturação"]] : []),...(VE_PLANO() ? [["plano","Plano"]] : []),["equipa","Equipa"]]
+  ? [["inicio","Início"],["ordens","Ordens"],...(minhasAdm() ? [["minhas","As minhas"]] : []),...(PREV_ON() ? [["prev","Preventiva"]] : []),["condos","Condomínios"],...(ENC() ? [["enc","Encomendas"]] : []),...(VE_STOCK() ? [["stock","Stock"]] : []),...(VE_FAT() ? [["fat","Faturação"]] : []),...(VE_PLANO() ? [["plano","Plano"]] : []),["equipa","Equipa"]]
   : [["inicio","Hoje"],["ordens","As minhas"],...(PREV_ON() ? [["prev","Preventiva"]] : []),["condos","Condomínios"]];
 function go(t){
   if(nvDoca()) hideSheet();   // a ordem aberta ao lado fecha ao mudar de separador
@@ -760,7 +762,7 @@ function renderNav(){
   if(mode !== "ok"){ $("#nav").innerHTML = ""; return; }
   const atalho = atalhoMeireles();
   $("#nav").classList.toggle("many", tabsFor().length + (atalho ? 1 : 0) > 5);
-  $("#nav").innerHTML = tabsFor().map(([k,l]) => `<button class="${tab===k?"on":""}" onclick="go('${k}')">${ICONS[k]}<span class="nl" data-l="${esc(l)}"${NAV_CURTO[l] ? ` data-c="${esc(NAV_CURTO[l])}"` : ""}>${esc(l)}</span></button>`).join("")
+  $("#nav").innerHTML = tabsFor().map(([k,l]) => `<button class="${tab===k?"on":""}${k==="enc"?" so-lado":""}" onclick="go('${k}')">${ICONS[k]}<span class="nl" data-l="${esc(l)}"${NAV_CURTO[l] ? ` data-c="${esc(NAV_CURTO[l])}"` : ""}>${esc(l)}</span></button>`).join("")
     + (atalho ? `<button onclick="abrirFolha('${atalho}')">${ICONS.folha}<span class="nl" data-l="Jorge Meireles" data-c="Meireles">Jorge Meireles</span></button>` : "");
   fitNav();
 }
@@ -1671,10 +1673,11 @@ function render(){
   if(!IS_ADMIN && tab === "equipa") tab = "inicio";
   if(tab === "stock" && !VE_STOCK()) tab = "inicio";
   if(tab === "fat" && !VE_FAT()) tab = "inicio";
+  if(tab === "enc" && !ENC()) tab = "inicio";
   if(tab === "painel" && !VE_STOCK()) tab = "inicio";
   if(tab === "plano" && !(IS_ADMIN && VE_PLANO())) tab = "inicio";
   if(tab === "minhas" && !minhasAdm()) tab = IS_ADMIN ? "ordens" : "inicio";
-  const v = {painel:viewPainel, inicio:viewInicio, ordens:viewOrdens, minhas:viewMinhasAdm, prev:viewPrev, condos:viewCondos, equipa:viewEquipa, stock:viewStock, fat:viewFat, plano:viewPlano}[tab];
+  const v = {painel:viewPainel, inicio:viewInicio, ordens:viewOrdens, minhas:viewMinhasAdm, prev:viewPrev, condos:viewCondos, equipa:viewEquipa, stock:viewStock, enc:viewEnc, fat:viewFat, plano:viewPlano}[tab];
   const active = document.activeElement && document.activeElement.tagName === "INPUT" && document.activeElement.classList.contains("search");
   $("#app").innerHTML = v();
   if(active){ const s = $("input.search"); if(s){ s.focus(); s.setSelectionRange(s.value.length, s.value.length); } }
@@ -2881,7 +2884,7 @@ async function backupCompleto(btn){
   if(!VE_STOCK()) return;
   if(!IS_ADMIN) return;
   if(btn){ btn.disabled = true; btn.textContent = "A preparar…"; }
-  const tabelas = ["condominios", "condominos", "equipamentos", "planos", "ordens", "materiais", "materiais_precos", "tarifas", "tarifas_tecnico", "tipos_manutencao", "empresa", "zonas_resp", "perfis", ...(VE_STOCK() ? ["stock_locais", "stock_artigos", "stock_mov"] : [])];
+  const tabelas = ["condominios", "condominos", "equipamentos", "planos", "ordens", "materiais", "materiais_precos", "tarifas", "tarifas_tecnico", "tipos_manutencao", "empresa", "zonas_resp", "perfis", ...(VE_STOCK() ? ["stock_locais", "stock_artigos", "stock_mov"] : []), ...(ENC() ? ["encomendas"] : [])];
   const out = { app: "Manutenção", versao: 1, exportado_em: nowIso(), exportado_por: nm(ME), tabelas: {} }; const falhas = [];
   for(const t of tabelas){
     const rows = []; let from = 0;
@@ -6578,7 +6581,7 @@ function nvAplicar(){
   const on = NV() || nvEntrada(), h = document.documentElement;
   if(mode === "ok" && ME && NV() && lsGet("nv") !== 1) lsSet("nv", 1);
   h.classList.toggle("nv", on);
-  h.classList.toggle("nv-ord", NV() && mode === "ok" && (tab === "ordens" || tab === "condos"));
+  h.classList.toggle("nv-ord", NV() && mode === "ok" && (tab === "ordens" || tab === "condos" || tab === "enc"));
   h.classList.toggle("nv-eq", tab === "equipa");
   const h1 = document.querySelector("header h1"); const f = h1 && h1.querySelector(".nv-flat");
   if(h1 && on && !f) h1.insertAdjacentHTML("beforeend", `<img class="nv-flat" src="flat-logo.png" alt="FLAT Condomínios">`);
@@ -6590,10 +6593,10 @@ function nvAplicar(){
 const nvMQ = window.matchMedia ? matchMedia("(min-width:1100px)") : { matches: false };
 const nvDoca = () => document.documentElement.classList.contains("nv-doca") && $("#scrim").classList.contains("open");
 function nvDocar(on){
-  on = !!on && NV() && (tab === "ordens" || tab === "condos") && nvMQ.matches; if(!on) nvPredio = "";
+  on = !!on && NV() && (tab === "ordens" || tab === "condos" || tab === "enc") && nvMQ.matches; if(!on) nvPredio = "";
   document.documentElement.classList.toggle("nv-doca", on); nvMarcar();
 }
-function nvMarcar(){ const on = nvDoca(); document.querySelectorAll("#lst .nvo").forEach(e => e.classList.toggle("sel", on && (e.dataset.co ? e.dataset.co === nvPredio : !nvPredio && e.dataset.ot === String(sheetOrdem)))); }
+function nvMarcar(){ const on = nvDoca(); document.querySelectorAll("#lst .nvo").forEach(e => e.classList.toggle("sel", on && (e.dataset.en ? e.dataset.en === enSel : e.dataset.co ? e.dataset.co === nvPredio : !nvPredio && e.dataset.ot === String(sheetOrdem)))); }
 let nvPredio = "";
 // ao saltar de uma ordem para outra, grava já as notas que ainda estavam à espera
 function nvGuardarNotas(nova){
@@ -6647,6 +6650,7 @@ function nvFicha(o){
     ${fechada ? "" : `<label class="f"><span>Estado</span><select onchange="setEstado('${id}', this.value)">${["aberta", "curso", "orcamento"].map(k => `<option value="${k}"${o.estado === k ? " selected" : ""}>${k === "orcamento" ? "Orçamento" : ESTADOS[k]}</option>`).join("")}</select></label>`}</div>
   ${o.estado === "orcamento" ? orcPanel(o, id) : ""}
   <h3>O que já foi feito</h3>${feito || txt ? `${feito ? `<dl class="kv">${feito}</dl>` : ""}${txt ? `<div class="nvf-d">${txt}</div>` : ""}` : `<p class="nvf-0">Ainda não há nada registado.</p>`}
+  ${enOrdemBloco(o)}
   <h3>Fotografias${fotos.length ? ` <span>${fotos.length}</span>` : ""}</h3>${fotos.length ? `<div class="fotos">${fotos.map(ph => `<div class="ph" onclick="viewFoto('${esc(ph)}')">${URLS[ph] ? `<img src="${esc(URLS[ph])}" alt="" loading="lazy">` : ""}</div>`).join("")}</div>` : `<p class="nvf-0">Sem fotografias.</p>`}
   ${fechada ? `<div style="margin-top:14px"><button type="button" class="linkbtn jt-l" style="padding:0" onclick="event.stopPropagation();dcAbrir(document.getElementById('conc_nova'), this)">Alterar data de conclusão</button><input type="date" class="dcin" id="conc_nova" value="${esc(o.concluida || "")}" max="${today()}" tabindex="-1" aria-hidden="true" onchange="concMudar('${id}', this.value)"></div>${smsPanel(o, id)}` : ""}
   <div class="actions"><button class="btn" onclick="showReport('${id}')">Relatório</button>${ext ? "" : `<button class="btn" onclick="printOt('${id}')"><i class=ico-print></i>Imprimir</button>`}${fechada ? `<button class="btn" onclick="nvRegistar('${id}')">Corrigir registo</button>` : ""}</div>
@@ -6693,7 +6697,8 @@ function nvInicio({ t, ots, porAtribuir, tecs, tl, L, linha }){
   const urgPA = porAtribuir.filter(isUrg).length, a30 = atr.filter(o => o.data < addDays(t, -30)).length, dOrc = orc.length && orc[0].criada ? diffDays(t, orc[0].criada) : 0;
   const pri = num(porAtribuir.length, "Por atribuir", porAtribuir.length ? (urgPA ? `${urgPA} ${nvPlural(urgPA, "urgente", "urgentes")}` : "Toque para atribuir") : "Está tudo atribuído", porAtribuir.length ? "openNvAtribuir()" : "techF='-';otFilter='ativas';otOrig='';go('ordens')", true)
     + num(atr.length, "Em atraso", atr.length ? (a30 ? `${a30} há mais de 30 dias` : "Todas dos últimos 30 dias") : "Nada em atraso", "techF='';otOrig='';condoF='';otFilter='atraso';go('ordens')", true)
-    + num(orc.length, nvPlural(orc.length, "Orçamento por aprovar", "Orçamentos por aprovar"), orc.length ? (dOrc > 1 ? `O mais antigo há ${dOrc} dias` : "Toque para ver") : "Nenhum à espera", orc.length ? "openTile('orc:todos')" : "techF='';otOrig='';otFilter='orcamento';go('ordens')");
+    + num(orc.length, nvPlural(orc.length, "Orçamento por aprovar", "Orçamentos por aprovar"), orc.length ? (dOrc > 1 ? `O mais antigo há ${dOrc} dias` : "Toque para ver") : "Nenhum à espera", orc.length ? "openTile('orc:todos')" : "techF='';otOrig='';otFilter='orcamento';go('ordens')")
+    + enInicio(num);
   const curso = cur.slice(0, 5).map(o => { const c = S.condos[condoOf(o)] || {}; return `<button class="nvp" onclick="openOt('${o.id}')"><span class="av">${esc(o.tecnico ? nvIniciais(nm(o.tecnico)) : "?")}</span><span class="t"><b>${esc(c.nome || "Sem condomínio")}</b><small>${esc(o.tecnico ? nm(o.tecnico) : "Por atribuir")} · ${esc(o.titulo)}</small></span><span class="nve${nvAtraso(o) ? " atraso" : ""}">${fmtCurta(o.data)}</span></button>`; }).join("");
   const nome = ((S.equipa[ME] || {}).nome || "").split(" ")[0];
   return `<div class="pnov nvi"><h2><span>Olá${nome ? ", " + esc(nome) : ""}<small>${dataLonga(t)}</small></span><button class="btn pri" onclick="editOt()">+ Nova<span class="so-pc">&nbsp;ocorrência</span></button></h2>${avisosEquipa()}${installBanner()}${pushBanner()}${copiaBanner()}${smsAviso()}${folhaOcBanner()}${meteoAviso()}
@@ -6762,6 +6767,192 @@ function nvGrPredio(ots){
   return [["Pendentes", ots.filter(ativa).sort((a, b) => nvPri(a) - nvPri(b) || rec(a, b))], ["À espera de orçamento", ots.filter(o => o.estado === "orcamento").sort(rec)], ["Concluídas", ots.filter(o => o.estado === "concluida").sort(rec)]]
     .filter(x => x[1].length).map(([t, l]) => `<h3 class="nvg-t">${t} <span>${l.length}</span></h3><div class="nvgp">${l.map(o => nvLinha(o, true, false)).join("")}</div>`).join("");
 }
+/* ---------- Encomendas de material extra (só o Daniel) ---------- */
+// Não mexe no stock: o que chega fica na ordem como «Comprado com fatura» (f, fn, fo), marcado com a entrega (ee) para se poder corrigir.
+// linhas: [{ n, q }]; entregas: [{ id, d, fn, v, l: [[índice da linha, quantidade]] }]
+const ENC = () => ME === DANIEL_ID && VE_STOCK();
+let enTab = 0, enSel = "", enVolta = "", encTimer = null;
+const EN_POR = ["Email", "Telefone", "Site", "Loja"];
+async function loadEnc(){
+  if(!ENC()) return;
+  const { data, error } = await sb.from("encomendas").select("*").order("criada_em").range(0, 999);
+  if(error){ console.warn("encomendas", error); return; }
+  S.enc = Object.fromEntries((data || []).map(r => [r.id, fromRow(r)]));
+}
+function encMudou(){ clearTimeout(encTimer); encTimer = setTimeout(async () => { await loadEnc(); renderDepois(); }, 400); }
+const enRec = (e, i) => (e.entregas || []).reduce((s, x) => s + (x.l || []).reduce((a, [k, q]) => a + (k === i ? Number(q) || 0 : 0), 0), 0);
+const enFalta = e => (e.linhas || []).reduce((s, l, i) => s + Math.max(0, l.q - enRec(e, i)), 0);
+const enEst = e => !e.pedida ? 0 : !e.fechada && enFalta(e) > 0 ? 1 : 2;
+const enSemFat = e => (e.entregas || []).some(x => !x.fn);
+const enAtras = e => enEst(e) === 1 && !!e.prevista && e.prevista < today();
+const enUlt = e => (e.entregas || []).reduce((m, x) => x.d > m ? x.d : m, "");
+const enMat = e => (e.linhas || []).map(l => `${numTxt(l.q)} × ${esc(l.n)}`).join(", ");
+const enOnde = e => { const o = e.ordemId && S.ots[e.ordemId]; return esc(e.condoId ? (S.condos[e.condoId] || {}).nome || "Prédio removido" : "Sem prédio") + (o ? ", ordem " + esc(numOt(o)) : ""); };
+const enQuando = e => { if(!e.prevista) return "Sem data"; const k = diffDays(e.prevista, today()); return k < 0 ? `<span class="nvw">Atrasada ${-k} ${nvPlural(-k, "dia", "dias")}</span>` : k === 0 ? "Chega hoje" : k === 1 ? "Chega amanhã" : "Chega a " + fmtCurta(e.prevista); };
+const enLista = () => Object.values(S.enc || {});
+const enForn = () => { const m = new Map(); for(const f of [...enLista().map(e => e.fornecedor), ...fornNomes()]){ const t = String(f || "").trim(); if(t && !m.has(t.toLowerCase())) m.set(t.toLowerCase(), t); } return [...m.values()].sort((a, b) => a.localeCompare(b, "pt")); };
+async function enGravar(e){
+  const n = v => v === "" || v === undefined ? null : v;
+  const { error } = await sb.from("encomendas").upsert({ id: e.id, condo_id: n(e.condoId), ordem_id: n(e.ordemId), pediu: e.pediu || "", linhas: e.linhas, nota: e.nota || "", fornecedor: e.fornecedor || "", por: e.por || "", preco: n(e.preco), pedida: n(e.pedida), prevista: n(e.prevista), entregas: e.entregas || [], fechada: !!e.fechada });
+  if(error){ writeErr(error); return false; }
+  (S.enc ||= {})[e.id] = e; render(); return true;
+}
+// muda o material da ordem a partir do que está guardado agora no servidor (o técnico pode ter mexido entretanto)
+async function enNaOrdem(e, fn){
+  if(!e.ordemId || !S.ots[e.ordemId]) return true;
+  const { data, error } = await sb.from("ordens").select("pecas").eq("id", e.ordemId).maybeSingle();
+  if(error || !data){ toast("Guardado, mas não consegui mudar o material da ordem."); return false; }
+  const pecas = fn(data.pecas || []); const r = await sb.from("ordens").update({ pecas }).eq("id", e.ordemId);
+  if(r.error){ toast("Guardado, mas não consegui mudar o material da ordem."); return false; }
+  S.ots[e.ordemId] = { ...S.ots[e.ordemId], pecas }; render(); return true;
+}
+const enBloq = b => { if(b){ if(b.disabled) return false; b.disabled = true; } return true; };   // um segundo toque não grava duas vezes
+function viewEnc(){
+  if(!ENC()) return emptyBox("Sem acesso.");
+  const cab = `<h2>Encomendas <button class="btn pri sm" onclick="enNova()">+ Material</button></h2>`;
+  if(!S.enc) return `<div class="pnov ordn">${cab}${emptyBox("Não foi possível carregar as encomendas. Confirme a ligação à internet.", `<button class="btn" onclick="loadEnc().then(render)">Tentar de novo</button>`)}</div>`;
+  const g = [[], [], []]; for(const e of enLista()) g[enEst(e)].push(e);
+  g[0].sort((a, b) => String(b.criadaEm).localeCompare(String(a.criadaEm))); g[1].sort((a, b) => (a.prevista || "9").localeCompare(b.prevista || "9"));
+  g[2].sort((a, b) => enSemFat(b) - enSemFat(a) || enUlt(b).localeCompare(enUlt(a)));
+  const linha = e => { const est = enEst(e), val = (e.entregas || []).reduce((s, x) => s + (Number(x.v) || 0), 0), f = enFalta(e);
+    const dir = est === 1 ? `<b>${enQuando(e)}</b>${(e.entregas || []).length ? `<small>Chegou parte, ${nvPlural(f, "falta", "faltam")} ${numTxt(f)}</small>` : ""}${enSemFat(e) ? `<small class="nvw">Falta a fatura</small>` : ""}`
+      : `<b>${enSemFat(e) ? '<span class="nvw">Falta a fatura</span>' : val ? eur(val) : "Fatura " + esc(((e.entregas || []).slice(-1)[0] || {}).fn || "")}</b><small>chegou ${fmtCurta(enUlt(e)).toLowerCase()}</small>`;
+    return `<div class="nvo nven" data-en="${e.id}" onclick="openEnc('${e.id}')"><span class="tx"><b>${enMat(e)}</b><span class="qm">${enOnde(e)}</span><span class="qm">${est ? esc(e.fornecedor) : e.pediu ? "Pediu " + esc(e.pediu) + ", " + fmtCurta(iso(new Date(e.criadaEm))).toLowerCase() : "Junto " + fmtCurta(iso(new Date(e.criadaEm))).toLowerCase()}</span></span>${est ? `<span class="enr">${dir}</span>` : `<button class="btn sm" onclick="event.stopPropagation();enPedir('${e.id}')">Encomendar</button>`}</div>`; };
+  const vazio = ["Nada por encomendar. Junte o que os técnicos pedirem em «+ Material».", "Nada à espera de chegar.", "Ainda não chegou nenhuma encomenda."][enTab];
+  return `<div class="pnov ordn">${cab}<div class="nv-tabs ent">${["Por encomendar", "À espera", "Recebido"].map((t, i) => `<button class="${enTab === i ? "on" : ""}" onclick="enVer(${i})">${t} <small>${g[i].length}</small></button>`).join("")}</div>
+  <div id="lst">${g[enTab].map(linha).join("") || emptyBox(vazio)}</div></div>`;
+}
+function enIr(i){ enTab = i; go('enc'); }
+function enVer(i){ if(nvDoca()) hideSheet(); enTab = i; histAcerta(); render(); }
+function enAbre(titulo, html, id, refresh){ openSheet(titulo, html, refresh); enSel = id || ""; nvDocar(true); }
+function openEnc(id){
+  const e = (S.enc || {})[id]; if(!e){ closeSheet(); return; }
+  const est = enEst(e), ent = e.entregas || [], o = e.ordemId && S.ots[e.ordemId], kv = l => l.filter(x => x[1]).map(([a, b]) => `<dt>${a}</dt><dd>${b}</dd>`).join("");
+  const html = `<div class="nvf">
+    ${est === 1 ? `<div class="enq${enAtras(e) ? " at" : ""}">${enAtras(e) ? "Devia ter chegado a " + fmtCurta(e.prevista).toLowerCase() : enQuando(e)}${ent.length ? ". Já chegou uma parte." : ""}</div>` : ""}${enSemFat(e) ? `<div class="enq at">Material recebido sem fatura</div>` : ""}
+    <dl class="kv">${kv([["Prédio", e.condoId ? esc(cName(e.condoId)) : "Sem prédio"], ["Ordem", o ? `<a href="#" onclick="event.preventDefault();openOt('${o.id}')">${esc(numOt(o))} · ${esc(o.titulo)}</a>` : ""], ["Quem pediu", esc(e.pediu)], ["Fornecedor", est ? esc(e.fornecedor) : ""], ["Encomendada", est ? fmtDate(e.pedida) + (e.por ? " · " + esc(e.por.toLowerCase()) : "") : ""], ["Preço combinado", est && e.preco !== "" && e.preco != null ? eur(e.preco) : ""], ["Nota", esc(e.nota)]])}</dl>
+    <h3>Material</h3><div>${e.linhas.map((l, i) => { const r = enRec(e, i), f = l.q - r; return `<div class="enl"><b>${esc(l.n)}</b><span>${est ? `<b>${numTxt(r)} de ${numTxt(l.q)}</b><small${f > 0 && ent.length && !e.fechada ? ' class="nvw"' : ""}>${f <= 0 ? "chegou tudo" : e.fechada ? "o resto não vem" : nvPlural(f, "falta ", "faltam ") + numTxt(f)}</small>` : `<b>${numTxt(l.q)}</b>`}</span></div>`; }).join("")}</div>
+    ${ent.length ? `<h3>Entregas</h3>${ent.map(x => `<div class="enl"><span class="t"><b>${fmtDate(x.d)}</b><small>${(x.l || []).map(([i, q]) => numTxt(q) + " × " + esc((e.linhas[i] || {}).n || "")).join(", ")}</small></span><span><b>${x.fn ? "Fatura " + esc(x.fn) : '<span class="nvw">Sem fatura</span>'}</b>${x.v ? `<small>${eur(x.v)}</small>` : ""}<button class="nv-mais" onclick="enFatura('${id}','${x.id}')">${x.fn ? "Corrigir" : "Juntar fatura"}</button></span></div>`).join("")}` : ""}
+    <div class="actions">${est === 0 ? `<button class="btn" onclick="enNova('${id}')">Alterar</button>` : est === 1 ? `<button class="btn" onclick="enPedir('${id}')">Alterar</button>${ent.length ? `<button class="btn" onclick="enFechar('${id}',true)">O resto já não vem</button>` : ""}` : e.fechada && enFalta(e) > 0 ? `<button class="btn" onclick="enFechar('${id}',false)">Afinal ainda vem</button>` : ""}<span class="sp"></span>${ent.length ? "" : `<button class="btn" onclick="armDelete(this,()=>enApagar('${id}'))">Apagar</button>`}</div>
+    ${est === 0 ? `<div class="ofoot"><button class="btn pri" onclick="enPedir('${id}')">Encomendar</button></div>` : est === 1 ? `<div class="ofoot"><button class="btn pri" onclick="enChegou('${id}')">Chegou material</button></div>` : ""}</div>`;
+  enAbre("Encomenda", html, id, () => { const y = enSel; openEnc(id); enSel = y || id; });
+}
+/* juntar ou alterar o que falta encomendar */
+const enLinha = (l = {}) => `<div class="enf"><input class="en-n" placeholder="Ex.: fechadura elétrica" value="${esc(l.n || "")}" aria-label="Material"><input class="en-q" inputmode="decimal" value="${l.q ? numTxt(l.q) : "1"}" aria-label="Quantidade"><button type="button" onclick="enTira(this)" aria-label="Tirar">✕</button></div>`;
+function enMais(){ $("#en_ls").insertAdjacentHTML("beforeend", enLinha()); const l = document.querySelectorAll("#en_ls .en-n"); l[l.length - 1].focus(); }
+function enTira(b){ if(document.querySelectorAll("#en_ls .enf").length > 1) b.closest(".enf").remove(); else for(const i of b.closest(".enf").querySelectorAll("input")) i.value = i.classList.contains("en-q") ? "1" : ""; }
+function enOrdens(cid, sel){
+  const l = sortOts(Object.values(S.ots).filter(o => cid && condoOf(o) === cid && (ativa(o) || o.estado === "orcamento" || o.id === sel)));
+  return `<option value="">${!cid ? "Escolha primeiro o prédio" : l.length ? "Nenhuma" : "Sem ordens em aberto neste prédio"}</option>` + l.map(o => `<option value="${o.id}"${o.id === sel ? " selected" : ""}>${esc(numOt(o))} · ${esc(o.titulo)}</option>`).join("");
+}
+// ao escolher a ordem, sugere o técnico dela como quem pediu (não mexe num nome escrito à mão)
+function enOrdemMud(){ const o = S.ots[val("en_ot")], q = $("#en_quem"); if(!q || (q.value && q.value !== q.dataset.auto)) return; q.value = q.dataset.auto = o && o.tecnico ? nm(o.tecnico) : ""; }
+function enNova(id, ordemId){
+  const e = id ? S.enc[id] : null, o = ordemId && S.ots[ordemId]; enVolta = ordemId || "";
+  const cid = e ? e.condoId : o ? condoOf(o) : "", ot = e ? e.ordemId : ordemId || "", quem = e ? e.pediu : o && o.tecnico ? nm(o.tecnico) : "";
+  enAbre(e ? "Alterar pedido" : "Material por encomendar", `
+    <div class="f"><span>Material *</span><div id="en_ls">${(e ? e.linhas : [{}]).map(enLinha).join("")}</div><button type="button" class="nv-mais" onclick="enMais()">+ Outro material</button></div>
+    ${condoPicker(cid)}
+    <label class="f"><span>Ordem</span><select id="en_ot" onchange="enOrdemMud()">${enOrdens(cid, ot)}</select></label>
+    <label class="f"><span>Quem pediu</span><input id="en_quem" list="dl_enq" autocomplete="off" placeholder="Escolher ou escrever o nome" value="${esc(quem)}" data-auto="${o ? esc(quem) : ""}"><datalist id="dl_enq">${tecnicos().filter(p => p.id !== ME).sort((a, b) => (a.papel === "admin") - (b.papel === "admin") || a.nome.localeCompare(b.nome, "pt")).map(p => `<option value="${esc(p.nome)}">`).join("")}</datalist></label>
+    <label class="f"><span>Nota</span><input id="en_nota" placeholder="Opcional: medida, marca, referência" value="${e ? esc(e.nota) : ""}"></label>
+    <div class="ofoot"><button class="btn" onclick="${id ? `openEnc('${id}')` : ordemId ? `openOt('${ordemId}')` : "closeSheet()"}">Cancelar</button><button class="btn pri" onclick="enGuardar(this,'${id || ""}')">${e ? "Guardar" : "Juntar à lista"}</button></div>`, id);
+  const s = $("#f_condo"); if(s) s.onchange = () => { $("#en_ot").innerHTML = enOrdens(s.value, ""); enOrdemMud(); };
+}
+async function enGuardar(b, id){
+  const linhas = []; for(const x of document.querySelectorAll("#en_ls .enf")){ const n = x.querySelector(".en-n").value.trim(), q = parsePrice(x.querySelector(".en-q").value); if(!n) continue; if(!(q > 0)){ toast("Quantidade inválida em " + n + "."); return; } linhas.push({ n, q }); }
+  if(!linhas.length){ toast("Escreva o material."); return; }
+  if(!val("f_condo")){ toast("Escolha o prédio."); return; }
+  if(!enBloq(b)) return;
+  const a = id ? S.enc[id] : { id: newId(), entregas: [], criadaEm: nowIso() }, volta = enVolta;
+  const ok = await enGravar({ ...a, linhas, condoId: val("f_condo"), ordemId: val("en_ot"), pediu: val("en_quem"), nota: val("en_nota") });
+  if(!ok){ b.disabled = false; return; }
+  toast(id ? "Guardado." : "Ficou por encomendar."); if(id) openEnc(id); else if(volta) openOt(volta); else { closeSheet(); enVer(0); }
+}
+/* encomendar (ou corrigir uma encomenda feita) */
+function enPedir(id){
+  const e = S.enc[id]; if(!e) return; const ja = !!e.pedida, t = today(), prev = e.prevista || addDays(t, 3), fixo = (e.entregas || []).length > 0;
+  enAbre(ja ? "Alterar encomenda" : "Encomendar", `
+    <div class="mini" style="margin-top:0">Para ${enOnde(e)}${e.pediu ? " · pediu " + esc(e.pediu) : ""}</div>
+    <div>${e.linhas.map((l, i) => `<div class="enl"><b>${esc(l.n)}</b>${fixo ? `<span><b>${numTxt(l.q)}</b></span>` : enQty(i, l.q)}</div>`).join("")}</div>
+    <div class="grid2" style="margin-top:14px"><label class="f"><span>Fornecedor *</span><input id="en_forn" list="dl_enf" autocomplete="off" placeholder="Escolher ou escrever" value="${esc(e.fornecedor)}"><datalist id="dl_enf">${enForn().map(f => `<option value="${esc(f)}">`).join("")}</datalist></label>
+      <label class="f"><span>Preço combinado (€)</span><input id="en_preco" inputmode="decimal" placeholder="Opcional" value="${e.preco !== "" && e.preco != null ? String(e.preco).replace(".", ",") : ""}"></label></div>
+    <div class="f"><span>Como encomendou</span><input type="hidden" id="en_por" value="${esc(e.por || "")}"><div class="fchips" id="en_pc">${EN_POR.map(p => `<button type="button" class="fc${e.por === p ? " on" : ""}" onclick="enPor('${p}')">${p}</button>`).join("")}</div></div>
+    <div class="f"><span>Quando deve chegar</span>${dChips("en_prev", prev, { ops: [[addDays(t, 1), "Amanhã"], [addDays(t, 3), "3 dias"], [addDays(t, 7), "1 semana"]] })}</div>
+    <button type="button" class="nv-mais" onclick="enCopiar('${id}')">Copiar o pedido para o email ou WhatsApp</button>
+    <div class="ofoot"><button class="btn" onclick="openEnc('${id}')">Cancelar</button><button class="btn pri" onclick="enPedida(this,'${id}')">${ja ? "Guardar" : "Já encomendei"}</button></div>`, id);
+}
+const enQty = (i, q, max) => `<span class="qty"><button type="button" onclick="enQ(${i},-1)" aria-label="Menos">−</button><input id="en_q${i}" inputmode="decimal" value="${numTxt(q)}"${max !== undefined ? ` data-max="${max}"` : ""} aria-label="Quantidade"><button type="button" onclick="enQ(${i},1)" aria-label="Mais">+</button></span>`;
+function enQ(i, d){ const x = $("#en_q" + i); const m = x.dataset.max; let q = Math.max(m !== undefined ? 0 : 1, (parsePrice(x.value) || 0) + d); if(m !== undefined) q = Math.min(Number(m), q); x.value = numTxt(q); }
+function enPor(p){ $("#en_por").value = p; for(const b of document.querySelectorAll("#en_pc .fc")) b.classList.toggle("on", b.textContent === p); }
+// quantidades do ecrã; null se alguma for inválida
+function enLerQ(e, min){ const r = []; for(let i = 0; i < e.linhas.length; i++){ const x = $("#en_q" + i); if(!x){ r.push(null); continue; } const q = x.value.trim() ? parsePrice(x.value) : 0; if(q === null || q < 0 || (min && !(q > 0))){ toast("Quantidade inválida em " + e.linhas[i].n + "."); return null; } r.push(q); } return r; }
+function enCopiar(id){
+  const e = S.enc[id], qs = enLerQ(e, true); if(!qs) return;
+  const t = "Bom dia,\n\nPretendemos encomendar:\n" + e.linhas.map((l, i) => `- ${numTxt(qs[i] ?? l.q)} x ${l.n}`).join("\n") + (e.nota ? "\n" + e.nota : "") + (e.condoId ? "\n\nPara: " + ((S.condos[e.condoId] || {}).nome || "") : "") + "\n\nObrigado,\n" + nm(ME) + "\nFLAT Condomínios";
+  navigator.clipboard.writeText(t).then(() => toast("Pedido copiado."), () => toast("O telemóvel não deixou copiar."));
+}
+async function enPedida(b, id){
+  const e = S.enc[id], fornecedor = val("en_forn"); if(!fornecedor){ toast("Falta dizer o fornecedor."); $("#en_forn").focus(); return; }
+  const qs = enLerQ(e, true); if(!qs) return;
+  const pv = val("en_preco"), preco = pv ? parsePrice(pv) : ""; if(preco === null || preco < 0){ toast("Preço inválido."); return; }
+  if(!enBloq(b)) return; const nova = !e.pedida, mudou = e.fornecedor !== fornecedor && (e.entregas || []).length;
+  const n = { ...e, linhas: e.linhas.map((l, i) => qs[i] === null ? l : { ...l, q: qs[i] }), fornecedor, preco, por: val("en_por"), prevista: val("en_prev"), pedida: e.pedida || today() };
+  if(!(await enGravar(n))){ b.disabled = false; return; }
+  toast(nova ? "Encomenda registada." : "Guardado."); if(nova){ enTab = 1; render(); } openEnc(id);
+  if(mudou) await enNaOrdem(n, L => L.map(p => p.ee && n.entregas.some(x => x.id === p.ee) ? { ...p, fo: fornecedor } : p));
+}
+/* chegou material */
+const enFatF = x => `<div class="grid2" style="margin-top:14px"><label class="f"><span>N.º da fatura</span><input id="en_fn" autocomplete="off" placeholder="Pode juntar depois" value="${esc(x.fn || "")}"></label><label class="f"><span>Valor da fatura (€)</span><input id="en_fv" inputmode="decimal" placeholder="Opcional" value="${x.v ? String(x.v).replace(".", ",") : ""}"></label></div>`;
+function enLerFat(){ const s = val("en_fv"), v = s ? parsePrice(s) : 0; if(v === null || v < 0){ toast("Valor da fatura inválido."); return null; } return { fn: val("en_fn"), v }; }
+function enChegou(id){
+  const e = S.enc[id]; if(!e) return; const o = e.ordemId && S.ots[e.ordemId];
+  enAbre("O que chegou", `<div class="mini" style="margin-top:0">${esc(e.fornecedor)}, para ${enOnde(e)}</div>
+    <div>${e.linhas.map((l, i) => { const f = Math.round((l.q - enRec(e, i)) * 100) / 100; return f > 0 ? `<div class="enl"><span class="t"><b>${esc(l.n)}</b><small>${nvPlural(f, "Falta", "Faltam")} ${numTxt(f)}</small></span>${enQty(i, f, f)}</div>` : ""; }).join("")}</div>
+    <div class="f" style="margin-top:14px"><span>Quando chegou</span>${dChips("en_dia", today(), { max: today() })}</div>${enFatF({})}
+    <div class="mini">${o ? `Fica na ordem ${esc(numOt(o))} como «Comprado com fatura». ` : ""}Não mexe no stock.</div>
+    <div class="ofoot"><button class="btn" onclick="openEnc('${id}')">Cancelar</button><button class="btn pri" onclick="enEntrou(this,'${id}')">Registar que chegou</button></div>`, id);
+}
+async function enEntrou(b, id){
+  const e = S.enc[id], qs = enLerQ(e); if(!qs) return; const l = [];
+  for(let i = 0; i < qs.length; i++) if(qs[i] > 0){ if(qs[i] > enF1(e, i)){ toast(`De ${e.linhas[i].n} só ${nvPlural(enF1(e, i), "falta", "faltam")} ${numTxt(enF1(e, i))}.`); return; } l.push([i, qs[i]]); }
+  if(!l.length){ toast("Diga o que chegou."); return; }
+  const f = enLerFat(); if(!f || !enBloq(b)) return;
+  const x = { id: newId(), d: val("en_dia") || today(), ...f, l }, n = { ...e, entregas: [...(e.entregas || []), x] };
+  if(!(await enGravar(n))){ b.disabled = false; return; }
+  enTab = enEst(n); render(); openEnc(id); toast(enEst(n) === 1 ? "Registado. O resto continua à espera." : "Registado. Chegou tudo.");
+  await enNaOrdem(n, L => [...L.filter(p => p.ee !== x.id), ...l.map(([i, q]) => ({ n: n.linhas[i].n, q, f: true, ...(x.fn ? { fn: x.fn } : {}), fo: n.fornecedor, ee: x.id }))]);
+}
+const enF1 = (e, i) => Math.round((e.linhas[i].q - enRec(e, i)) * 100) / 100;
+function enFatura(id, eid){
+  const e = S.enc[id], x = e && e.entregas.find(y => y.id === eid); if(!x) return;
+  enAbre(x.fn ? "Corrigir entrega" : "Juntar fatura", `<div class="mini" style="margin-top:0">${esc(e.fornecedor)}, entrega de ${fmtDate(x.d)}</div>${enFatF(x)}
+    <button type="button" class="nv-mais" onclick="armDelete(this,()=>enTiraEnt('${id}','${eid}'))">Apagar esta entrega</button>
+    <div class="ofoot"><button class="btn" onclick="openEnc('${id}')">Cancelar</button><button class="btn pri" onclick="enFatGuardar(this,'${id}','${eid}')">Guardar</button></div>`, id);
+}
+async function enFatGuardar(b, id, eid){
+  const e = S.enc[id], f = enLerFat(); if(!f || !enBloq(b)) return;
+  const n = { ...e, entregas: e.entregas.map(x => x.id === eid ? { ...x, ...f } : x) }; if(!(await enGravar(n))){ b.disabled = false; return; }
+  toast("Guardado."); openEnc(id);
+  await enNaOrdem(n, L => L.map(p => { if(p.ee !== eid) return p; const { fn, ...r } = p; return f.fn ? { ...r, fn: f.fn } : r; }));
+}
+async function enTiraEnt(id, eid){
+  const e = S.enc[id], n = { ...e, entregas: e.entregas.filter(x => x.id !== eid), fechada: false }; if(!(await enGravar(n))) return;
+  enTab = enEst(n); render(); openEnc(id); toast("Entrega apagada."); await enNaOrdem(n, L => L.filter(p => p.ee !== eid));
+}
+async function enFechar(id, v){ const n = { ...S.enc[id], fechada: v }; if(!(await enGravar(n))) return; enTab = enEst(n); render(); openEnc(id); toast(v ? "Fechada com o que chegou." : "Voltou a ficar à espera."); }
+async function enApagar(id){ const { error } = await sb.from("encomendas").delete().eq("id", id); if(error) return writeErr(error); delete S.enc[id]; closeSheet(); render(); toast("Apagada."); }
+// linha do Início: o número é o que precisa de atenção (por encomendar, atrasadas e sem fatura)
+function enInicio(num){
+  if(!ENC() || !S.enc) return ""; const l = enLista(), a = l.filter(e => !e.pedida).length, b = l.filter(enAtras).length, c = l.filter(enSemFat).length, esp = l.filter(e => enEst(e) === 1).length;
+  const t = [a ? `${a} por encomendar` : "", b ? `${b} ${nvPlural(b, "atrasada", "atrasadas")}` : "", c ? `${c} sem fatura` : ""].filter(Boolean).join(", ") || (esp ? `${esp} à espera de chegar` : "Nada por encomendar");
+  return num(new Set(l.filter(e => !e.pedida || enAtras(e) || enSemFat(e)).map(e => e.id)).size, "Encomendas de material", t, `enIr(${a ? 0 : b ? 1 : c ? (l.some(e => enSemFat(e) && enEst(e) === 2) ? 2 : 1) : esp ? 1 : 0})`, b > 0);
+}
+// na ficha da ordem: o que está encomendado para ela
+function enOrdemBloco(o){
+  if(!ENC() || !S.enc) return ""; const l = enLista().filter(e => e.ordemId === o.id);
+  return `<h3>Encomendas de material${l.length ? ` <span>${l.length}</span>` : ""}</h3>${l.map(e => `<div class="enl" style="cursor:pointer" onclick="openEnc('${e.id}')"><b>${enMat(e)}</b><span><b>${["Por encomendar", enQuando(e), "Recebido"][enEst(e)]}</b></span></div>`).join("")}<button type="button" class="nv-mais" onclick="enNova('','${o.id}')">Encomendar material para esta ordem</button>`;
+}
 /* ---------- folha de horas: imprimir e Excel com um só período ---------- */
 function nvFolhaSaidas(tec, ini, fim){
   const t = today(), m1 = t.slice(0, 8) + "01", mf = addDays(m1, -1), mi = mf.slice(0, 8) + "01";
@@ -6810,7 +7001,7 @@ function openNvTec(id){
   openSheet("Ecrã do técnico", `<div class="fchips">${l.map(x => fChip(x.id === nvTecSel, `openNvTec('${x.id}')`, esc((x.nome || "").split(" ").slice(0, 2).join(" ")))).join("")}</div><p class="mini">Com as ordens verdadeiras, mas só para ver. Os técnicos continuam com o ecrã de sempre.</p><div class="nvi">${nvTecBloco(nvTecSel, true)}</div>`);
 }
 
-Object.assign(window, { openPrevArranque, prevArranqueVer, prevComecar, filaRepetir, filaLimpar, ccFimFechar, ccFimMat, ccFimSim, ccFimNao, nvReabrir, nvZona, openCondosMais, nvPer, nvPerLer, nvVerAntigas, nvRegistar, nvVoltar, openNvAtribuir, openNvTec, nvSoVer, nvTerminei, openAtualizarCdm, acLer, acMarca, acApagar, acEsconder, acRepor, acGravar, smsLer, smsInfo, smsTel, cdmNovo, smsCancelar, openSms, smsLigar, smsTeste, smsChave, avisoFechar, mvQuemAuto, printMovFolha, repDesenhar, repJuntar, repOutra, concEscolhe, concMudar, folhaExcelSemana, folhaExcelPeriodo, descFolha, setRondaOn, rvAgora, rvAddPart, rvTirar, rvGuardar, rvServico, rvCompleta, openRondas, rondaAbrir, rondaServico, openRonda, rondaMarca, rondaFiltrar, rondaGuardar, rondaImprimir, devolverExcesso, openAvisos, setTema, setVePrev, raImprimir, openResumoAno, printResumoAno, pnPasso, ccComecei, ccPausa, ccRetomar, ccTerminei, tempoRapido, openFatTec, fatPasso, fatAtualizar, setVeFat, printFat, pTog, dcSet, dcOutra, dcAbrir, dcMud, qStep, chipPick, zVer, mvJuntar, mvQ, mvQset, mvPreco, ftFiltro, rqResumo, rqVer, bSemana, notifsTodasLidas, rcConta, hAgora, openCondoFiltro, cf2Lista, openOrdensMais, openPrintMenu, otSecToggle, agLimparArm, openOt, openFolhaOc, focFechar, focNaoE, setSemCusto, setAcomp, openEqSec, openPainelCondo, openTile, updOt, ctPrintLoc, openLocStock, openStockTudo, openMovs, mvSet, mvMais, openRegContagem, rcSet, rcRever, rcGuardar, openContagem, ctTog, ctSet, printContagem, rqVoltar, openLotacao, guardarLotacao, mrSemana, openMinhaReq, printMinhaReq, openRequisicao, entregarRequisicao, printRequisicao, rqMudar, rqSemana, rqSet, cdmPor, agTec, agSugerir, agLimpar, agSemana, agSel, agPor, agCelula, agTirar, agDrop, agNaoAbrir, agNaoGuardar, agMarcar, agMarcarTipo, agMarcarGuardar, agMarcarTirar, condoSync, condoAbrir, avalAbrir, pedirOrc, setOrc, orcAprovar, orcRecusarAbrir, orcRecusar, fhModo, fhTog, fhDia, fhApagarSel, ftProcurar, jtAbrir, fecharTratada, openFecharTratadas, ftDesenhar, ftUma, ftTodas, ftFechar, markNotifsRead, batchUma, batchGrupo, batchTodas, go, tarefaRapida, setFolhaVer, printSemana, printPeriodo, fecharFolha, abrirFolha, openHora, hTot, guardarHora, apagarHora, openFolha, printFolha, openDeclaracao, printDeclaracao, setFolhaHoras, fhMover, mpkAbrir, mpkLista, mpkEscolher, geoInfo, geoAqui, guardarAqui, detetarPredio, mudarLocalMeteo, procLocalMeteo, escolherLocalMeteo, usarLocalizacaoMeteo, togAlmoco, mudarForn, procCondoF, sugMat, verPredio, openResumos, svcTab, setSoRegMat, poeServico, cdmVoltar, naoTerminado, setFalta, horaDia, limparHoras, tirarDia, maisDia, twDiasMud, onTempo, ajudaNotificacoes, origemEntrega, verAcessos, abrirAcessos, escolherCondo, setOculto, openDesativar, desativarPassar, setZonaResp, passarZona, atribuirPorZona, armMat, togMat, onGrpSel, mudarGrupo, empresaTexto, empresaGuardar, empresaLogo, openEntrega, apagarEntrega, confirmarApagarEntrega, guiaPronta, render, renderListOnly, openSheet, closeSheet, armDelete, filterCondoSel, onCondoChange,
+Object.assign(window, { loadEnc, enIr, enVer, openEnc, enNova, enMais, enTira, enOrdemMud, enGuardar, enPedir, enQ, enPor, enCopiar, enPedida, enChegou, enEntrou, enFatura, enFatGuardar, enTiraEnt, enFechar, enApagar, openPrevArranque, prevArranqueVer, prevComecar, filaRepetir, filaLimpar, ccFimFechar, ccFimMat, ccFimSim, ccFimNao, nvReabrir, nvZona, openCondosMais, nvPer, nvPerLer, nvVerAntigas, nvRegistar, nvVoltar, openNvAtribuir, openNvTec, nvSoVer, nvTerminei, openAtualizarCdm, acLer, acMarca, acApagar, acEsconder, acRepor, acGravar, smsLer, smsInfo, smsTel, cdmNovo, smsCancelar, openSms, smsLigar, smsTeste, smsChave, avisoFechar, mvQuemAuto, printMovFolha, repDesenhar, repJuntar, repOutra, concEscolhe, concMudar, folhaExcelSemana, folhaExcelPeriodo, descFolha, setRondaOn, rvAgora, rvAddPart, rvTirar, rvGuardar, rvServico, rvCompleta, openRondas, rondaAbrir, rondaServico, openRonda, rondaMarca, rondaFiltrar, rondaGuardar, rondaImprimir, devolverExcesso, openAvisos, setTema, setVePrev, raImprimir, openResumoAno, printResumoAno, pnPasso, ccComecei, ccPausa, ccRetomar, ccTerminei, tempoRapido, openFatTec, fatPasso, fatAtualizar, setVeFat, printFat, pTog, dcSet, dcOutra, dcAbrir, dcMud, qStep, chipPick, zVer, mvJuntar, mvQ, mvQset, mvPreco, ftFiltro, rqResumo, rqVer, bSemana, notifsTodasLidas, rcConta, hAgora, openCondoFiltro, cf2Lista, openOrdensMais, openPrintMenu, otSecToggle, agLimparArm, openOt, openFolhaOc, focFechar, focNaoE, setSemCusto, setAcomp, openEqSec, openPainelCondo, openTile, updOt, ctPrintLoc, openLocStock, openStockTudo, openMovs, mvSet, mvMais, openRegContagem, rcSet, rcRever, rcGuardar, openContagem, ctTog, ctSet, printContagem, rqVoltar, openLotacao, guardarLotacao, mrSemana, openMinhaReq, printMinhaReq, openRequisicao, entregarRequisicao, printRequisicao, rqMudar, rqSemana, rqSet, cdmPor, agTec, agSugerir, agLimpar, agSemana, agSel, agPor, agCelula, agTirar, agDrop, agNaoAbrir, agNaoGuardar, agMarcar, agMarcarTipo, agMarcarGuardar, agMarcarTirar, condoSync, condoAbrir, avalAbrir, pedirOrc, setOrc, orcAprovar, orcRecusarAbrir, orcRecusar, fhModo, fhTog, fhDia, fhApagarSel, ftProcurar, jtAbrir, fecharTratada, openFecharTratadas, ftDesenhar, ftUma, ftTodas, ftFechar, markNotifsRead, batchUma, batchGrupo, batchTodas, go, tarefaRapida, setFolhaVer, printSemana, printPeriodo, fecharFolha, abrirFolha, openHora, hTot, guardarHora, apagarHora, openFolha, printFolha, openDeclaracao, printDeclaracao, setFolhaHoras, fhMover, mpkAbrir, mpkLista, mpkEscolher, geoInfo, geoAqui, guardarAqui, detetarPredio, mudarLocalMeteo, procLocalMeteo, escolherLocalMeteo, usarLocalizacaoMeteo, togAlmoco, mudarForn, procCondoF, sugMat, verPredio, openResumos, svcTab, setSoRegMat, poeServico, cdmVoltar, naoTerminado, setFalta, horaDia, limparHoras, tirarDia, maisDia, twDiasMud, onTempo, ajudaNotificacoes, origemEntrega, verAcessos, abrirAcessos, escolherCondo, setOculto, openDesativar, desativarPassar, setZonaResp, passarZona, atribuirPorZona, armMat, togMat, onGrpSel, mudarGrupo, empresaTexto, empresaGuardar, empresaLogo, openEntrega, apagarEntrega, confirmarApagarEntrega, guiaPronta, render, renderListOnly, openSheet, closeSheet, armDelete, filterCondoSel, onCondoChange,
   doLogin, logout, enablePush, openPerfil, openPerfilDados, openPerfilAss, openPerfilPw, savePerfil, changePw, newUser, createUser, openPessoa, savePessoa, resetPw, setAtivo, copyText,
   exportJSON, exportCSV, openNotifs, editCondo, saveCondo, delCondo, openCondo, editEquip, saveEquip, delEquip, openEquip,
   editPlan, savePlan, openPlan, genFromPlan, editOt, saveOt, assignOt, setEstado, toggleCk, addPart, rmPart, onNotes, onTempo,
