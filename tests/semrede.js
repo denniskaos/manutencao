@@ -83,6 +83,24 @@ const PNG = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR
     await ctx.setOffline(false); await pg.waitForTimeout(4000); const w = await esc(pg), i = w.findIndex(x => x[0] === "ordens" && x[1].estado === "concluida"), j = w.findIndex(x => x[0] === "rpc:pedir_orcamento");
     q(i >= 0 && j > i, "ordem do envio errada"); q(w.some(x => x[0] === "ordens" && x[1].titulo === "Fuga na cave"), "ordem nova não enviada"); await ctx.close();
   });
+  await parte("Comecei no Novo trabalho sem rede", async () => {
+    const { ctx, pg } = await abrir(TEC, true); await pg.reload(); await pg.waitForTimeout(4500);
+    const novas = () => pg.evaluate(() => Object.keys(localStorage).filter(k => k.startsWith("cc:")).map(k => k.split(":").pop()));
+    await ctx.setOffline(true); await pg.evaluate(() => openTrabalho()); await pg.waitForTimeout(400);
+    await pg.click("#tw_cc .pri"); await pg.waitForTimeout(200); q(!(await novas()).length, "começou sem prédio");
+    await pg.evaluate(() => { closeSheet(); openTrabalho(window.__MOCKDB.condominios[0].id); }); await pg.waitForTimeout(400); await cap(pg, "4-novo-trabalho");
+    await pg.evaluate(() => { const b = document.querySelector("#tw_cc .pri"); b.click(); b.click(); saveTrabalho("comecar"); }); await pg.waitForTimeout(400); await cap(pg, "5-comecou");
+    let ids = await novas(); q(ids.length === 1, "criou " + ids.length + " ordens com toques seguidos"); const id = ids[0];
+    q(/^(Começou às|Sem rede)/.test(await pg.innerText("#toast")), "aviso errado ao começar: " + await pg.innerText("#toast"));
+    q(await pg.isVisible("#cc_box .pri") && /Terminei/.test(await pg.innerText("#cc_box .pri")), "não mostra o Terminei");
+    await pg.reload(); await pg.waitForTimeout(2500);
+    await pg.evaluate(() => openTrabalho(window.__MOCKDB.condominios[0].id)); await pg.waitForTimeout(400); await pg.click("#tw_cc .pri"); await pg.waitForTimeout(400);
+    ids = await novas(); q(ids.length === 1, "começou outra vez o mesmo trabalho"); await pg.evaluate(() => closeSheet());
+    await terminar(pg, id, "Trocada a fechadura da garagem"); await ctx.setOffline(false); await pg.waitForTimeout(5000);
+    const w = (await esc(pg)).filter(x => x[0] === "ordens" && x[1].titulo), u = w[w.length - 1];
+    q(u && /^Trocada a fechadura/.test(u[1].titulo) && w.some(x => x[1].deslocacoes === 1), "título ou deslocação errados: " + JSON.stringify(w));
+    const e = await pg.evaluate(id => window.__MOCKDB.ordens.filter(o => o.id === id), id); q(e.length <= 1, "ordem repetida"); q(!(await fila(pg)).length, "ficou por enviar"); await ctx.close();
+  });
   await parte("pedido de material", async () => {
     const { ctx, pg } = await abrir(TEC); const id = (await minhas(pg))[0];
     await pg.evaluate(async () => { __MOCKDB.perfis.find(p => p.id === __MOCKME).pede_mat = true; await refreshQuiet(); });
