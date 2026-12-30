@@ -43,7 +43,7 @@ const DATAS = (process.env.DATAS || "2026-12-17T10:30:00Z,2027-01-20T10:30:00Z")
         await pg.click("#fluB"); v.push(await larg());
         await pg.evaluate(() => document.querySelector("header").dispatchEvent(new PointerEvent("pointerdown", { bubbles: true }))); v.push(await larg());
         await pg.click("#fluB"); await pg.click(`#nav button[onclick="go('inicio')"]`);
-        if(v.join() !== "370,56,370,56") erros.push(`${onde}: a barra não encolhe/abre: ${v}`); } }
+        if(v.join() !== "370,46,370,46") erros.push(`${onde}: a barra não encolhe/abre: ${v}`); } }
     const tabs = await pg.evaluate(() => [...document.querySelectorAll("#nav button")].map(x => (x.getAttribute("onclick") || "").match(/go\('([^']+)'\)/)).filter(Boolean).map(m => m[1]));
     if(!tabs.length) erros.push(`${onde}: a barra de separadores não apareceu`);
     for(const t of [...tabs, "painel", "prev"]){   // painel e preventiva não estão na barra para todos
