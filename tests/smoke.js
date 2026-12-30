@@ -72,6 +72,30 @@ const DATAS = (process.env.DATAS || "2026-12-17T10:30:00Z,2027-01-20T10:30:00Z")
       }catch(e){ erros.push(`${onde} · ${aqui}: ${e.message.split("\n")[0]}`); }
     }
     if(papel !== "dono" && await pg.evaluate(() => { go("enc"); return !!document.querySelector(".nven"); })) erros.push(`${onde}: as encomendas são só do dono`);
+    if(papel === "técnico"){   // pedir material: só com o interruptor ligado (Equipa → pessoa → Acesso)
+      aqui = "pedir material";
+      try{
+        const en = await ctx.newPage(); en.on("pageerror", e => erros.push(`${onde} · pedir material: ${e.message}`)); en.setDefaultTimeout(4000);
+        await en.goto(`http://localhost:${port}/`); await en.waitForTimeout(1200);
+        const q = [], esp = ms => en.waitForTimeout(ms), txt = () => en.evaluate(() => (document.querySelector("#pm_box") || {}).innerText || "");
+        const ot = await en.evaluate(() => { window.__MOCK_GRAVA = true; window.__MOCK_WRITES = []; const o = __MOCKDB.ordens.find(x => x.tecnico === __MOCKME && x.estado === "aberta" && !x.ronda && !/externa|elevadores/.test(x.tipo)); openOt(o.id); return o.id; }); await esp(200);
+        q.push(["desligado não mostra nada", !(await txt())]);
+        await en.evaluate(async id => { __MOCKDB.perfis.find(p => p.id === __MOCKME).pede_mat = true; await refreshQuiet(); openOt(id); }, ot); await esp(300);
+        await en.click("text=Preciso de material"); await en.click("#pm_box .pri"); await esp(100); q.push(["exige o material", !(await en.evaluate(() => __MOCK_WRITES.some(w => w[0] === "rpc:pedir_material")))]);
+        await en.fill("#pm_n", "Fechadura <b>x</b>"); await en.fill("#pm_q", "2"); await en.click("#pm_box .pri"); await esp(300);
+        q.push(["pede uma vez", await en.evaluate(id => { const w = __MOCK_WRITES.filter(w => w[0] === "rpc:pedir_material"); return w.length === 1 && w[0][1].vid === id && w[0][1].qtd === 2; }, ot)]);
+        q.push(["mostra o estado", /2 × Fechadura <b>x<\/b>/.test(await txt()) && /por encomendar/.test(await txt())]);
+        await en.evaluate(async () => { const e = __MOCKDB.encomendas.find(x => x.criado_por === __MOCKME); Object.assign(e, { pedida: "2026-12-17", prevista: "2027-01-22", fornecedor: "Segredo Lda", preco: 99 }); await refreshQuiet(); }); await esp(300);
+        q.push(["encomendado, sem preço nem fornecedor", /Encomendado, deve chegar/.test(await txt()) && !(await en.evaluate(() => /Segredo Lda/.test(document.body.innerText + JSON.stringify(localStorage))))]);
+        for(const [k, ok] of q) if(!ok) erros.push(`${onde} · pedir material: ${k}`);
+        await en.close(); n++;
+      }catch(e){ erros.push(`${onde} · ${aqui}: ${e.message.split("\n")[0]}`); }
+    }
+    if(papel === "dono"){   // interruptor «Pode pedir material»: só nos técnicos
+      const t = await pg.evaluate(() => { const v = id => { openPessoa(id); return /Pode pedir material/.test(document.querySelector("#sheet").innerText); }; const r = [v("00000000-0000-4000-8000-000000000001"), v("00000000-0000-4000-8000-000000000005")]; closeSheet(); return r; });
+      if(!t[0] || t[1]) erros.push(`${onde}: interruptor de pedir material ${t}`);
+    }
+    if(papel === "administrativo" && await pg.evaluate(() => { openPessoa("00000000-0000-4000-8000-000000000001"); const r = /Pode pedir material/.test((document.querySelector("#sheet") || {}).innerText || ""); closeSheet(); return r; })) erros.push(`${onde}: o interruptor de pedir material é só do dono`);
     if(papel === "dono"){   // encomendas: juntar, encomendar, receber uma parte, juntar a fatura; o material fica na ordem com fatura e não mexe no stock
       aqui = "encomendas";
       try{

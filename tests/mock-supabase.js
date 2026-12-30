@@ -54,6 +54,8 @@ export function createClient(){
         for(const h of DB.horas) if(fol.has(h.tecnico) && h.dia >= a.p_ini && h.dia <= a.p_fim){ const k = h.tecnico + "|" + h.dia.slice(0, 7); g[k] = (g[k] || 0) + (h.minutos || 0); }
         return { data: Object.entries(g).map(([k, m]) => { const [t, ym] = k.split("|"); return { tecnico: t, ano: +ym.slice(0, 4), mes: +ym.slice(5, 7), minutos: m }; }), error: null };
       }
+      if(fn === "pedir_material"){ (DB.encomendas ||= []).push({ id: a.pid, ordem_id: a.vid, pediu: "Técnico Um", linhas: [{ n: a.material, q: a.qtd }], entregas: [], criado_por: ME }); return { data: a.pid, error: null }; }
+      if(fn === "meus_pedidos_material") return { data: (DB.encomendas || []).filter(e => e.criado_por === ME).map(e => ({ id: e.id, ordem_id: e.ordem_id, linhas: e.linhas, estado: e.pedida ? 1 : 0, prevista: e.pedida ? e.prevista : null })), error: null };
       if(fn === "prev_comecar"){ (window.__MOCK_WRITES ||= []).push(["prev_comecar", a.mapa]); return { data: a.mapa.length, error: null }; }
       return { data: null, error: null };
     },
