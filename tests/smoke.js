@@ -71,6 +71,35 @@ const DATAS = (process.env.DATAS || "2026-12-17T10:30:00Z,2027-01-20T10:30:00Z")
         if(!(await pg.evaluate(() => window.__imprimiu)) && !/Não há ordens/.test(tst)) erros.push(`${onde} · ${aqui}: o botão Imprimir não imprimiu`);
       }catch(e){ erros.push(`${onde} · ${aqui}: ${e.message.split("\n")[0]}`); }
     }
+    if(papel !== "dono" && await pg.evaluate(() => { go("enc"); return !!document.querySelector(".nven"); })) erros.push(`${onde}: as encomendas são só do dono`);
+    if(papel === "dono"){   // encomendas: juntar, encomendar, receber uma parte, juntar a fatura; o material fica na ordem com fatura e não mexe no stock
+      aqui = "encomendas";
+      try{
+        const en = await ctx.newPage(); en.on("pageerror", e => erros.push(`${onde} · encomendas: ${e.message}`));
+        await en.goto(`http://localhost:${port}/`); await en.waitForTimeout(1200);
+        const q = [], esp = ms => en.waitForTimeout(ms), txt = s => en.evaluate(s => (document.querySelector(s) || {}).innerText || "", s);
+        q.push(["linha no Início", /1 por encomendar, 1 atrasada, 1 sem fatura/.test(await txt(".nvl"))]);
+        await en.evaluate(() => { window.__MOCK_GRAVA = true; window.__MOCK_WRITES = []; go("enc"); }); await en.click("text=+ Material");
+        const ot = await en.evaluate(() => { const o = __MOCKDB.ordens.find(x => x.estado === "aberta" && x.condo_id && x.tecnico); escolherCondo(o.condo_id); const s = document.getElementById("en_ot"); s.value = o.id; s.onchange(); return o.id; });
+        q.push(["sugere quem pediu", !!(await en.inputValue("#en_quem"))]);
+        await en.fill(".en-n", "Mola de porta"); await en.fill(".en-q", "3"); await en.fill("#en_quem", "Pessoa de fora"); await en.evaluate(() => document.activeElement.blur());
+        await en.click("text=Juntar à lista"); await esp(300);
+        const e = () => en.evaluate(() => __MOCKDB.encomendas.find(x => x.linhas[0].n === "Mola de porta")), pecas = () => en.evaluate(id => (__MOCKDB.ordens.find(o => o.id === id).pecas || []).filter(p => p.ee), ot);
+        let x = await e(); q.push(["guarda o pedido", !!x && x.pediu === "Pessoa de fora" && x.ordem_id === ot && x.linhas[0].q === 3 && !x.pedida]);
+        await en.evaluate(id => enPedir(id), x.id); await en.click(".ofoot .pri"); await esp(100); q.push(["exige fornecedor", !(await e()).pedida]);
+        await en.fill("#en_forn", "Ferragens"); await en.fill("#en_preco", "12,5"); await en.evaluate(() => document.activeElement.blur()); await en.click(".ofoot .pri"); await esp(300);
+        x = await e(); q.push(["regista a encomenda", !!x.pedida && !!x.prevista && x.fornecedor === "Ferragens" && x.preco === 12.5]);
+        await en.click(".ofoot .pri"); await en.click('.qty [aria-label="Menos"]'); await en.click(".ofoot .pri"); await esp(400);
+        x = await e(); let p = await pecas(); q.push(["recebe uma parte", x.entregas.length === 1 && x.entregas[0].l[0][1] === 2 && p.length === 1 && p[0].q === 2 && p[0].f === true && p[0].fo === "Ferragens" && !p[0].fn]);
+        await en.click("text=Juntar fatura"); await en.fill("#en_fn", "FT 7"); await en.click(".ofoot .pri"); await esp(400);
+        p = await pecas(); q.push(["fatura na ordem", p.length === 1 && p[0].fn === "FT 7" && p[0].q === 2]);
+        await en.click(".ofoot .pri"); await en.click(".ofoot .pri"); await esp(400); p = await pecas(); q.push(["recebe o resto", p.length === 2 && p[1].q === 1]);
+        q.push(["não mexe no stock", !(await en.evaluate(() => __MOCK_WRITES.some(w => w[0] === "stock_mov")))]);
+        const larg = await en.evaluate(() => document.documentElement.scrollWidth - innerWidth); q.push(["cabe na largura", larg <= 0]);
+        for(const [k, ok] of q) if(!ok) erros.push(`${onde} · encomendas: ${k}`);
+        await en.close(); n++;
+      }catch(e){ erros.push(`${onde} · ${aqui}: ${e.message.split("\n")[0]}`); }
+    }
     if(papel === "dono"){   // declaração da folha de horas: leva sempre a data do dia em que se imprime, seja qual for o período
       aqui = "declaração";
       try{
