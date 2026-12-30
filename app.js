@@ -2193,7 +2193,7 @@ const abertaHoje = () => Object.values(S.horas).find(h => h.tecnico === ME && h.
 async function fecharHora(h, sai){
   const m = minEntre(h.entrada, sai);
   if(m < 5){ const { error } = await gravarOuFila({ k: "horas/" + h.id, col: "horas", id: h.id, table: "horas", op: "delete" }); if(!error) delete S.horas[h.id]; return false; }   // só passou perto: não fica na folha
-  const r = { saida: sai, minutos: m }; const { error } = await gravarOuFila({ k: "horas/" + h.id, col: "horas", id: h.id, table: "horas", op: "update", row: r });
+  const r = { saida: sai, minutos: m }; const { error } = await gravarOuFila({ k: "horas/" + h.id, col: "horas", id: h.id, table: "horas", op: "upsert", row: { id: h.id, tecnico: h.tecnico, dia: h.dia, condo_id: h.condoId || null, local: h.local || "", entrada: h.entrada, descricao: h.descricao || "", ...r } });
   if(!error){ S.horas[h.id] = { ...h, ...r }; }
 }
 async function geoPosicao(co){
