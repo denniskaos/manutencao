@@ -762,13 +762,20 @@ function go(t){
 function renderNav(){
   const flu = mode === "ok" && NV(); // barra flutuante no telemóvel (visual novo): só ícones, com o nome no separador aberto
   document.documentElement.classList.toggle("nv-flu", flu);
-  if(mode !== "ok"){ $("#nav").innerHTML = ""; return; }
+  if(mode !== "ok"){ fluMin(false); $("#nav").innerHTML = ""; return; }
+  if(flu && $("#fluB")){ const a = tabsFor().find(([k]) => k === tab); $("#fluB").innerHTML = (a && ICONS[tab]) || FLU_ICO; $("#fluB").setAttribute("aria-label", "Abrir a barra" + (a ? ", está em " + a[1] : "")); }
   const atalho = atalhoMeireles();
   $("#nav").classList.toggle("many", tabsFor().length + (atalho ? 1 : 0) > 5);
   $("#nav").innerHTML = tabsFor().map(([k,l]) => `<button class="${tab===k?"on":""}${k==="enc" && !flu?" so-lado":""}" aria-label="${esc(l)}"${tab===k?' aria-current="page"':""} onclick="go('${k}')">${ICONS[k]}<span class="nl" data-l="${esc(l)}"${NAV_CURTO[l] ? ` data-c="${esc(NAV_CURTO[l])}"` : ""}>${esc(l)}</span></button>`).join("")
     + (atalho ? `<button aria-label="Jorge Meireles" onclick="abrirFolha('${atalho}')">${ICONS.folha}<span class="nl" data-l="Jorge Meireles" data-c="Meireles">Jorge Meireles</span></button>` : "");
   fitNav();
 }
+/* Barra flutuante: depois de escolher um separador (ou de tocar fora) encolhe para um botão com o ícone do separador aberto */
+const FLU_ICO = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg>`;
+function fluMin(v){ document.documentElement.classList.toggle("nv-flu-min", v); }
+{ const n = document.querySelector("nav"), flu = () => document.documentElement.classList.contains("nv-flu");
+  n.addEventListener("click", e => { const b = e.target.closest("button"); if(b && flu()) fluMin(b.id !== "fluB"); });
+  document.addEventListener("pointerdown", e => { if(flu() && !n.contains(e.target)) fluMin(true); }, { passive: true }); }
 /* Encolhe as letras do menu até todos os nomes caberem (o número de separadores muda de pessoa para pessoa) */
 const NAV_CURTO = { "Condomínios": "Prédios", "Faturação": "Fatur." };
 function fitNav(){
