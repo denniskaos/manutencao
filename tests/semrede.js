@@ -25,7 +25,7 @@ const PNG = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR
     await pg.goto(url); await pg.waitForTimeout(4500);   // 3 s até guardar a cópia dos dados
     return { ctx, pg };
   };
-  const esc = pg => pg.evaluate(() => (window.__MOCK_WRITES || []).filter(w => w === "foto" || /^(ordens|horas|visitas|rpc:pedir_orcamento)$/.test(w[0])));
+  const esc = pg => pg.evaluate(() => (window.__MOCK_WRITES || []).filter(w => w === "foto" || /^(ordens|horas|visitas|rpc:pedir_orcamento|rpc:pedir_material)$/.test(w[0])));
   const fila = pg => pg.evaluate(() => JSON.parse(localStorage.getItem("fila:v1") || "[]"));
   const pill = pg => pg.evaluate(() => { const e = document.getElementById("fila"); return e && e.style.display !== "none" ? e.textContent : ""; });
   const cap = async (pg, nome) => { if(FOTOS) await pg.screenshot({ path: path.join(FOTOS, nome + ".png") }); };
@@ -82,6 +82,14 @@ const PNG = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR
     await pg.fill("#f_tit", "Fuga na cave"); await pg.evaluate(() => saveOt(null)); await pg.waitForTimeout(300);
     await ctx.setOffline(false); await pg.waitForTimeout(4000); const w = await esc(pg), i = w.findIndex(x => x[0] === "ordens" && x[1].estado === "concluida"), j = w.findIndex(x => x[0] === "rpc:pedir_orcamento");
     q(i >= 0 && j > i, "ordem do envio errada"); q(w.some(x => x[0] === "ordens" && x[1].titulo === "Fuga na cave"), "ordem nova não enviada"); await ctx.close();
+  });
+  await parte("pedido de material", async () => {
+    const { ctx, pg } = await abrir(TEC); const id = (await minhas(pg))[0];
+    await pg.evaluate(async () => { __MOCKDB.perfis.find(p => p.id === __MOCKME).pede_mat = true; await refreshQuiet(); });
+    await ctx.setOffline(true); await pg.evaluate(id => openOt(id), id); await pg.waitForTimeout(400);
+    await pg.click("text=Preciso de material"); await pg.fill("#pm_n", "Mola"); await pg.click("#pm_box .pri"); await pg.waitForTimeout(300);
+    q(/Por enviar/.test(await pg.innerText("#pm_box")), "não mostra que está por enviar");
+    await ctx.setOffline(false); await pg.waitForTimeout(4000); q((await esc(pg)).filter(x => x[0] === "rpc:pedir_material").length === 1, "pedido não enviado uma vez"); q(!(await pill(pg)), "ficou por enviar"); await ctx.close();
   });
   await parte("ordem que passou para outra pessoa", async () => {
     const { ctx, pg } = await abrir(TEC); const id = (await minhas(pg))[0];
