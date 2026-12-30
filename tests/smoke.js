@@ -85,7 +85,7 @@ const DATAS = (process.env.DATAS || "2026-12-17T10:30:00Z,2027-01-20T10:30:00Z")
         await en.fill("#pm_n", "Fechadura <b>x</b>"); await en.fill("#pm_q", "2"); await en.click("#pm_box .pri"); await esp(300);
         q.push(["pede uma vez", await en.evaluate(id => { const w = __MOCK_WRITES.filter(w => w[0] === "rpc:pedir_material"); return w.length === 1 && w[0][1].vid === id && w[0][1].qtd === 2; }, ot)]);
         q.push(["mostra o estado", /2 × Fechadura <b>x<\/b>/.test(await txt()) && /por encomendar/.test(await txt())]);
-        await en.evaluate(async () => { const e = __MOCKDB.encomendas.find(x => x.criado_por === __MOCKME); Object.assign(e, { pedida: "2026-12-17", prevista: "2027-01-22", fornecedor: "Segredo Lda", preco: 99 }); await refreshQuiet(); }); await esp(300);
+        await en.evaluate(async () => { const e = __MOCKDB.encomendas.find(x => x.criado_por === __MOCKME); Object.assign(e, { pedida: "2026-12-17", prevista: "2027-01-22", fornecedor: "Segredo Lda", preco: 99 }); openOt(e.ordem_id); }); await esp(300);
         q.push(["encomendado, sem preço nem fornecedor", /Encomendado, deve chegar/.test(await txt()) && !(await en.evaluate(() => /Segredo Lda/.test(document.body.innerText + JSON.stringify(localStorage))))]);
         for(const [k, ok] of q) if(!ok) erros.push(`${onde} · pedir material: ${k}`);
         await en.close(); n++;
