@@ -662,6 +662,7 @@ const tabsFor = () => IS_ADMIN
   : [["inicio","Hoje"],["ordens","As minhas"],...(PREV_ON() ? [["prev","Preventiva"]] : []),["condos","Condomínios"]];
 function go(t){
   if(nvDoca()) hideSheet();   // a ordem aberta ao lado fecha ao mudar de separador
+  if(NV()) czSel = "";
   tab = t; histAcerta(); q = ""; listMax = 50; render(); scroller().scrollTop = 0;
 }
 function renderNav(){
@@ -1552,7 +1553,7 @@ let sheetRefresh = null;
 // (Antes contava-se à parte: se outro ecrã abrisse nesse instante, recuava-se uma página a mais e a app fechava.)
 let histEspera = 0, histT = null;
 const histN = () => (history.state && history.state.n) || 0;
-const histQuer = () => (tab !== "inicio" ? 1 : 0) + ($("#scrim").classList.contains("open") ? 1 : 0);
+const histQuer = () => (tab !== "inicio" ? 1 : 0) + (tab === "condos" && czSel && NV() ? 1 : 0) + ($("#scrim").classList.contains("open") ? 1 : 0);
 let histTem = histN();
 function histAcerta(){
   if(histEspera) return;
@@ -1570,6 +1571,7 @@ window.addEventListener("popstate", () => {
   if(histEspera){ clearTimeout(histEspera); histEspera = 0; histAcerta(); return; }
   if(histTem < antes && histTem < histQuer()){
     if($("#scrim").classList.contains("open")) hideSheet();
+    else if(tab === "condos" && czSel && NV()) nvZona("");
     else { tab = "inicio"; q = ""; listMax = 50; render(); scroller().scrollTop = 0; }
   }
   histAcerta();
@@ -6533,30 +6535,31 @@ function nvOrdens(c, { estC, filtros, gs, ks, semTec }){
   <div id="lst">${lista && lista.length ? nvGrupos(lista, !!condoF, semTec, !q) : emptyBox(c.any ? "Nenhuma ordem corresponde ao filtro." : "Ainda não há ordens de trabalho.")}</div></div>`;
 }
 /* ---------- condomínios: lista por zona e ficha do prédio ---------- */
-let nvFalta = "";   // "cdm" ou "loc": só os prédios a que falta a lista de condóminos ou a localização (só o dono)
+// Condomínios por zonas: um cartão por zona; dentro da zona, os prédios com trabalho primeiro. A pesquisa procura em todas.
+let nvZonaY = 0;
 function nvCondos(){
   const pendOf = {}, urgOf = {}; for(const o of myOts()) if(ativa(o)){ const c = condoOf(o); pendOf[c] = (pendOf[c] || 0) + 1; if(isUrg(o)) urgOf[c] = (urgOf[c] || 0) + 1; }
-  const imp = new Set(Object.values(S.cdm).filter(k => /^(Propriet|Inquilin|Usufrut|Comproprie)/i.test(k.notas || "")).map(k => k.condoId));
-  const todos = condosSorted(), dono = VE_STOCK(), semC = todos.filter(c => !imp.has(c.id)), semL = todos.filter(c => !temGeo(c)); if(!dono) nvFalta = "";
-  const porZona = {}; for(const c of todos) (porZona[localidade(c)] ||= []).push(c);
-  const ordZ = (a, b) => a[0] === "Outras" ? 1 : b[0] === "Outras" ? -1 : b[1].length - a[1].length, zonas = Object.entries(porZona).sort(ordZ);
+  const porZona = {}; for(const c of condosSorted()) (porZona[localidade(c)] ||= []).push(c);
+  const zonas = Object.entries(porZona).sort((a, b) => a[0] === "Outras" ? 1 : b[0] === "Outras" ? -1 : b[1].length - a[1].length);
   if(czSel && !porZona[czSel]) czSel = "";
-  const list = procCondos(q, c => [c.admin]).filter(c => (!condoPend || pendOf[c.id]) && (!czSel || localidade(c) === czSel) && (nvFalta === "cdm" ? !imp.has(c.id) : nvFalta === "loc" ? !temGeo(c) : true));
   const nomeOrd = c => semAcento(c.nome).replace(/^(condominio\s+)?(edificio|edficio|ed\.|urb\.?|urbanizacao)\s*/i, "").replace(/^[\s\-–—.]+/, "");
-  const g = {}; for(const c of list) (g[localidade(c)] ||= []).push(c);
-  for(const k in g) g[k].sort((a, b) => nomeOrd(a).localeCompare(nomeOrd(b), "pt", { numeric: true }));
-  const linha = c => { const n = pendOf[c.id] || 0, u = urgOf[c.id] || 0;
-    const falta = nvFalta === "cdm" ? "sem lista de condóminos" : nvFalta === "loc" ? "sem localização" : "";
-    return `<div class="nvo nvc${nvDoca() && nvPredio === c.id ? " sel" : ""}" data-co="${c.id}" onclick="openCondo('${c.id}')"><span class="tx"><b>${esc(c.nome)} <span class="cod">${esc(c.codigo || "")}</span></b><span class="qm">${esc(casoNormal(moradaCurta(c)) || "Sem morada")}${falta ? " · " + falta : ""}</span></span>${n ? `<span class="nvc-n"><b>${n}</b> ${nvPlural(n, "pendente", "pendentes")}${u ? `<small>${u} ${nvPlural(u, "urgente", "urgentes")}</small>` : ""}</span>` : ""}</div>`; };
-  const modo = nvFalta || (condoPend ? "pend" : ""), chip = (k, l, n) => fChip(modo === k, `nvCondoVer('${k}')`, l, n);
-  const grupos = Object.entries(g).sort(ordZ);
-  return `<div class="pnov ordn"><h2>Condomínios <span style="display:flex;gap:6px">${dono ? '<button class="btn sm" onclick="openCondosMais()" aria-label="Mais ações">•••</button>' : ""}${IS_ADMIN ? '<button class="btn pri sm" onclick="editCondo()">+ Novo</button>' : ""}</span></h2>
-  <input class="search" placeholder="Procurar por código, nome, morada ou NIF…" value="${esc(q)}" oninput="q=this.value;renderListOnly()">
-  <div class="fchips">${chip("", "Todos", todos.length)}${chip("pend", "Com pendentes", todos.filter(c => pendOf[c.id]).length)}${dono && semC.length ? chip("cdm", "Sem condóminos", semC.length) : ""}${dono && semL.length ? chip("loc", "Sem localização", semL.length) : ""}
-    <select class="fc${czSel ? " on" : ""}" onchange="czSel=this.value;render()"><option value="">Todas as zonas</option>${zonas.map(([z, cs]) => `<option value="${esc(z)}" ${czSel === z ? "selected" : ""}>${esc(z)} (${cs.length})</option>`).join("")}</select></div>
-  <div id="lst">${list.length ? grupos.map(([z, cs]) => `<h3>${esc(z)} <span>${cs.length}</span>${(S.zonas || {})[z] ? `<span class="nvc-r">${esc(nm(S.zonas[z]))}</span>` : ""}</h3><div class="nvcs">${cs.map(linha).join("")}</div>`).join("") : emptyBox("Nenhum condomínio encontrado.")}</div></div>`;
+  const porNome = (a, b) => nomeOrd(a).localeCompare(nomeOrd(b), "pt", { numeric: true }), n = c => pendOf[c.id] || 0, u = c => urgOf[c.id] || 0;
+  const linha = comZona => c => `<div class="nvo nvc${nvDoca() && nvPredio === c.id ? " sel" : ""}" data-co="${c.id}" onclick="openCondo('${c.id}')"><span class="tx"><b>${esc(c.nome)} <span class="cod">${esc(c.codigo || "")}</span></b><span class="qm">${esc(casoNormal(moradaCurta(c)) || "Sem morada")}${comZona ? " · " + esc(localidade(c)) : ""}</span></span>${n(c) ? `<span class="nvc-n${u(c) ? " u" : ""}" title="${n(c)} ${nvPlural(n(c), "ordem pendente", "ordens pendentes")}${u(c) ? ", " + u(c) + " " + nvPlural(u(c), "urgente", "urgentes") : ""}">${n(c)}</span>` : ""}</div>`;
+  const grupo = (t, l, z) => l.length ? `<h3>${t} <span>${l.length}</span></h3><div class="nvcs">${l.map(linha(z)).join("")}</div>` : "";
+  const resp = z => (S.zonas || {})[z] ? nm(S.zonas[z]) : "";
+  let corpo;
+  if(q.trim()){ const l = procCondos(q, c => [c.admin]).sort(porNome); corpo = grupo("Resultados", l, true) || emptyBox("Nenhum condomínio encontrado."); }
+  else if(czSel){ const l = [...porZona[czSel]];
+    corpo = `<button class="nv-volta" onclick="nvZona('')">‹ Todas as zonas</button><div class="nvz-t">${esc(czSel)}</div><div class="nvz-s">${l.length} ${nvPlural(l.length, "prédio", "prédios")}${resp(czSel) ? " · responsável " + esc(resp(czSel)) : ""}</div>
+      ${grupo("Com trabalho pendente", l.filter(n).sort((a, b) => u(b) - u(a) || n(b) - n(a) || porNome(a, b)))}${grupo("Sem nada pendente", l.filter(c => !n(c)).sort(porNome))}`; }
+  else corpo = zonas.length ? `<div class="nvzs">${zonas.map(([z, l]) => { const p = l.reduce((a, c) => a + n(c), 0), ur = l.reduce((a, c) => a + u(c), 0);
+    return `<button class="nvz" onclick="nvZona('${esc(z).replace(/'/g, "\\'")}')"><b>${esc(z)}</b><small>${l.length} ${nvPlural(l.length, "prédio", "prédios")}<br>${esc(resp(z)) || "&nbsp;"}</small><strong${p ? "" : ' class="z"'}>${p}<i>${nvPlural(p, "pendente", "pendentes")}</i></strong><span>${ur ? `${ur} ${nvPlural(ur, "urgente", "urgentes")}` : ""}</span></button>`; }).join("")}</div>` : emptyBox("Ainda não há condomínios.");
+  return `<div class="pnov ordn"><h2>Condomínios <span style="display:flex;gap:6px">${VE_STOCK() ? '<button class="btn sm" onclick="openCondosMais()" aria-label="Mais ações">•••</button>' : ""}${IS_ADMIN ? '<button class="btn pri sm" onclick="editCondo()">+ Novo</button>' : ""}</span></h2>
+  <input class="search" placeholder="Procurar em todos: nome, rua, código ou NIF…" value="${esc(q)}" oninput="q=this.value;renderListOnly()">
+  <div id="lst">${corpo}</div></div>`;
 }
-function nvCondoVer(k){ condoPend = k === "pend"; nvFalta = k === "cdm" || k === "loc" ? k : ""; render(); }
+// entrar numa zona conta como um passo: o "voltar" do telemóvel regressa às zonas
+function nvZona(z){ if(nvDoca()) hideSheet(); if(z) nvZonaY = scroller().scrollTop; czSel = z; histAcerta(); render(); scroller().scrollTop = z ? 0 : nvZonaY; }
 function openCondosMais(){
   const todos = condosSorted(), tot = todos.length, imp = new Set(Object.values(S.cdm).filter(k => /^(Propriet|Inquilin|Usufrut|Comproprie)/i.test(k.notas || "")).map(k => k.condoId));
   const zs = zonasLista(), nZr = zs.filter(([z]) => respZona(Object.values(S.condos).find(c => localidade(c) === z)?.id)).length;
@@ -6629,7 +6632,7 @@ function openNvTec(id){
   openSheet("Ecrã do técnico", `<div class="fchips">${l.map(x => fChip(x.id === nvTecSel, `openNvTec('${x.id}')`, esc((x.nome || "").split(" ").slice(0, 2).join(" ")))).join("")}</div><p class="mini">Com as ordens verdadeiras, mas só para ver. Os técnicos continuam com o ecrã de sempre.</p><div class="nvi">${nvTecBloco(nvTecSel, true)}</div>`);
 }
 
-Object.assign(window, { nvReabrir, nvCondoVer, openCondosMais, nvPer, nvPerLer, nvVerAntigas, nvRegistar, nvVoltar, openNvAtribuir, openNvTec, nvSoVer, nvTerminei, openAtualizarCdm, acLer, acMarca, acApagar, acEsconder, acRepor, acGravar, smsLer, smsInfo, smsTel, cdmNovo, smsCancelar, openSms, smsLigar, smsTeste, smsChave, avisoFechar, mvQuemAuto, printMovFolha, repDesenhar, repJuntar, repOutra, concEscolhe, concMudar, folhaExcelSemana, folhaExcelPeriodo, descFolha, setRondaOn, rvAgora, rvAddPart, rvTirar, rvGuardar, rvServico, rvCompleta, openRondas, rondaAbrir, rondaServico, openRonda, rondaMarca, rondaFiltrar, rondaGuardar, rondaImprimir, devolverExcesso, openAvisos, setTema, setVePrev, raImprimir, openResumoAno, printResumoAno, pnPasso, ccComecei, ccPausa, ccRetomar, ccTerminei, tempoRapido, openFatTec, fatPasso, fatAtualizar, setVeFat, printFat, pTog, dcSet, dcOutra, dcAbrir, dcMud, qStep, chipPick, zVer, mvJuntar, mvQ, mvQset, mvPreco, ftFiltro, rqResumo, rqVer, bSemana, notifsTodasLidas, rcConta, hAgora, openCondoFiltro, cf2Lista, openOrdensMais, openPrintMenu, otSecToggle, agLimparArm, openOt, openFolhaOc, focFechar, focNaoE, setSemCusto, setAcomp, openEqSec, openPainelCondo, openTile, updOt, ctPrintLoc, openLocStock, openStockTudo, openMovs, mvSet, mvMais, openRegContagem, rcSet, rcRever, rcGuardar, openContagem, ctTog, ctSet, printContagem, rqVoltar, openLotacao, guardarLotacao, mrSemana, openMinhaReq, printMinhaReq, openRequisicao, entregarRequisicao, printRequisicao, rqMudar, rqSemana, rqSet, cdmPor, agTec, agSugerir, agLimpar, agSemana, agSel, agPor, agCelula, agTirar, agDrop, agNaoAbrir, agNaoGuardar, agMarcar, agMarcarTipo, agMarcarGuardar, agMarcarTirar, condoSync, condoAbrir, avalAbrir, pedirOrc, setOrc, orcAprovar, orcRecusarAbrir, orcRecusar, fhModo, fhTog, fhDia, fhApagarSel, ftProcurar, jtAbrir, fecharTratada, openFecharTratadas, ftDesenhar, ftUma, ftTodas, ftFechar, markNotifsRead, batchUma, batchGrupo, batchTodas, go, tarefaRapida, setFolhaVer, printSemana, printPeriodo, fecharFolha, abrirFolha, openHora, hTot, guardarHora, apagarHora, openFolha, printFolha, openDeclaracao, printDeclaracao, setFolhaHoras, fhMover, mpkAbrir, mpkLista, mpkEscolher, geoInfo, geoAqui, guardarAqui, detetarPredio, mudarLocalMeteo, procLocalMeteo, escolherLocalMeteo, usarLocalizacaoMeteo, togAlmoco, mudarForn, procCondoF, sugMat, verPredio, openResumos, svcTab, setSoRegMat, poeServico, cdmVoltar, naoTerminado, setFalta, horaDia, limparHoras, tirarDia, maisDia, twDiasMud, onTempo, ajudaNotificacoes, origemEntrega, verAcessos, abrirAcessos, escolherCondo, setOculto, openDesativar, desativarPassar, setZonaResp, passarZona, atribuirPorZona, armMat, togMat, onGrpSel, mudarGrupo, empresaTexto, empresaGuardar, empresaLogo, openEntrega, apagarEntrega, confirmarApagarEntrega, guiaPronta, render, renderListOnly, openSheet, closeSheet, armDelete, filterCondoSel, onCondoChange,
+Object.assign(window, { nvReabrir, nvZona, openCondosMais, nvPer, nvPerLer, nvVerAntigas, nvRegistar, nvVoltar, openNvAtribuir, openNvTec, nvSoVer, nvTerminei, openAtualizarCdm, acLer, acMarca, acApagar, acEsconder, acRepor, acGravar, smsLer, smsInfo, smsTel, cdmNovo, smsCancelar, openSms, smsLigar, smsTeste, smsChave, avisoFechar, mvQuemAuto, printMovFolha, repDesenhar, repJuntar, repOutra, concEscolhe, concMudar, folhaExcelSemana, folhaExcelPeriodo, descFolha, setRondaOn, rvAgora, rvAddPart, rvTirar, rvGuardar, rvServico, rvCompleta, openRondas, rondaAbrir, rondaServico, openRonda, rondaMarca, rondaFiltrar, rondaGuardar, rondaImprimir, devolverExcesso, openAvisos, setTema, setVePrev, raImprimir, openResumoAno, printResumoAno, pnPasso, ccComecei, ccPausa, ccRetomar, ccTerminei, tempoRapido, openFatTec, fatPasso, fatAtualizar, setVeFat, printFat, pTog, dcSet, dcOutra, dcAbrir, dcMud, qStep, chipPick, zVer, mvJuntar, mvQ, mvQset, mvPreco, ftFiltro, rqResumo, rqVer, bSemana, notifsTodasLidas, rcConta, hAgora, openCondoFiltro, cf2Lista, openOrdensMais, openPrintMenu, otSecToggle, agLimparArm, openOt, openFolhaOc, focFechar, focNaoE, setSemCusto, setAcomp, openEqSec, openPainelCondo, openTile, updOt, ctPrintLoc, openLocStock, openStockTudo, openMovs, mvSet, mvMais, openRegContagem, rcSet, rcRever, rcGuardar, openContagem, ctTog, ctSet, printContagem, rqVoltar, openLotacao, guardarLotacao, mrSemana, openMinhaReq, printMinhaReq, openRequisicao, entregarRequisicao, printRequisicao, rqMudar, rqSemana, rqSet, cdmPor, agTec, agSugerir, agLimpar, agSemana, agSel, agPor, agCelula, agTirar, agDrop, agNaoAbrir, agNaoGuardar, agMarcar, agMarcarTipo, agMarcarGuardar, agMarcarTirar, condoSync, condoAbrir, avalAbrir, pedirOrc, setOrc, orcAprovar, orcRecusarAbrir, orcRecusar, fhModo, fhTog, fhDia, fhApagarSel, ftProcurar, jtAbrir, fecharTratada, openFecharTratadas, ftDesenhar, ftUma, ftTodas, ftFechar, markNotifsRead, batchUma, batchGrupo, batchTodas, go, tarefaRapida, setFolhaVer, printSemana, printPeriodo, fecharFolha, abrirFolha, openHora, hTot, guardarHora, apagarHora, openFolha, printFolha, openDeclaracao, printDeclaracao, setFolhaHoras, fhMover, mpkAbrir, mpkLista, mpkEscolher, geoInfo, geoAqui, guardarAqui, detetarPredio, mudarLocalMeteo, procLocalMeteo, escolherLocalMeteo, usarLocalizacaoMeteo, togAlmoco, mudarForn, procCondoF, sugMat, verPredio, openResumos, svcTab, setSoRegMat, poeServico, cdmVoltar, naoTerminado, setFalta, horaDia, limparHoras, tirarDia, maisDia, twDiasMud, onTempo, ajudaNotificacoes, origemEntrega, verAcessos, abrirAcessos, escolherCondo, setOculto, openDesativar, desativarPassar, setZonaResp, passarZona, atribuirPorZona, armMat, togMat, onGrpSel, mudarGrupo, empresaTexto, empresaGuardar, empresaLogo, openEntrega, apagarEntrega, confirmarApagarEntrega, guiaPronta, render, renderListOnly, openSheet, closeSheet, armDelete, filterCondoSel, onCondoChange,
   doLogin, logout, enablePush, openPerfil, openPerfilDados, openPerfilAss, openPerfilPw, savePerfil, changePw, newUser, createUser, openPessoa, savePessoa, resetPw, setAtivo, copyText,
   exportJSON, exportCSV, openNotifs, editCondo, saveCondo, delCondo, openCondo, editEquip, saveEquip, delEquip, openEquip,
   editPlan, savePlan, openPlan, genFromPlan, editOt, saveOt, assignOt, setEstado, toggleCk, addPart, rmPart, onNotes, onTempo,
