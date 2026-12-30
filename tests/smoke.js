@@ -10,6 +10,7 @@ const PAPEIS = [
   ["administrativo", "00000000-0000-4000-8000-000000000005"],
   ["técnico", "00000000-0000-4000-8000-000000000001"],
   ["técnico com folha", "00000000-0000-4000-8000-000000000003"],
+  ["técnico visual novo", "00000000-0000-4000-8000-000000000001"],   // perfis.visual_novo ligado
 ];
 const JANELAS = [
   ["ficha da ordem", "(() => { go('ordens'); const e = document.querySelector('[onclick*=\"openOt(\"]'); if(!e) throw new Error('sem ordens na lista'); e.click(); })()"],
@@ -26,7 +27,7 @@ const DATAS = (process.env.DATAS || "2026-12-17T10:30:00Z,2027-01-20T10:30:00Z")
   for(const dt of DATAS) for(const [papel, me] of PAPEIS.filter(p => !process.env.PAPEL || p[0] === process.env.PAPEL)) for(const w of [390, 1400]){
     const onde = `${papel} · ${w < 500 ? "telemóvel" : "PC"} · ${dt.slice(0, 10)}`;
     const ctx = await b.newContext({ viewport: { width: w, height: 900 }, serviceWorkers: "block", locale: "pt-PT", timezoneId: "Europe/Lisbon", isMobile: w < 500, hasTouch: w < 500 });
-    await ctx.addInitScript({ content: fs.readFileSync(T + "/dados.js", "utf8") + `;window.__MOCKME=${JSON.stringify(me)};try{localStorage.setItem("natal-msg-2026-"+${JSON.stringify(me)},"1")}catch(e){};(()=>{const F=Date;const t=new F(${JSON.stringify(dt)}).getTime();const o=F.now();class D extends F{constructor(...a){if(a.length)super(...a);else super(t+(F.now()-o));}static now(){return t+(F.now()-o);}}window.Date=D;})();` });
+    await ctx.addInitScript({ content: fs.readFileSync(T + "/dados.js", "utf8") + `;window.__MOCKME=${JSON.stringify(me)};${papel === "técnico visual novo" ? "__MOCKDB.perfis.find(p => p.id === __MOCKME).visual_novo = true;" : ""}try{localStorage.setItem("natal-msg-2026-"+${JSON.stringify(me)},"1")}catch(e){};(()=>{const F=Date;const t=new F(${JSON.stringify(dt)}).getTime();const o=F.now();class D extends F{constructor(...a){if(a.length)super(...a);else super(t+(F.now()-o));}static now(){return t+(F.now()-o);}}window.Date=D;})();` });
     await ctx.route(/^https?:\/\/(?!localhost)/, r => r.abort());   // sem internet: só a app e o Supabase falso
     await ctx.route(/cdn\.jsdelivr\.net/, r => r.fulfill({ contentType: "text/javascript", body: fs.readFileSync(T + "/mock-supabase.js", "utf8") }));
     const pg = await ctx.newPage(); let aqui = "";
@@ -35,7 +36,7 @@ const DATAS = (process.env.DATAS || "2026-12-17T10:30:00Z,2027-01-20T10:30:00Z")
     await pg.goto(`http://localhost:${port}/`); await pg.waitForTimeout(1200);
     { // barra flutuante: só no visual novo e no telemóvel, com todos os separadores à vista; os outros ficam com a barra normal
       const f = await pg.evaluate(() => ({ pos: getComputedStyle(document.querySelector("nav")).position, esc: [...document.querySelectorAll("#nav button")].filter(b => !b.offsetWidth).length }));
-      const quer = papel === "dono" && w < 500 ? "absolute" : "relative";
+      const quer = /^dono$|visual novo/.test(papel) && w < 500 ? "absolute" : "relative";
       if(f.pos !== quer || (quer === "absolute" && f.esc)) erros.push(`${onde}: barra do fundo errada: ${JSON.stringify(f)}`);
       if(quer === "absolute"){ // escolher encolhe para um botão; tocar nele abre; tocar fora volta a encolher
         const larg = () => pg.evaluate(() => Math.round(document.querySelector("nav").offsetWidth)), v = [await larg()];
@@ -43,7 +44,10 @@ const DATAS = (process.env.DATAS || "2026-12-17T10:30:00Z,2027-01-20T10:30:00Z")
         await pg.click("#fluB"); v.push(await larg());
         await pg.evaluate(() => document.querySelector("header").dispatchEvent(new PointerEvent("pointerdown", { bubbles: true }))); v.push(await larg());
         await pg.click("#fluB"); await pg.click(`#nav button[onclick="go('inicio')"]`);
-        if(v.join() !== "370,46,370,46") erros.push(`${onde}: a barra não encolhe/abre: ${v}`); } }
+        if(v.join() !== "370,46,370,46") erros.push(`${onde}: a barra não encolhe/abre: ${v}`); }
+      if(papel === "técnico visual novo"){ // o técnico com o visual novo não ganha separadores nem valores
+        const t = await pg.evaluate(() => [document.documentElement.classList.contains("nv"), [...document.querySelectorAll("#nav button")].map(b => b.getAttribute("aria-label")).join()]);
+        if(!t[0] || /Encomendas|Stock|Faturação|Equipa|Meireles/.test(t[1])) erros.push(`${onde}: separadores errados: ${t}`); } }
     const tabs = await pg.evaluate(() => [...document.querySelectorAll("#nav button")].map(x => (x.getAttribute("onclick") || "").match(/go\('([^']+)'\)/)).filter(Boolean).map(m => m[1]));
     if(!tabs.length) erros.push(`${onde}: a barra de separadores não apareceu`);
     for(const t of [...tabs, "painel", "prev"]){   // painel e preventiva não estão na barra para todos

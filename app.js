@@ -735,12 +735,12 @@ const ICONS = {
 };
 // atalho só para o Daniel: folha de horas do Jorge Meireles
 const DANIEL_ID = "62145059-1ea3-4c04-8c37-c1cbee438d08";
-// Visual 2027 (modo escuro, avisos do técnico, filtros dos Prédios, topo da ordem): por agora só para o Daniel.
-const VIS27 = () => ME === DANIEL_ID;
-// Visual "Claro Grafite" (30/12/2026): por agora só para o Daniel. Cores e desenho em index.html (html.nv); ecrãs no fim deste ficheiro (nv…).
+// Visual 2027 (modo escuro, avisos do técnico, filtros dos Prédios, topo da ordem): o Daniel e os técnicos a quem ele ligar «Visual novo» (Equipa → pessoa → Acesso; perfis.visual_novo).
+const VIS27 = () => ME === DANIEL_ID || (!IS_ADMIN && !!(S.equipa[ME] || {}).visualNovo);
+// Visual "Claro Grafite" (30/12/2026): para as mesmas pessoas. Cores e desenho em index.html (html.nv); ecrãs no fim deste ficheiro (nv…).
 const NV = () => VIS27();
 // ecrã de entrada: antes de entrar não se sabe quem é, por isso fica marcado neste aparelho
-const nvEntrada = () => mode === "login" && lsGet("nv") === 1;
+const nvEntrada = () => mode !== "ok" && lsGet("nv") === 1;
 // Estilo novo (botões e tabelas) para todos desde 14/12/2026; o antigo foi retirado a 16/12/2026
 const TEC_NOVO = () => !IS_ADMIN;
 const ESTILO_NOVO = () => IS_ADMIN;
@@ -1961,7 +1961,7 @@ function openPerfil(){
     ${VIS27() ? `<h3>Aspeto</h3>
     <div class="seg" style="margin-bottom:14px">${[["auto", "Automático"], ["claro", "Claro"], ["escuro", "Escuro"]].map(([k, l]) => `<button class="${temaEscolha() === k ? "on" : ""}" onclick="setTema('${k}')">${l}</button>`).join("")}</div>
     <div style="font-size:12.5px;color:var(--muted);margin:-8px 2px 14px">Automático segue o modo claro ou escuro do telemóvel.</div>
-    <div class=pf-list style="margin-bottom:14px">${row("ico-worker", "c-grey", "<b>Ver o ecrã do técnico</b>", "O novo «Hoje», só para ver", "", "openNvTec()")}</div>` : ""}
+    ${IS_ADMIN ? `<div class=pf-list style="margin-bottom:14px">${row("ico-worker", "c-grey", "<b>Ver o ecrã do técnico</b>", "O novo «Hoje», só para ver", "", "openNvTec()")}</div>` : ""}` : ""}
     <h3>Relatórios</h3>
     <div class=pf-list>
       ${row("ico-sign", "c-blue", "<b>Assinatura</b>", me.assinatura ? "Nos relatórios impressos" : "Ainda não tem assinatura", me.assinatura ? `<img class=pf-sig src="${esc(me.assinatura)}" alt="">` : `<span class=pf-warn>Assinar</span>`, "openPerfilAss()")}
@@ -2620,7 +2620,7 @@ async function openFolha(tec, ini){
     <div class="fh-acoes">
       ${FH_MODO ? `<div class="fh-selbar"><span><b>${[...FH_SEL].filter(id => l.some(h => h.id === id)).length}</b> selecionados</span><span class="sp"></span><button class="btn" onclick="fhModo(false)">Cancelar</button><button class="btn danger" ${FH_SEL.size ? "" : "disabled"} onclick="armDelete(this, () => fhApagarSel())">Apagar selecionados</button></div>`
         : `<button class="btn pri" style="width:100%;justify-content:center" onclick="openHora(null,'${tec}')">+ Registar horas</button>`}</div>
-      ${FH_MODO ? "" : NV() ? nvFolhaSaidas(tec, fhIni, fim) : secAb("ico-print", "c-blue", VE_STOCK() ? "Imprimir e Excel" : "Imprimir", VE_STOCK() ? "semana, outro período, declaração ou Excel" : "semana ou outro período", `<div class="pf-list">
+      ${FH_MODO ? "" : NV() && VE_STOCK() ? nvFolhaSaidas(tec, fhIni, fim) : secAb("ico-print", "c-blue", VE_STOCK() ? "Imprimir e Excel" : "Imprimir", VE_STOCK() ? "semana, outro período, declaração ou Excel" : "semana ou outro período", `<div class="pf-list">
         <button type="button" class="pf-row" onclick="printSemana('${tec}')"><span class=t><b>Esta semana</b><span>${fmtDate(fhIni).slice(0, 5)} a ${fmtDate(fim).slice(0, 5)}</span></span><span class="chev">›</span></button>
         ${VE_STOCK() ? `<button type="button" class="pf-row" onclick="openDeclaracao('${tec}')"><span class=t><b>Declaração</b><span>para assinar</span></span><span class="chev">›</span></button>
         <button type="button" class="pf-row" onclick="folhaExcelSemana('${tec}')"><span class=t><b>Excel para o Gecond</b><span>esta semana, uma linha por serviço</span></span><span class="chev">›</span></button>` : ""}</div>
@@ -2761,6 +2761,14 @@ async function setPedeMat(id, v){
   if(!data || !!data.pede_mat !== v){ toast("Não foi possível mudar os pedidos de material."); return; }
   S.equipa[id] = { ...S.equipa[id], pedeMat: v }; render();
   toast(v ? nm(id) + " passa a poder pedir material." : nm(id) + " deixa de poder pedir material.");
+}
+async function setVisualNovo(id, v){
+  if(!VE_STOCK()) return;
+  const { data, error } = await sb.from("perfis").update({ visual_novo: v }).eq("id", id).select("visual_novo").maybeSingle();
+  if(error){ writeErr(error); return; }
+  if(!data || !!data.visual_novo !== v){ toast("Não foi possível mudar o visual."); return; }
+  S.equipa[id] = { ...S.equipa[id], visualNovo: v }; render();
+  toast(v ? nm(id) + " passa a ter o visual novo." : nm(id) + " volta ao visual de sempre.");
 }
 async function setVeFat(id, v){
   if(!VE_STOCK()) return;
@@ -6554,6 +6562,7 @@ function openPessoaNovo(id){
       ${!self && VE_STOCK() ? tog("setVePlano", x.vePlano, "Partilhar o Plano", x.papel === "admin" ? "vê o separador Plano" : "vê «O meu dia» no Início") : ""}
       ${!self && VE_STOCK() ? tog("setVePrev", x.vePrev, "Partilhar a Preventiva", x.papel === "admin" ? "vê o separador Preventiva" : "vê os seus planos preventivos") : ""}
       ${!self && VE_STOCK() && x.papel !== "admin" ? tog("setPedeMat", x.pedeMat, "Pode pedir material", "botão «Preciso de material» na ordem") : ""}
+      ${!self && VE_STOCK() && x.papel !== "admin" ? tog("setVisualNovo", x.visualNovo, "Visual novo", "o aspeto novo da app, com modo escuro") : ""}
       ${!self && VE_STOCK() && x.papel === "admin" ? tog("setVeFat", x.veFat, "Partilhar a Faturação", "vê o separador Faturação (sem o que o Jorge Meireles recebe)") : ""}
       ${!self && VE_STOCK() ? tog("setOculto", x.oculto, "Conta de teste", "só eu vejo esta pessoa") : ""}</div>
     ${self ? "" : `<button class="cdel" ${x.ativo ? "" : 'style="color:var(--green)"'} data-label="${x.ativo ? "Desativar conta" : "Reativar conta"}" onclick="${x.ativo ? `openDesativar('${id}')` : `armDelete(this,()=>setAtivo('${id}',true))`}">${x.ativo ? "Desativar conta" : "Reativar conta"}</button>`}
@@ -6600,7 +6609,7 @@ function dadosPanelNovo(){
 const NV_SIMB = `<span class="nv-simb"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 21V5a1 1 0 0 1 1-1h9a1 1 0 0 1 1 1v16M15 9h4a1 1 0 0 1 1 1v11M2 21h20M8 8h3M8 12h3"/><path d="M8.5 16.5l2.5-2.5"/><circle cx="12" cy="13" r="1.6"/></svg></span>`;
 function nvAplicar(){
   const on = NV() || nvEntrada(), h = document.documentElement;
-  if(mode === "ok" && ME && NV() && lsGet("nv") !== 1) lsSet("nv", 1);
+  if(mode === "ok" && ME && NV() !== (lsGet("nv") === 1)) lsSet("nv", NV() ? 1 : 0);
   h.classList.toggle("nv", on);
   h.classList.toggle("nv-ord", NV() && mode === "ok" && (tab === "ordens" || tab === "condos" || tab === "enc"));
   h.classList.toggle("nv-eq", tab === "equipa");
@@ -6772,7 +6781,7 @@ function openCondosMais(){
     <h3>Por completar</h3><div class="pf-list">${row("Listas de condóminos", `${todos.filter(c => imp.has(c.id)).length} de ${tot} prédios`, "openPainelCondo('cdm')")}${row("Localização", `${todos.filter(c => temGeo(c)).length} de ${tot} prédios`, "openPainelCondo('loc')")}${row("Responsáveis por zona", `${nZr} de ${zs.length} zonas`, "openPainelCondo('zr')")}</div>`);
 }
 function nvPredioTopo(c, id, pend){
-  const resp = respZona(id), b = [`<button class="otop-b" onclick="editOt(null,'${id}')"><i class=ico-clip></i>Nova ordem</button>`];
+  const resp = respZona(id), b = [IS_ADMIN ? `<button class="otop-b" onclick="editOt(null,'${id}')"><i class=ico-clip></i>Nova ordem</button>` : `<button class="otop-b" onclick="openTrabalho('${id}')"><i class=ico-wrench></i>Novo trabalho</button>`];
   if(rotaUrl(c)) b.push(`<a class="otop-b" href="${rotaUrl(c)}" target="_blank" rel="noopener"><i class=ico-pin></i>Como chegar</a>`);
   if(VE_STOCK()) b.push(`<button class="otop-b" onclick="openResumoAno('${id}')"><i class=ico-print></i>Resumo do ano</button>`);
   if(IS_ADMIN) b.push(`<button class="otop-b" onclick="editCondo('${id}')"><i class=ico-sign></i>Editar</button>`);
@@ -7086,10 +7095,11 @@ function nvTecBloco(tec, ver){
   const h = o ? `<div class="nvh${anda ? " curso" : ""}"><div class="q"><span>${pausa ? "Em pausa desde as " + esc(ccPausas(cc).slice(-1)[0].i) : anda ? "A trabalhar desde as " + esc(cc.i) : "A seguir"}</span>${!anda && nvAtraso(o) ? '<span class="nve atraso">Em atraso</span>' : ""}</div>
     <div class="p">${esc(c.nome || "Sem condomínio")}</div>${c.morada ? `<div class="m">${esc(c.morada)}</div>` : ""}<div class="o">${esc(o.titulo)}</div>
     ${anda ? `<button class="btn ok" onclick="${act(`nvTerminei('${o.id}')`)}"><i class=ico-check></i>Terminei</button><div class="par"><button class="btn" onclick="${act(`${pausa ? "ccRetomar" : "ccPausa"}('${o.id}');render()`)}">${pausa ? "Retomar" : "Pausa"}</button><button class="btn" onclick="${act(`openOt('${o.id}')`)}">Ver ordem</button></div>`
-      : `<button class="btn pri" onclick="${act(`ccComecei('${o.id}');render()`)}">Comecei</button><div class="par">${rotaUrl(c) ? `<a class="btn" href="${rotaUrl(c)}" target="_blank" rel="noopener"><i class=ico-pin></i>Ir</a>` : ""}<button class="btn" onclick="${act(`openOt('${o.id}')`)}">Ver ordem</button></div>`}
+      : `${smOt(o) || isExt(o) ? "" : `<button class="btn pri" onclick="${act(`ccComecei('${o.id}');render()`)}">Comecei</button>`}<div class="par">${rotaUrl(c) ? `<a class="btn" href="${rotaUrl(c)}" target="_blank" rel="noopener"><i class=ico-pin></i>Ir</a>` : ""}<button class="btn" onclick="${act(`openOt('${o.id}')`)}">Ver ordem</button></div>`}
     ${plano && !anda ? `<button class="nao" onclick="${act(`agNaoAbrir('${o.id}')`)}">Não consegui</button>` : ""}</div>` : `<div class="nvh"><div class="p" style="margin:0">Nada para hoje</div><div class="o" style="margin-bottom:0">${feitas.length ? `Hoje já ${nvPlural(feitas.length, "fechou 1 ordem", "fechou " + feitas.length + " ordens")}.` : "Não tem ordens para hoje nem em atraso."}</div></div>`;
   const li = l => ver ? nvLista(l, false, true).replace(/onclick="openOt\([^"]*"/g, 'onclick="nvSoVer()"') : nvLista(l, false, true);
-  return `${h}${depois.length ? `<h3>Depois <span>${depois.length}</span></h3>${li(depois.slice(0, 8))}${depois.length > 8 ? `<button class="nv-mais" onclick="${act("otFilter='hoje';go('ordens')")}">Ver as ${depois.length}</button>` : ""}` : ""}${feitas.length ? `<h3>Feitas hoje <span>${feitas.length}</span></h3>${li(feitas)}` : ""}`;
+  const fora = plano ? minhas.filter(o => ativa(o) && !pend.includes(o) && (!o.data || o.data <= t)).length : 0;
+  return `${h}${depois.length ? `<h3>Depois <span>${depois.length}</span></h3>${li(depois.slice(0, 8))}${depois.length > 8 ? `<button class="nv-mais" onclick="${act("otFilter='hoje';go('ordens')")}">Ver as ${depois.length}</button>` : ""}` : ""}${fora ? `<button class="nv-mais" onclick="${act("otFilter='hoje';go('ordens')")}">${nvPlural(fora, "Mais 1 ordem fora do plano", "Mais " + fora + " ordens fora do plano")}</button>` : ""}${feitas.length ? `<h3>Feitas hoje <span>${feitas.length}</span></h3>${li(feitas)}` : ""}`;
 }
 function nvSoVer(){ toast("Isto é só para ver: não mexe nas ordens."); }
 // Terminei: abre a ordem, põe as horas e fica pronta para escrever o que foi feito e concluir
@@ -7105,10 +7115,10 @@ let nvTecSel = "";
 function openNvTec(id){
   const l = tecnicos().filter(x => x.papel === "tec"); if(!l.length){ toast("Ainda não há técnicos."); return; }
   if(id) nvTecSel = id; if(!l.some(x => x.id === nvTecSel)) nvTecSel = l.map(x => [Object.values(S.ots).filter(o => o.tecnico === x.id && ativa(o)).length, x.id]).sort((a, b) => b[0] - a[0])[0][1];
-  openSheet("Ecrã do técnico", `<div class="fchips">${l.map(x => fChip(x.id === nvTecSel, `openNvTec('${x.id}')`, esc((x.nome || "").split(" ").slice(0, 2).join(" ")))).join("")}</div><p class="mini">Com as ordens verdadeiras, mas só para ver. Os técnicos continuam com o ecrã de sempre.</p><div class="nvi">${nvTecBloco(nvTecSel, true)}</div>`);
+  openSheet("Ecrã do técnico", `<div class="fchips">${l.map(x => fChip(x.id === nvTecSel, `openNvTec('${x.id}')`, esc((x.nome || "").split(" ").slice(0, 2).join(" ")))).join("")}</div><p class="mini">Com as ordens verdadeiras, mas só para ver. Só vê este ecrã quem tiver o «Visual novo» ligado em Equipa.</p><div class="nvi">${nvTecBloco(nvTecSel, true)}</div>`);
 }
 
-Object.assign(window, { refreshQuiet, setPedeMat, pmAbrir, pmLer, pmPedir, enFornNovo, enExcel, enExcelN, enExcelTodas, enExcelTirar, loadEnc, enIr, enVer, openEnc, enNova, enMais, enTira, enOrdemMud, enGuardar, enPedir, enQ, enPor, enCopiar, enPedida, enChegou, enEntrou, enFatura, enFatGuardar, enTiraEnt, enFechar, enApagar, openPrevArranque, prevArranqueVer, prevComecar, filaRepetir, filaLimpar, ccFimFechar, ccFimMat, ccFimSim, ccFimNao, nvReabrir, nvZona, openCondosMais, nvPer, nvPerLer, nvVerAntigas, nvRegistar, nvVoltar, openNvAtribuir, openNvTec, nvSoVer, nvTerminei, openAtualizarCdm, acLer, acMarca, acApagar, acEsconder, acRepor, acGravar, smsLer, smsInfo, smsTel, cdmNovo, smsCancelar, openSms, smsLigar, smsTeste, smsChave, avisoFechar, mvQuemAuto, printMovFolha, repDesenhar, repJuntar, repOutra, concEscolhe, concMudar, folhaExcelSemana, folhaExcelPeriodo, descFolha, setRondaOn, rvAgora, rvAddPart, rvTirar, rvGuardar, rvServico, rvCompleta, openRondas, rondaAbrir, rondaServico, openRonda, rondaMarca, rondaFiltrar, rondaGuardar, rondaImprimir, devolverExcesso, openAvisos, setTema, setVePrev, raImprimir, openResumoAno, printResumoAno, pnPasso, ccComecei, ccPausa, ccRetomar, ccTerminei, tempoRapido, openFatTec, fatPasso, fatAtualizar, setVeFat, printFat, pTog, dcSet, dcOutra, dcAbrir, dcMud, qStep, chipPick, zVer, mvJuntar, mvQ, mvQset, mvPreco, ftFiltro, rqResumo, rqVer, bSemana, notifsTodasLidas, rcConta, hAgora, openCondoFiltro, cf2Lista, openOrdensMais, openPrintMenu, otSecToggle, agLimparArm, openOt, openFolhaOc, focFechar, focNaoE, setSemCusto, setAcomp, openEqSec, openPainelCondo, openTile, updOt, ctPrintLoc, openLocStock, openStockTudo, openMovs, mvSet, mvMais, openRegContagem, rcSet, rcRever, rcGuardar, openContagem, ctTog, ctSet, printContagem, rqVoltar, openLotacao, guardarLotacao, mrSemana, openMinhaReq, printMinhaReq, openRequisicao, entregarRequisicao, printRequisicao, rqMudar, rqSemana, rqSet, cdmPor, agTec, agSugerir, agLimpar, agSemana, agSel, agPor, agCelula, agTirar, agDrop, agNaoAbrir, agNaoGuardar, agMarcar, agMarcarTipo, agMarcarGuardar, agMarcarTirar, condoSync, condoAbrir, avalAbrir, pedirOrc, setOrc, orcAprovar, orcRecusarAbrir, orcRecusar, fhModo, fhTog, fhDia, fhApagarSel, ftProcurar, jtAbrir, fecharTratada, openFecharTratadas, ftDesenhar, ftUma, ftTodas, ftFechar, markNotifsRead, batchUma, batchGrupo, batchTodas, go, tarefaRapida, setFolhaVer, printSemana, printPeriodo, fecharFolha, abrirFolha, openHora, hTot, guardarHora, apagarHora, openFolha, printFolha, openDeclaracao, printDeclaracao, setFolhaHoras, fhMover, mpkAbrir, mpkLista, mpkEscolher, geoInfo, geoAqui, guardarAqui, detetarPredio, mudarLocalMeteo, procLocalMeteo, escolherLocalMeteo, usarLocalizacaoMeteo, togAlmoco, mudarForn, procCondoF, sugMat, verPredio, openResumos, svcTab, setSoRegMat, poeServico, cdmVoltar, naoTerminado, setFalta, horaDia, limparHoras, tirarDia, maisDia, twDiasMud, onTempo, ajudaNotificacoes, origemEntrega, verAcessos, abrirAcessos, escolherCondo, setOculto, openDesativar, desativarPassar, setZonaResp, passarZona, atribuirPorZona, armMat, togMat, onGrpSel, mudarGrupo, empresaTexto, empresaGuardar, empresaLogo, openEntrega, apagarEntrega, confirmarApagarEntrega, guiaPronta, render, renderListOnly, openSheet, closeSheet, armDelete, filterCondoSel, onCondoChange,
+Object.assign(window, { refreshQuiet, setPedeMat, setVisualNovo, pmAbrir, pmLer, pmPedir, enFornNovo, enExcel, enExcelN, enExcelTodas, enExcelTirar, loadEnc, enIr, enVer, openEnc, enNova, enMais, enTira, enOrdemMud, enGuardar, enPedir, enQ, enPor, enCopiar, enPedida, enChegou, enEntrou, enFatura, enFatGuardar, enTiraEnt, enFechar, enApagar, openPrevArranque, prevArranqueVer, prevComecar, filaRepetir, filaLimpar, ccFimFechar, ccFimMat, ccFimSim, ccFimNao, nvReabrir, nvZona, openCondosMais, nvPer, nvPerLer, nvVerAntigas, nvRegistar, nvVoltar, openNvAtribuir, openNvTec, nvSoVer, nvTerminei, openAtualizarCdm, acLer, acMarca, acApagar, acEsconder, acRepor, acGravar, smsLer, smsInfo, smsTel, cdmNovo, smsCancelar, openSms, smsLigar, smsTeste, smsChave, avisoFechar, mvQuemAuto, printMovFolha, repDesenhar, repJuntar, repOutra, concEscolhe, concMudar, folhaExcelSemana, folhaExcelPeriodo, descFolha, setRondaOn, rvAgora, rvAddPart, rvTirar, rvGuardar, rvServico, rvCompleta, openRondas, rondaAbrir, rondaServico, openRonda, rondaMarca, rondaFiltrar, rondaGuardar, rondaImprimir, devolverExcesso, openAvisos, setTema, setVePrev, raImprimir, openResumoAno, printResumoAno, pnPasso, ccComecei, ccPausa, ccRetomar, ccTerminei, tempoRapido, openFatTec, fatPasso, fatAtualizar, setVeFat, printFat, pTog, dcSet, dcOutra, dcAbrir, dcMud, qStep, chipPick, zVer, mvJuntar, mvQ, mvQset, mvPreco, ftFiltro, rqResumo, rqVer, bSemana, notifsTodasLidas, rcConta, hAgora, openCondoFiltro, cf2Lista, openOrdensMais, openPrintMenu, otSecToggle, agLimparArm, openOt, openFolhaOc, focFechar, focNaoE, setSemCusto, setAcomp, openEqSec, openPainelCondo, openTile, updOt, ctPrintLoc, openLocStock, openStockTudo, openMovs, mvSet, mvMais, openRegContagem, rcSet, rcRever, rcGuardar, openContagem, ctTog, ctSet, printContagem, rqVoltar, openLotacao, guardarLotacao, mrSemana, openMinhaReq, printMinhaReq, openRequisicao, entregarRequisicao, printRequisicao, rqMudar, rqSemana, rqSet, cdmPor, agTec, agSugerir, agLimpar, agSemana, agSel, agPor, agCelula, agTirar, agDrop, agNaoAbrir, agNaoGuardar, agMarcar, agMarcarTipo, agMarcarGuardar, agMarcarTirar, condoSync, condoAbrir, avalAbrir, pedirOrc, setOrc, orcAprovar, orcRecusarAbrir, orcRecusar, fhModo, fhTog, fhDia, fhApagarSel, ftProcurar, jtAbrir, fecharTratada, openFecharTratadas, ftDesenhar, ftUma, ftTodas, ftFechar, markNotifsRead, batchUma, batchGrupo, batchTodas, go, tarefaRapida, setFolhaVer, printSemana, printPeriodo, fecharFolha, abrirFolha, openHora, hTot, guardarHora, apagarHora, openFolha, printFolha, openDeclaracao, printDeclaracao, setFolhaHoras, fhMover, mpkAbrir, mpkLista, mpkEscolher, geoInfo, geoAqui, guardarAqui, detetarPredio, mudarLocalMeteo, procLocalMeteo, escolherLocalMeteo, usarLocalizacaoMeteo, togAlmoco, mudarForn, procCondoF, sugMat, verPredio, openResumos, svcTab, setSoRegMat, poeServico, cdmVoltar, naoTerminado, setFalta, horaDia, limparHoras, tirarDia, maisDia, twDiasMud, onTempo, ajudaNotificacoes, origemEntrega, verAcessos, abrirAcessos, escolherCondo, setOculto, openDesativar, desativarPassar, setZonaResp, passarZona, atribuirPorZona, armMat, togMat, onGrpSel, mudarGrupo, empresaTexto, empresaGuardar, empresaLogo, openEntrega, apagarEntrega, confirmarApagarEntrega, guiaPronta, render, renderListOnly, openSheet, closeSheet, armDelete, filterCondoSel, onCondoChange,
   doLogin, logout, enablePush, openPerfil, openPerfilDados, openPerfilAss, openPerfilPw, savePerfil, changePw, newUser, createUser, openPessoa, savePessoa, resetPw, setAtivo, copyText,
   exportJSON, exportCSV, openNotifs, editCondo, saveCondo, delCondo, openCondo, editEquip, saveEquip, delEquip, openEquip,
   editPlan, savePlan, openPlan, genFromPlan, editOt, saveOt, assignOt, setEstado, toggleCk, addPart, rmPart, onNotes, onTempo,
