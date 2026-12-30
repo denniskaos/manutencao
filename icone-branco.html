@@ -1,0 +1,39 @@
+<!DOCTYPE html>
+<html lang="pt-PT">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex">
+<meta name="theme-color" content="#1d2125">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Manutenção">
+<title>Manutenção</title>
+<link rel="manifest" href="manifest-branco.webmanifest">
+<link rel="icon" href="icone3-192.png">
+<link rel="apple-touch-icon" sizes="180x180" href="icone3-180.png">
+<script>
+// Página só para instalar a app com o ícone branco: o iPhone lê o ícone daqui, por isso está fixo na página.
+if(navigator.standalone || matchMedia("(display-mode: standalone)").matches) location.replace("./");
+// um service worker antigo (até à v322) pode ter guardado esta página no lugar da app: limpa e abre a app
+else if(!location.pathname.endsWith("/icone-branco.html") && window.caches) caches.keys().then(ks => Promise.all(ks.map(k => caches.delete(k)))).then(() => location.reload());
+</script>
+<style>
+body{margin:0;min-height:100vh;box-sizing:border-box;padding:48px 24px;background:#1d2125;color:#fff;font:17px/1.5 -apple-system,"Segoe UI",sans-serif;display:flex;flex-direction:column;align-items:center}
+img{width:120px;border-radius:27px;border:1px solid #4a5057}
+h1{font-size:22px;margin:20px 0 8px;text-align:center}
+ol{max-width:340px;padding-left:24px;margin:12px 0}
+li{margin:12px 0}
+</style>
+</head>
+<body>
+<img src="icone3-180.png" alt="Ícone branco da Manutenção">
+<h1>Instalar com o ícone branco</h1>
+<ol>
+<li>Toca em <b>Partilhar</b>, no Safari.</li>
+<li>Escolhe <b>Adicionar ao ecrã principal</b>.</li>
+<li>Confirma que o ícone está branco e toca em <b>Adicionar</b>.</li>
+</ol>
+</body>
+</html>
