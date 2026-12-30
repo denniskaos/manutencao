@@ -1602,7 +1602,7 @@ function openSheet(title, html, refresh){
   $("#scrim").classList.add("open"); $("#sheet").scrollTop = 0; histAcerta();
   sheetRefresh = refresh ? () => { const m = guardarForm(); const y = $("#sheet").scrollTop; refresh(); reporForm(m); mpkSync(); $("#sheet").scrollTop = y; } : null;
 }
-function hideSheet(){ $("#scrim").classList.remove("open"); sheetRefresh = null; nvDocar(false); }
+function hideSheet(){ $("#scrim").classList.remove("open"); sheetRefresh = null; nvTrab = ""; nvDocar(false); }
 function closeSheet(){ DIAS_RASC = {}; hideSheet(); histAcerta(); }
 $("#scrim").addEventListener("click", e => { if(e.target.id === "scrim") closeSheet(); });
 document.addEventListener("keydown", e => { if(e.key === "Escape") closeSheet(); });
@@ -4414,11 +4414,13 @@ function openOt(id){
   if(!S.ots[id]) return;
   if(isEntrega(S.ots[id])) return openEntrega(id);
   if(rondaVisita(S.ots[id]) && !RV_COMPLETA) return openRondaVisita(id);
+  if(RV_COMPLETA) nvTrab = id; else if(nvTrab !== id) nvTrab = "";
   RV_COMPLETA = false;
   if(nvDoca()) nvGuardarNotas(id);
   readNotifsForOrder(id);
   const draw = () => {
     const o = S.ots[id]; if(!o) return "";
+    if(nvConsulta(o)) return nvFicha(o);
     const p = PRIOR[o.prioridade] || PRIOR.media; const ck = o.checklist || []; const done = ck.filter(c=>c.ok).length;
     const c = S.condos[condoOf(o)] || {};
     const locked = o.estado === "concluida";
@@ -4430,7 +4432,7 @@ function openOt(id){
     const segE = `<div class="seg" style="margin-bottom:12px">${Object.entries(ESTADOS).map(([k,l]) => k==="concluida"
         ? `<button class="${o.estado===k?"on":""}" data-e="${k}" onclick="${o.estado===k||!mine?"":`setEstado('${id}','concluida',true)`}">${l}</button>`
         : `<button class="${o.estado===k?"on":""}" data-e="${k}" onclick="setEstado('${id}','${k}')">${k === "orcamento" ? "Orçamento" : l}</button>`).join("")}</div>`;
-    return `${rondaPainel(o, id, locked)}${IS_ADMIN || !VIS27() ? segE : ""}
+    return `${NV() && IS_ADMIN && o.tecnico !== ME ? `<button class="nv-volta" onclick="nvVoltar('${id}')">‹ Voltar à ordem</button>` : ""}${rondaPainel(o, id, locked)}${IS_ADMIN || !VIS27() ? segE : ""}
       ${IS_ADMIN?`<div class="panel"><label class="f" style="margin:0"><span>${isExt(o) ? "Responsável" : "Atribuída a"}</span><select onchange="assignOt('${id}', this.value)">${techOptions(o.tecnico)}</select></label>
         ${o.tecnico && o.tecnico !== ME && !locked && phoneOf(o.tecnico) ? `<div style="margin-top:10px">${waBtn(phoneOf(o.tecnico), waOrdem(o), "Enviar também por WhatsApp")}</div>` : ""}</div>`:""}
 ${VIS27() ? `
@@ -4517,7 +4519,7 @@ ${VIS27() ? `
     $("#sheet").scrollTop = st;
   });
   sheetOrdem = id; nvDocar(true); delete SMSF[id]; smsOrdem(id);
-  setTimeout(() => preTempoVisita(id), 50);
+  if(!nvConsulta(S.ots[id])) setTimeout(() => preTempoVisita(id), 50);
   // vai buscar a versão atual da ordem (o aparelho pode ter ficado desatualizado em segundo plano)
   sb.from("ordens").select("*").eq("id", id).maybeSingle().then(({ data }) => { if(!data || !S.ots[id]) return; const f = fromRow(data); if(JSON.stringify(f) !== JSON.stringify({ ...S.ots[id], ...f })) { S.ots[id] = { ...S.ots[id], ...f }; render(); } }).catch(() => {});
 }
@@ -6429,25 +6431,72 @@ function nvCard(o, semCondo, semTec){
 }
 const nvLista = (l, a, b) => `<div class="ocl">${l.map(o => nvCard(o, a, b)).join("")}</div>`;
 const nvPri = o => ({ muito: 0, alta: 1 })[o.prioridade] ?? 2;
-// grupos por urgência. Em "Pendentes" os atrasados mostram só os primeiros, para hoje e os próximos dias não ficarem lá no fundo
-const NV_ATR = 8;
-function nvGrupos(lista, semCondo, semTec, curto, verMais){
-  const t = today(), porData = (a, b) => (a.data || "9999").localeCompare(b.data || "9999") || nvPri(a) - nvPri(b);
-  const at = lista.filter(nvAtraso).sort((a, b) => nvPri(a) - nvPri(b) || porData(a, b)), pt = lista.filter(o => ativa(o) && !nvAtraso(o)).sort(porData);
-  const lim = addDays(t, -30), g = [];
-  if(curto) g.push(["Em atraso", at, NV_ATR]);
-  else { g.push(["Em atraso até 30 dias", at.filter(o => o.data >= lim)]); g.push(["Em atraso há mais de 30 dias", at.filter(o => o.data < lim)]); }
-  g.push(["Hoje", pt.filter(o => o.data === t)], ["Próximos dias", pt.filter(o => o.data > t)], ["Sem data", pt.filter(o => !o.data)], ["À espera de orçamento", lista.filter(o => o.estado === "orcamento")], ["Concluídas", lista.filter(o => o.estado === "concluida")]);
+// No escritório a ordem abre para ver e gerir. Horas, material e concluir só depois de "Registar trabalho" (nvTrab = ordem em registo)
+let nvTrab = "";
+const nvConsulta = o => NV() && IS_ADMIN && !!o && nvTrab !== o.id && o.tecnico !== ME;
+function nvRegistar(id){ nvTrab = id; openOt(id); }
+function nvVoltar(id){ nvGuardarNotas(null); nvTrab = ""; openOt(id); }
+function nvFicha(o){
+  const id = o.id, c = S.condos[condoOf(o)] || {}, cid = condoOf(o), p = PRIOR[o.prioridade] || PRIOR.media, fechada = o.estado === "concluida", ext = isExt(o);
+  const fotos = o.fotos || []; if(fotos.length) ensureUrls(fotos).then(ch => { if(ch && sheetRefresh) sheetRefresh(); });
+  const tel = o.tecnico ? phoneOf(o.tecnico) : "", temCdm = cid && Object.values(S.cdm).some(x => x.condoId === cid);
+  const notas = String(o.notas || "").trim(), dias = (Array.isArray(o.dias) ? o.dias : []).filter(x => Number(x.m) > 0 || x.n), pecas = o.pecas || [], ck = o.checklist || [];
+  const dl = l => l.filter(x => x[1]).map(([a, b]) => `<dt>${a}</dt><dd>${b}</dd>`).join("");
+  const bt = [];
+  if(cid) bt.push(temCdm ? `<button class="otop-b" onclick="openCondo('${cid}','cdm')"><i class=ico-users></i>Condóminos</button>` : `<button class="otop-b" onclick="editCdm(null,'${cid}','${id}')"><i class=ico-users></i>+ Condómino</button>`);
+  if(tel) bt.push(`<a class="otop-b" href="tel:${esc(tel.replace(/[^+\d]/g, ""))}"><i class=ico-phone></i>Ligar</a>`, `<a class="otop-b" href="${esc(waLink(tel, waOrdem(o)))}" target="_blank" rel="noopener"><i class=ico-mobile></i>WhatsApp</a>`);
+  if(rotaUrl(c)) bt.push(`<a class="otop-b" href="${rotaUrl(c)}" target="_blank" rel="noopener"><i class=ico-pin></i>Mapa</a>`);
+  const feito = dl([["Concluída", fechada && o.concluida ? fmtDate(o.concluida) + (o.concluidoPor ? " por " + esc(nm(o.concluidoPor)) : "") : ""], ["Empresa", ext || o.semCusto ? esc(o.empresa || "") : ""], ["Contactada em", ext && o.contactada ? fmtDate(o.contactada) : ""], ["Referência", ext ? esc(o.refExterna || "") : ""],
+    ["Tempo", !ext && Number(o.tempo) > 0 ? tempoTxt(o) : ""], ["Material", pecas.map(x => `${esc(x.n)} × ${esc(x.q)}`).join("<br>")], ["Extra", o.extra ? exNome(o.extra) : ""], ["Falta fazer", esc(o.falta || "")], ["Verificações", ck.length ? `${ck.filter(x => x.ok).length} de ${ck.length}` : ""], ["Valor", fechada && !ext && !o.jaTratada && !smOt(o) ? eur(valores(o).total) : ""]]);
+  const txt = [notas && esc(notas), ...dias.filter(x => x.n).map(x => `${x.d ? "<b>" + fmtCurta(x.d) + "</b> " : ""}${esc(x.n)}`)].filter(Boolean).join("\n");
+  return `<div class="nvf"><div class="otop">
+    <div class="otop-tg"><span class="nve${o.estado === "curso" ? " curso" : fechada ? " feito" : ""}">${ESTADOS[o.estado] || esc(o.estado || "")}</span>${isUrg(o) ? `<span class="nve atraso">${p[0]}</span>` : ""}<span class="nve">${esc(tipoNome(o.tipo))}</span><span class="otop-dt">${o.data && !fechada ? `Prevista ${fmtCurta(o.data)} · ${nvHa(o)}` : ""}</span></div>
+    <a href="#" class="otop-nm" onclick="event.preventDefault();openCondo('${cid}')">${esc(cName(cid))}</a>${c.morada ? `<div class="otop-mr">${esc(c.morada)}</div>` : ""}
+    ${o.descricao ? `<div class="nvf-d">${esc(o.descricao)}</div>` : ""}
+    ${(() => { const l = dl([["Pedido por", esc(o.solicitante || "")], ["Zona", esc(o.zona || "")], ["Equipamento", o.equipId && S.equip[o.equipId] ? esc(eqName(o.equipId)) : ""], ["No plano", o.agendaDia ? fmtDate(o.agendaDia) : ""], ["Acessos", c.notas ? `<span style="white-space:pre-wrap">${esc(c.notas)}</span>` : ""]]); return l ? `<dl class="kv">${l}</dl>` : ""; })()}
+    ${bt.length ? `<div class="otop-bs">${bt.join("")}</div>` : ""}</div>
+  <h3>Gestão</h3><div class="nvf-g"><label class="f"><span>${ext ? "Responsável" : "Atribuída a"}</span><select onchange="assignOt('${id}', this.value)">${techOptions(o.tecnico)}</select></label>
+    ${fechada ? "" : `<label class="f"><span>Estado</span><select onchange="setEstado('${id}', this.value)">${["aberta", "curso", "orcamento"].map(k => `<option value="${k}"${o.estado === k ? " selected" : ""}>${k === "orcamento" ? "Orçamento" : ESTADOS[k]}</option>`).join("")}</select></label>`}</div>
+  ${o.estado === "orcamento" ? orcPanel(o, id) : ""}
+  <h3>O que já foi feito</h3>${feito || txt ? `${feito ? `<dl class="kv">${feito}</dl>` : ""}${txt ? `<div class="nvf-d">${txt}</div>` : ""}` : `<p class="nvf-0">Ainda não há nada registado.</p>`}
+  <h3>Fotografias${fotos.length ? ` <span>${fotos.length}</span>` : ""}</h3>${fotos.length ? `<div class="fotos">${fotos.map(ph => `<div class="ph" onclick="viewFoto('${esc(ph)}')">${URLS[ph] ? `<img src="${esc(URLS[ph])}" alt="" loading="lazy">` : ""}</div>`).join("")}</div>` : `<p class="nvf-0">Sem fotografias.</p>`}
+  ${fechada ? smsPanel(o, id) : ""}
+  <div class="actions"><button class="btn" onclick="showReport('${id}')">Relatório</button>${ext ? "" : `<button class="btn" onclick="printOt('${id}')"><i class=ico-print></i>Imprimir</button>`}</div>
+  <div class="ofoot">${canEditOt(o) ? `<button class="btn" onclick="editOt('${id}')">Editar ordem</button>` : ""}<button class="btn" onclick="nvRegistar('${id}')">${fechada ? "Corrigir ou reabrir" : ext ? "Registar contacto" : "Registar trabalho"}</button></div></div>`;
+}
+// linha da lista de Ordens. No PC largo fica em colunas; o vermelho é só para as urgentes, porque quase todas têm data passada (vem do Gecond)
+const nvHa = o => { if(o.estado === "concluida" || !o.data) return ""; const t = today(); if(o.data === t) return "hoje"; if(o.data > t){ const n = diasEntre(t, o.data); return n === 1 ? "amanhã" : `daqui a ${n} dias`; } const n = diasEntre(o.data, t); return n === 1 ? "ontem" : `há ${n} dias`; };
+function nvLinha(o, semCondo, semTec){
+  const c = S.condos[condoOf(o)] || {}, d = String((o.estado === "concluida" ? o.concluida : o.data) || "").slice(0, 10), [y, m, dd] = d.split("-"), nf = (o.fotos || []).length;
+  const tit = `${o.agendaFixa ? "📌 " : ""}${isTrab(o) ? "<i class=ico-wrench></i>" : ""}${esc(o.titulo)}${isExt(o) ? " <i class=ico-lift></i>" : ""}`;
+  const pess = !IS_ADMIN || semTec ? "" : o.tecnico ? esc(nm(o.tecnico)) : `<span class="nvw">Por atribuir</span>${gecResp(o) ? " (Gecond: " + esc(gecResp(o)) + ")" : ""}`;
+  const urg = ativa(o) && isUrg(o) ? `<span class="nvw">${o.prioridade === "muito" ? "Muito urgente" : "Urgente"}</span>` : "", ha = nvHa(o);
+  const pred = semCondo ? "" : c.nome ? `${esc(c.nome)}${c.codigo ? ` <span class="cod">${esc(c.codigo)}</span>` : ""}` : "Sem condomínio";
+  const est = o.estado === "aberta" ? "" : nvEtiqueta(o);
+  return `<div class="nvo nvl${nvDoca() && sheetOrdem === o.id ? " sel" : ""}" data-ot="${o.id}" onclick="openOt('${o.id}')"><span class="dia">${d ? `${+dd}<small>${MES_CURTO[+m - 1]}${y !== today().slice(0, 4) ? " " + y.slice(2) : ""}</small>` : "<small>sem data</small>"}</span><span class="tx">${pred ? `<b>${pred}</b><span class="oq">${tit}</span>` : `<b>${tit}</b>`}</span><span class="qm">${[urg && `<span class="c-u">${urg}</span>`, pess && `<span class="c-p">${pess}</span>`, ha && `<span class="c-h">${ha}</span>`, `<span class="c-n">${numOt(o) ? "n.º&nbsp;" + esc(numOt(o)) : ""}${nf ? ` <i class=ico-camera></i>${nf}` : ""}</span>`].filter(Boolean).join("")}</span>${est}</div>`;
+}
+// grupos: urgentes, hoje, próximos dias e o que já passou da data, sempre do mais recente para o mais antigo
+const NV_ANT = 8;
+function nvGrupos(lista, semCondo, semTec, curto){
+  const t = today(), lim = addDays(t, -30), k = o => (o.estado === "concluida" ? o.concluida : o.data) || "";
+  const rec = (a, b) => k(b).localeCompare(k(a)), cresc = (a, b) => k(a).localeCompare(k(b));
+  const at = lista.filter(ativa), urg = at.filter(isUrg).sort(rec), r = at.filter(o => !isUrg(o) && o.estado !== "curso"), g = [];
+  const mais = curto && nvAntTodas !== otFilter;
+  g.push(["Urgentes", urg], ["Em curso", at.filter(o => !isUrg(o) && o.estado === "curso").sort(rec)], ["Hoje", r.filter(o => o.data === t)], ["Próximos dias", r.filter(o => o.data > t).sort(cresc)],
+    ["Últimos 30 dias", r.filter(o => o.data && o.data < t && o.data >= lim).sort(rec)], ["Há mais de 30 dias", r.filter(o => o.data && o.data < lim).sort(rec), mais ? NV_ANT : 0],
+    ["Sem data", r.filter(o => !o.data)], ["À espera de orçamento", lista.filter(o => o.estado === "orcamento").sort(rec)], ["Concluídas", lista.filter(o => o.estado === "concluida").sort(rec)]);
   let resta = listMax, h = "", falta = 0;
   for(const [tit, l, max] of g){
     if(!l.length) continue;
     const n = Math.min(l.length, max || l.length, Math.max(0, resta)); resta -= n;
-    if(n) h += `<h3>${tit} <span>${l.length}</span></h3>${nvLista(l.slice(0, n), semCondo, semTec)}`;
-    if(max && l.length > n && n) h += `<button class="nv-mais" onclick="${verMais}">Ver as ${l.length} em atraso</button>`;
+    if(n) h += `<h3>${tit} <span>${l.length}</span></h3><div class="ocl">${l.slice(0, n).map(o => nvLinha(o, semCondo, semTec)).join("")}</div>`;
+    if(max && l.length > n && n) h += `<button class="nv-mais" onclick="nvVerAntigas()">Ver as ${l.length} com mais de 30 dias</button>`;
     else falta += l.length - n;
   }
   return h + (falta ? `<div class="actions" style="justify-content:center;margin:12px 0"><button class="btn" onclick="listMax+=100;renderListOnly()">Mostrar mais (${falta} restantes)</button></div>` : "");
 }
+let nvAntTodas = "";
+function nvVerAntigas(){ nvAntTodas = otFilter; listMax = Math.max(listMax, 300); renderListOnly(); }
 function nvInicio({ t, ots, porAtribuir, tecs, tl, L, linha }){
   const atr = ots.filter(nvAtraso), orc = ots.filter(o => o.estado === "orcamento").sort((a, b) => (a.criada || "").localeCompare(b.criada || "")), cur = sortOts(ots.filter(o => o.estado === "curso"));
   window.__nvPA = L.filter(x => x.includes("openTile('pa:"));
@@ -6471,9 +6520,9 @@ function nvOrdens(c, { estC, filtros, gs, ks, semTec }){
   const lista = otGrp ? gs[otGrp] : c.list;
   return `<div class="pnov ordn"><h2>Ordens <span style="display:flex;gap:6px"><button class="btn sm" onclick="openOrdensMais()" aria-label="Mais ações">•••</button><button class="btn pri sm" onclick="editOt()">+ Nova</button></span></h2>
   <input class="search" placeholder="Procurar por nº, título, prédio, zona…" value="${esc(q)}" oninput="q=this.value;renderListOnly()">
-  ${otOrig === "entr" ? "" : `<div class="fchips">${estC.map(([k, l, n]) => fChip(otFilter === k, `otFilter='${k}';listMax=50;render()`, l, n, k === "atraso")).join("")}</div>`}
+  ${otOrig === "entr" ? "" : `<div class="fchips">${estC.map(([k, l, n]) => fChip(otFilter === k, `otFilter='${k}';listMax=50;render()`, l, n)).join("")}</div>`}
   ${filtros}
-  <div id="lst">${lista && lista.length ? nvGrupos(lista, !!condoF, semTec, otFilter !== "atraso" && !q, "otFilter='atraso';listMax=50;render();document.getElementById('app').scrollTop=0") : emptyBox(c.any ? "Nenhuma ordem corresponde ao filtro." : "Ainda não há ordens de trabalho.")}</div></div>`;
+  <div id="lst">${lista && lista.length ? nvGrupos(lista, !!condoF, semTec, !q) : emptyBox(c.any ? "Nenhuma ordem corresponde ao filtro." : "Ainda não há ordens de trabalho.")}</div></div>`;
 }
 /* ---------- técnico: trabalho seguinte num cartão grande ---------- */
 const ccDe = (id, tec) => tec === ME ? ccLer(id) : null;
@@ -6512,7 +6561,7 @@ function openNvTec(id){
   openSheet("Ecrã do técnico", `<div class="fchips">${l.map(x => fChip(x.id === nvTecSel, `openNvTec('${x.id}')`, esc((x.nome || "").split(" ").slice(0, 2).join(" ")))).join("")}</div><p class="mini">Com as ordens verdadeiras, mas só para ver. Os técnicos continuam com o ecrã de sempre.</p><div class="nvi">${nvTecBloco(nvTecSel, true)}</div>`);
 }
 
-Object.assign(window, { openNvAtribuir, openNvTec, nvSoVer, nvTerminei, openAtualizarCdm, acLer, acMarca, acApagar, acEsconder, acRepor, acGravar, smsLer, smsInfo, smsTel, cdmNovo, smsCancelar, openSms, smsLigar, smsTeste, smsChave, avisoFechar, mvQuemAuto, printMovFolha, repDesenhar, repJuntar, repOutra, concEscolhe, concMudar, folhaExcelSemana, folhaExcelPeriodo, descFolha, setRondaOn, rvAgora, rvAddPart, rvTirar, rvGuardar, rvServico, rvCompleta, openRondas, rondaAbrir, rondaServico, openRonda, rondaMarca, rondaFiltrar, rondaGuardar, rondaImprimir, devolverExcesso, openAvisos, setTema, setVePrev, raImprimir, openResumoAno, printResumoAno, pnPasso, ccComecei, ccPausa, ccRetomar, ccTerminei, tempoRapido, openFatTec, fatPasso, fatAtualizar, setVeFat, printFat, pTog, dcSet, dcOutra, dcAbrir, dcMud, qStep, chipPick, zVer, mvJuntar, mvQ, mvQset, mvPreco, ftFiltro, rqResumo, rqVer, bSemana, notifsTodasLidas, rcConta, hAgora, openCondoFiltro, cf2Lista, openOrdensMais, openPrintMenu, otSecToggle, agLimparArm, openOt, openFolhaOc, focFechar, focNaoE, setSemCusto, setAcomp, openEqSec, openPainelCondo, openTile, updOt, ctPrintLoc, openLocStock, openStockTudo, openMovs, mvSet, mvMais, openRegContagem, rcSet, rcRever, rcGuardar, openContagem, ctTog, ctSet, printContagem, rqVoltar, openLotacao, guardarLotacao, mrSemana, openMinhaReq, printMinhaReq, openRequisicao, entregarRequisicao, printRequisicao, rqMudar, rqSemana, rqSet, cdmPor, agTec, agSugerir, agLimpar, agSemana, agSel, agPor, agCelula, agTirar, agDrop, agNaoAbrir, agNaoGuardar, agMarcar, agMarcarTipo, agMarcarGuardar, agMarcarTirar, condoSync, condoAbrir, avalAbrir, pedirOrc, setOrc, orcAprovar, orcRecusarAbrir, orcRecusar, fhModo, fhTog, fhDia, fhApagarSel, ftProcurar, jtAbrir, fecharTratada, openFecharTratadas, ftDesenhar, ftUma, ftTodas, ftFechar, markNotifsRead, batchUma, batchGrupo, batchTodas, go, tarefaRapida, setFolhaVer, printSemana, printPeriodo, fecharFolha, abrirFolha, openHora, hTot, guardarHora, apagarHora, openFolha, printFolha, openDeclaracao, printDeclaracao, setFolhaHoras, fhMover, mpkAbrir, mpkLista, mpkEscolher, geoInfo, geoAqui, guardarAqui, detetarPredio, mudarLocalMeteo, procLocalMeteo, escolherLocalMeteo, usarLocalizacaoMeteo, togAlmoco, mudarForn, procCondoF, sugMat, verPredio, openResumos, svcTab, setSoRegMat, poeServico, cdmVoltar, naoTerminado, setFalta, horaDia, limparHoras, tirarDia, maisDia, twDiasMud, onTempo, ajudaNotificacoes, origemEntrega, verAcessos, abrirAcessos, escolherCondo, setOculto, openDesativar, desativarPassar, setZonaResp, passarZona, atribuirPorZona, armMat, togMat, onGrpSel, mudarGrupo, empresaTexto, empresaGuardar, empresaLogo, openEntrega, apagarEntrega, confirmarApagarEntrega, guiaPronta, render, renderListOnly, openSheet, closeSheet, armDelete, filterCondoSel, onCondoChange,
+Object.assign(window, { nvVerAntigas, nvRegistar, nvVoltar, openNvAtribuir, openNvTec, nvSoVer, nvTerminei, openAtualizarCdm, acLer, acMarca, acApagar, acEsconder, acRepor, acGravar, smsLer, smsInfo, smsTel, cdmNovo, smsCancelar, openSms, smsLigar, smsTeste, smsChave, avisoFechar, mvQuemAuto, printMovFolha, repDesenhar, repJuntar, repOutra, concEscolhe, concMudar, folhaExcelSemana, folhaExcelPeriodo, descFolha, setRondaOn, rvAgora, rvAddPart, rvTirar, rvGuardar, rvServico, rvCompleta, openRondas, rondaAbrir, rondaServico, openRonda, rondaMarca, rondaFiltrar, rondaGuardar, rondaImprimir, devolverExcesso, openAvisos, setTema, setVePrev, raImprimir, openResumoAno, printResumoAno, pnPasso, ccComecei, ccPausa, ccRetomar, ccTerminei, tempoRapido, openFatTec, fatPasso, fatAtualizar, setVeFat, printFat, pTog, dcSet, dcOutra, dcAbrir, dcMud, qStep, chipPick, zVer, mvJuntar, mvQ, mvQset, mvPreco, ftFiltro, rqResumo, rqVer, bSemana, notifsTodasLidas, rcConta, hAgora, openCondoFiltro, cf2Lista, openOrdensMais, openPrintMenu, otSecToggle, agLimparArm, openOt, openFolhaOc, focFechar, focNaoE, setSemCusto, setAcomp, openEqSec, openPainelCondo, openTile, updOt, ctPrintLoc, openLocStock, openStockTudo, openMovs, mvSet, mvMais, openRegContagem, rcSet, rcRever, rcGuardar, openContagem, ctTog, ctSet, printContagem, rqVoltar, openLotacao, guardarLotacao, mrSemana, openMinhaReq, printMinhaReq, openRequisicao, entregarRequisicao, printRequisicao, rqMudar, rqSemana, rqSet, cdmPor, agTec, agSugerir, agLimpar, agSemana, agSel, agPor, agCelula, agTirar, agDrop, agNaoAbrir, agNaoGuardar, agMarcar, agMarcarTipo, agMarcarGuardar, agMarcarTirar, condoSync, condoAbrir, avalAbrir, pedirOrc, setOrc, orcAprovar, orcRecusarAbrir, orcRecusar, fhModo, fhTog, fhDia, fhApagarSel, ftProcurar, jtAbrir, fecharTratada, openFecharTratadas, ftDesenhar, ftUma, ftTodas, ftFechar, markNotifsRead, batchUma, batchGrupo, batchTodas, go, tarefaRapida, setFolhaVer, printSemana, printPeriodo, fecharFolha, abrirFolha, openHora, hTot, guardarHora, apagarHora, openFolha, printFolha, openDeclaracao, printDeclaracao, setFolhaHoras, fhMover, mpkAbrir, mpkLista, mpkEscolher, geoInfo, geoAqui, guardarAqui, detetarPredio, mudarLocalMeteo, procLocalMeteo, escolherLocalMeteo, usarLocalizacaoMeteo, togAlmoco, mudarForn, procCondoF, sugMat, verPredio, openResumos, svcTab, setSoRegMat, poeServico, cdmVoltar, naoTerminado, setFalta, horaDia, limparHoras, tirarDia, maisDia, twDiasMud, onTempo, ajudaNotificacoes, origemEntrega, verAcessos, abrirAcessos, escolherCondo, setOculto, openDesativar, desativarPassar, setZonaResp, passarZona, atribuirPorZona, armMat, togMat, onGrpSel, mudarGrupo, empresaTexto, empresaGuardar, empresaLogo, openEntrega, apagarEntrega, confirmarApagarEntrega, guiaPronta, render, renderListOnly, openSheet, closeSheet, armDelete, filterCondoSel, onCondoChange,
   doLogin, logout, enablePush, openPerfil, openPerfilDados, openPerfilAss, openPerfilPw, savePerfil, changePw, newUser, createUser, openPessoa, savePessoa, resetPw, setAtivo, copyText,
   exportJSON, exportCSV, openNotifs, editCondo, saveCondo, delCondo, openCondo, editEquip, saveEquip, delEquip, openEquip,
   editPlan, savePlan, openPlan, genFromPlan, editOt, saveOt, assignOt, setEstado, toggleCk, addPart, rmPart, onNotes, onTempo,
