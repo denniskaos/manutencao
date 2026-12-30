@@ -62,7 +62,7 @@ const DATAS = (process.env.DATAS || "2026-12-17T10:30:00Z,2027-01-20T10:30:00Z")
     if(papel === "dono"){   // Resumo do ano: os botões têm de chegar mesmo a imprimir
       aqui = "resumo do ano";
       try{
-        await pg.evaluate(() => { window.__imprimiu = 0; window.print = () => { window.__imprimiu++; }; go("condos"); });
+        await pg.evaluate(() => { window.__imprimiu = 0; window.print = () => { window.__imprimiu++; }; go("condos"); const z = document.querySelector(".nvz"); if(z) z.click(); /* no visual novo os prédios estão dentro da zona */ });
         await pg.waitForTimeout(300);
         await pg.evaluate(() => { const e = document.querySelector('[onclick*="openCondo("]'); if(!e) throw new Error("sem prédios"); e.click(); });
         await pg.waitForTimeout(400); await pg.click("text=Resumo do ano"); await pg.waitForTimeout(300);
