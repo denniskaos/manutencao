@@ -87,6 +87,25 @@ const DATAS = (process.env.DATAS || "2026-12-17T10:30:00Z,2027-01-20T10:30:00Z")
       }catch(e){ erros.push(`${onde} · ${aqui}: ${e.message.split("\n")[0]}`); }
     }
     if(papel !== "dono" && await pg.evaluate(() => { go("enc"); return !!document.querySelector(".nven"); })) erros.push(`${onde}: as encomendas são só do dono`);
+    {   // eliminar ordem: só o dono vê o botão na ficha; pede confirmação e apaga uma vez
+      aqui = "eliminar ordem";
+      try{
+        const el = await ctx.newPage(); el.on("pageerror", e => erros.push(`${onde} · eliminar ordem: ${e.message}`)); el.setDefaultTimeout(4000);
+        await el.goto(`http://localhost:${port}/`); await el.waitForTimeout(1200); const q = (ok, m) => { if(!ok) erros.push(`${onde} · ${aqui}: ${m}`); };
+        for(const est of ["aberta", "concluida"]){
+          const id = await el.evaluate(([est, dono]) => { window.__MOCK_WRITES = []; const o = __MOCKDB.ordens.find(x => x.estado === est && (dono || x.tecnico === __MOCKME) && !x.so_material && !x.ronda); if(!o) return ""; openOt(o.id); return o.id; }, [est, papel === "dono" || papel === "administrativo"]); if(!id) continue;
+          await el.waitForTimeout(300); const apag = () => el.evaluate(() => __MOCK_WRITES.filter(w => w[0] === "ordens" && !w[1]).length);
+          if(papel !== "dono"){ q(!(await el.$(".cdel.elim")), "botão a quem não é o dono"); await el.evaluate(id => elimAbrir(id), id); q(!(await el.$("#elim_sim")), "abriu a quem não é o dono"); continue; }
+          await el.click(".cdel.elim"); q(/Não dá para recuperar/.test(await el.innerText("#sheet")) && !(await apag()), "apagou sem confirmar");
+          await el.click("text=Não, voltar"); q(!(await apag()) && !!(await el.$(".cdel.elim")), "voltar não abre a ordem"); await el.click(".cdel.elim");
+          if(process.env.CAPTURAS) await el.screenshot({ path: `${process.env.CAPTURAS}/elim-${onde.replace(/\W+/g, "_")}-${est}.png` });
+          await ctx.setOffline(true); await el.click("#elim_sim"); q(!(await apag()) && !!(await el.$("#elim_sim")), "tentou eliminar sem rede"); await ctx.setOffline(false);
+          await el.evaluate(id => { elimSim(id); elimSim(id); }, id); await el.waitForTimeout(400); q(await apag() === 1, "apagou " + await apag() + " vezes");
+          q(!(await el.$(`[data-ot="${id}"]`)) && /Ordem eliminada/.test(await el.innerText("#toast")), "continua na lista");
+        }
+        await el.close(); n++;
+      }catch(e){ erros.push(`${onde} · ${aqui}: ${e.message.split("\n")[0]}`); }
+    }
     if(papel === "técnico"){   // pedir material: só com o interruptor ligado (Equipa → pessoa → Acesso)
       aqui = "pedir material";
       try{
