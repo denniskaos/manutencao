@@ -760,11 +760,13 @@ function go(t){
   tab = t; histAcerta(); q = ""; listMax = 50; render(); scroller().scrollTop = 0;
 }
 function renderNav(){
+  const flu = mode === "ok" && NV(); // barra flutuante no telemóvel (visual novo): só ícones, com o nome no separador aberto
+  document.documentElement.classList.toggle("nv-flu", flu);
   if(mode !== "ok"){ $("#nav").innerHTML = ""; return; }
   const atalho = atalhoMeireles();
   $("#nav").classList.toggle("many", tabsFor().length + (atalho ? 1 : 0) > 5);
-  $("#nav").innerHTML = tabsFor().map(([k,l]) => `<button class="${tab===k?"on":""}${k==="enc"?" so-lado":""}" onclick="go('${k}')">${ICONS[k]}<span class="nl" data-l="${esc(l)}"${NAV_CURTO[l] ? ` data-c="${esc(NAV_CURTO[l])}"` : ""}>${esc(l)}</span></button>`).join("")
-    + (atalho ? `<button onclick="abrirFolha('${atalho}')">${ICONS.folha}<span class="nl" data-l="Jorge Meireles" data-c="Meireles">Jorge Meireles</span></button>` : "");
+  $("#nav").innerHTML = tabsFor().map(([k,l]) => `<button class="${tab===k?"on":""}${k==="enc" && !flu?" so-lado":""}" aria-label="${esc(l)}"${tab===k?' aria-current="page"':""} onclick="go('${k}')">${ICONS[k]}<span class="nl" data-l="${esc(l)}"${NAV_CURTO[l] ? ` data-c="${esc(NAV_CURTO[l])}"` : ""}>${esc(l)}</span></button>`).join("")
+    + (atalho ? `<button aria-label="Jorge Meireles" onclick="abrirFolha('${atalho}')">${ICONS.folha}<span class="nl" data-l="Jorge Meireles" data-c="Meireles">Jorge Meireles</span></button>` : "");
   fitNav();
 }
 /* Encolhe as letras do menu até todos os nomes caberem (o número de separadores muda de pessoa para pessoa) */
@@ -774,7 +776,7 @@ function fitNav(){
   const ls = bs.map(b => b.querySelector(".nl")).filter(Boolean);
   const set = fs => bs.forEach(b => { b.style.fontSize = fs ? fs + "px" : ""; b.style.letterSpacing = fs ? "-.2px" : ""; });
   set(0); ls.forEach(t => { t.textContent = t.dataset.l || t.textContent; });
-  if(matchMedia("(min-width:1100px)").matches) return;
+  if(matchMedia("(min-width:1100px)").matches || document.documentElement.classList.contains("nv-flu")) return;
   const over = () => ls.some(t => t.scrollWidth > t.clientWidth + 0.5);
   const base = parseFloat(getComputedStyle(bs[0]).fontSize) || 12;
   const shrink = min => { let fs = base; while(over() && fs > min){ fs = Math.round((fs - 0.25) * 100) / 100; set(fs); } };

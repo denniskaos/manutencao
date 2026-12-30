@@ -979,6 +979,23 @@ html.nv .sheet h3.nvg-t{margin:18px 0 2px;font-size:15.5px}.nvg-t span{color:var
 }
 /* encomendas de material (só o Daniel) */
 @media(max-width:1099.98px){#nav .so-lado{display:none!important}}
+/* barra flutuante no telemóvel (visual novo) */
+@media(max-width:1099.98px){
+  html.nv-flu body{position:relative}
+  html.nv-flu nav{position:absolute;left:10px;right:10px;bottom:calc(10px + max(0px, env(safe-area-inset-bottom) - 14px));width:auto;max-width:520px;margin:0 auto;padding:4px 8px;border:0;border-radius:24px;background:#1d2125;box-shadow:0 10px 26px -6px rgba(0,0,0,.55)}
+  html.nv-flu.dk nav{background:#2b3337;box-shadow:0 0 0 1px #434c52,0 10px 26px -6px #000}
+  html.nv-flu .navver{display:none}
+  html.nv-flu nav .in.many button,html.nv-flu nav .in button{position:relative;height:56px;padding:0 0 17px;justify-content:center;overflow:visible;color:#b4bbc0;font-size:13.5px;letter-spacing:0;-webkit-tap-highlight-color:transparent}
+  html.nv-flu nav button svg{width:24px;height:24px}
+  html.nv-flu nav .in button.on,html.nv-flu nav .in.many button.on,html.nv-flu nav button.on svg{color:#fff}
+  html.nv-flu nav button .nl{display:none}
+  html.nv-flu nav button.on .nl{display:block;position:absolute;bottom:4px;left:50%;transform:translateX(-50%);max-width:none;overflow:visible}
+  html.nv-flu nav button.on:first-child .nl{left:4px;transform:none}
+  html.nv-flu nav button.on:last-child .nl{left:auto;right:2px;transform:none}
+  html.nv-flu main{padding-bottom:calc(96px + env(safe-area-inset-bottom))}
+  html.nv-flu .toast{bottom:calc(88px + env(safe-area-inset-bottom))}
+  html.nv-flu #avisoVersao{bottom:calc(90px + env(safe-area-inset-bottom))}
+}
 .nven .tx b{font-weight:600}.enr{flex:none;max-width:46%;text-align:right}.enr b{display:block;font-size:14.5px;font-weight:600}.enr small{display:block;font-size:13px;color:var(--muted);margin-top:2px}.enr small.nvw,.enl small.nvw{color:var(--red)}.nv-tabs.ent{margin-top:10px;gap:18px}
 .nvf .kv a{color:inherit}
 .enq{background:var(--gry);border-radius:12px;padding:11px 14px;font-weight:600;font-size:15px;margin-bottom:10px}.enq.at{background:var(--red-bg);color:var(--red)}
@@ -1003,7 +1020,7 @@ html.nv .nvo.sel{background:var(--gry);box-shadow:-10px 0 0 var(--gry),10px 0 0 
 <nav><div class="in" id="nav"></div><div class="navver" id="navver"></div></nav>
 <div class="scrim" id="scrim"><div class="sheet" id="sheet"></div></div>
 <div class="toast" id="toast"></div>
-<script src="config.js?v=334"></script>
-<script type="module" src="app.js?v=334"></script>
+<script src="config.js?v=335"></script>
+<script type="module" src="app.js?v=335"></script>
 </body>
 </html>

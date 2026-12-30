@@ -33,6 +33,10 @@ const DATAS = (process.env.DATAS || "2026-12-17T10:30:00Z,2027-01-20T10:30:00Z")
     pg.on("pageerror", e => erros.push(`${onde} · ${aqui}: ${e.message}`));
     pg.on("console", m => { if(m.type() === "error" && !/Failed to load resource|net::ERR_FAILED/.test(m.text())) erros.push(`${onde} · ${aqui}: consola: ${m.text()}`); });
     await pg.goto(`http://localhost:${port}/`); await pg.waitForTimeout(1200);
+    { // barra flutuante: só no visual novo e no telemóvel, com todos os separadores à vista; os outros ficam com a barra normal
+      const f = await pg.evaluate(() => ({ pos: getComputedStyle(document.querySelector("nav")).position, esc: [...document.querySelectorAll("#nav button")].filter(b => !b.offsetWidth).length }));
+      const quer = papel === "dono" && w < 500 ? "absolute" : "relative";
+      if(f.pos !== quer || (quer === "absolute" && f.esc)) erros.push(`${onde}: barra do fundo errada: ${JSON.stringify(f)}`); }
     const tabs = await pg.evaluate(() => [...document.querySelectorAll("#nav button")].map(x => (x.getAttribute("onclick") || "").match(/go\('([^']+)'\)/)).filter(Boolean).map(m => m[1]));
     if(!tabs.length) erros.push(`${onde}: a barra de separadores não apareceu`);
     for(const t of [...tabs, "painel", "prev"]){   // painel e preventiva não estão na barra para todos
