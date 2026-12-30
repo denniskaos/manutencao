@@ -36,7 +36,14 @@ const DATAS = (process.env.DATAS || "2026-12-17T10:30:00Z,2027-01-20T10:30:00Z")
     { // barra flutuante: só no visual novo e no telemóvel, com todos os separadores à vista; os outros ficam com a barra normal
       const f = await pg.evaluate(() => ({ pos: getComputedStyle(document.querySelector("nav")).position, esc: [...document.querySelectorAll("#nav button")].filter(b => !b.offsetWidth).length }));
       const quer = papel === "dono" && w < 500 ? "absolute" : "relative";
-      if(f.pos !== quer || (quer === "absolute" && f.esc)) erros.push(`${onde}: barra do fundo errada: ${JSON.stringify(f)}`); }
+      if(f.pos !== quer || (quer === "absolute" && f.esc)) erros.push(`${onde}: barra do fundo errada: ${JSON.stringify(f)}`);
+      if(quer === "absolute"){ // escolher encolhe para um botão; tocar nele abre; tocar fora volta a encolher
+        const larg = () => pg.evaluate(() => Math.round(document.querySelector("nav").offsetWidth)), v = [await larg()];
+        await pg.click(`#nav button[onclick="go('ordens')"]`); v.push(await larg());
+        await pg.click("#fluB"); v.push(await larg());
+        await pg.evaluate(() => document.querySelector("header").dispatchEvent(new PointerEvent("pointerdown", { bubbles: true }))); v.push(await larg());
+        await pg.click("#fluB"); await pg.click(`#nav button[onclick="go('inicio')"]`);
+        if(v.join() !== "370,56,370,56") erros.push(`${onde}: a barra não encolhe/abre: ${v}`); } }
     const tabs = await pg.evaluate(() => [...document.querySelectorAll("#nav button")].map(x => (x.getAttribute("onclick") || "").match(/go\('([^']+)'\)/)).filter(Boolean).map(m => m[1]));
     if(!tabs.length) erros.push(`${onde}: a barra de separadores não apareceu`);
     for(const t of [...tabs, "painel", "prev"]){   // painel e preventiva não estão na barra para todos

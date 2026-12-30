@@ -980,6 +980,8 @@ html.nv .sheet h3.nvg-t{margin:18px 0 2px;font-size:15.5px}.nvg-t span{color:var
 /* encomendas de material (só o Daniel) */
 @media(max-width:1099.98px){#nav .so-lado{display:none!important}}
 /* barra flutuante no telemóvel (visual novo) */
+#fluB{display:none}
+@keyframes fluA{from{opacity:.3;transform:scaleX(.4)}}@keyframes fluF{from{opacity:.3;transform:scale(1.35)}}
 @media(max-width:1099.98px){
   html.nv-flu body{position:relative}
   html.nv-flu nav{position:absolute;left:10px;right:10px;bottom:calc(10px + max(0px, env(safe-area-inset-bottom) - 14px));width:auto;max-width:520px;margin:0 auto;padding:4px 8px;border:0;border-radius:24px;background:#1d2125;box-shadow:0 10px 26px -6px rgba(0,0,0,.55)}
@@ -992,7 +994,12 @@ html.nv .sheet h3.nvg-t{margin:18px 0 2px;font-size:15.5px}.nvg-t span{color:var
   html.nv-flu nav button.on .nl{display:block;position:absolute;bottom:4px;left:50%;transform:translateX(-50%);max-width:none;overflow:visible}
   html.nv-flu nav button.on:first-child .nl{left:4px;transform:none}
   html.nv-flu nav button.on:last-child .nl{left:auto;right:2px;transform:none}
+  html.nv-flu nav{animation:fluA .16s ease-out}
+  html.nv-flu.nv-flu-min nav{left:50%;right:auto;width:56px;height:56px;margin:0 0 0 -28px;padding:0;border-radius:50%;animation-name:fluF}
+  html.nv-flu.nv-flu-min #nav{display:none}
+  html.nv-flu.nv-flu-min #fluB{display:flex;flex:none;width:56px;height:56px;padding:0;align-items:center;justify-content:center;color:#fff;-webkit-tap-highlight-color:transparent}
   html.nv-flu main{padding-bottom:calc(96px + env(safe-area-inset-bottom))}
+  @media(prefers-reduced-motion:reduce){html.nv-flu nav{animation:none}}
   html.nv-flu .toast{bottom:calc(88px + env(safe-area-inset-bottom))}
   html.nv-flu #avisoVersao{bottom:calc(90px + env(safe-area-inset-bottom))}
 }
@@ -1017,10 +1024,10 @@ html.nv .nvo.sel{background:var(--gry);box-shadow:-10px 0 0 var(--gry),10px 0 0 
 <body>
 <header><div class="row"><h1><svg class="hlogo" viewBox="0 0 24 24" fill="none" stroke="#e8892b" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 21V5a1 1 0 0 1 1-1h9a1 1 0 0 1 1 1v16M15 9h4a1 1 0 0 1 1 1v11M2 21h20M8 8h3M8 12h3"/><path d="M8.5 16.5l2.5-2.5"/><circle cx="12" cy="13" r="1.6"/></svg>Manutenção</h1><span style="display:flex;align-items:center;gap:8px"><span class="sync" id="sync"></span><span id="who" style="display:flex;align-items:center;gap:6px;font-size:13px"></span></span></div></header>
 <main id="app"><div class="empty">A carregar…</div></main>
-<nav><div class="in" id="nav"></div><div class="navver" id="navver"></div></nav>
+<nav><div class="in" id="nav"></div><button id="fluB" type="button"></button><div class="navver" id="navver"></div></nav>
 <div class="scrim" id="scrim"><div class="sheet" id="sheet"></div></div>
 <div class="toast" id="toast"></div>
-<script src="config.js?v=335"></script>
-<script type="module" src="app.js?v=335"></script>
+<script src="config.js?v=336"></script>
+<script type="module" src="app.js?v=336"></script>
 </body>
 </html>
