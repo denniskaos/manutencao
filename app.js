@@ -1605,7 +1605,7 @@ function openSheet(title, html, refresh){
   sheetRefresh = refresh ? () => { const m = guardarForm(); const y = $("#sheet").scrollTop; refresh(); reporForm(m); mpkSync(); $("#sheet").scrollTop = y; } : null;
 }
 function hideSheet(){ $("#scrim").classList.remove("open"); sheetRefresh = null; nvTrab = ""; nvDocar(false); }
-function closeSheet(){ DIAS_RASC = {}; hideSheet(); histAcerta(); }
+function closeSheet(){ ccFimFechar(); DIAS_RASC = {}; hideSheet(); histAcerta(); }
 $("#scrim").addEventListener("click", e => { if(e.target.id === "scrim") closeSheet(); });
 document.addEventListener("keydown", e => { if(e.key === "Escape") closeSheet(); });
 function armDelete(btn, fn){
@@ -4333,7 +4333,36 @@ function ccTerminei(id){
   }
   if(document.activeElement && box.contains(document.activeElement)) document.activeElement.blur();   // não abrir o teclado na linha nova
   lsSet(ccKey(id), { ...c, f }); ccRedesenhar(id);
-  toast("Tempo posto: " + per.map(x => "das " + x[0] + " às " + x[1]).join(" e ") + ".");
+  ccFim(id, per);
+}
+/* Depois do Terminei: pergunta logo se o trabalho ficou acabado (concluir) ou se se volta depois; antes só parava o tempo e parecia que nada acontecia */
+function ccFim(id, per){
+  const o = S.ots[id]; if(!o) return; ccFimFechar();
+  const min = per.reduce((a, x) => a + minEntre(x[0], x[1]), 0); const n = (o.pecas || []).length; const tn = document.getElementById("t_notas");
+  const e = document.createElement("div"); e.id = "cc_fim"; e.className = "ccf"; e.setAttribute("role", "dialog"); e.setAttribute("aria-modal", "true");
+  e.innerHTML = `<div class="ccf-c"><div class="ccf-t"><i class=ico-check></i><div><b>Tempo registado: ${fmtTempo(min)}</b><small>${per.map(x => "das " + esc(x[0]) + " às " + esc(x[1])).join(" e ")}</small></div></div>
+    <h3>O trabalho ficou acabado?</h3>
+    ${tn ? `<label class="f"><span>O que foi feito</span><textarea id="ccf_n" rows="3" placeholder="Ex.: substituída a lâmpada do hall">${esc(tn.value)}</textarea></label><div class="ccf-e" id="ccf_e" style="display:none">Escreva o que foi feito antes de concluir.</div>` : ""}
+    <button type="button" class="ccf-m" onclick="ccFimMat()"><span>Material: <b>${n ? n + (n === 1 ? " registado" : " registados") : "nenhum"}</b></span><span class="lk">Acrescentar</span></button>
+    <button type="button" class="btn pri" onclick="ccFimSim('${id}')"><i class=ico-check></i>Sim, concluir a ordem</button>
+    <button type="button" class="btn" onclick="ccFimNao('${id}')">Não, volto depois</button>
+    <button type="button" class="linkbtn" onclick="ccFimFechar()">Voltar à ordem</button></div>`;
+  document.body.appendChild(e);
+  const t = e.querySelector("#ccf_n"); if(t) t.addEventListener("input", () => { t.classList.remove("falta"); document.getElementById("ccf_e").style.display = "none"; ccFimNotas(); });
+}
+function ccFimFechar(){ const e = document.getElementById("cc_fim"); if(e) e.remove(); }
+// o que se escreve aqui vai para "O que foi feito" da ordem
+function ccFimNotas(){ const t = document.getElementById("ccf_n"), n = document.getElementById("t_notas"); if(t && n && n.value !== t.value){ n.value = t.value; n.dispatchEvent(new Event("input", { bubbles: true })); } }
+function ccFimMat(){ ccFimNotas(); ccFimFechar(); const d = document.querySelector("#sheet details.osec[ontoggle*=\"'mat'\"]"); if(d){ d.open = true; d.scrollIntoView({ block: "center" }); } toast("Acrescente o material e carregue em Concluir, em baixo."); }
+function ccFimSim(id){
+  const o = S.ots[id], t = document.getElementById("ccf_n"); if(!o){ ccFimFechar(); return; }
+  if(t && !t.value.trim() && !(o.soMaterial === true || o.semCusto === true || rondaLivre(o)) && !lerDias("t_dias").some(x => x.n)){ t.classList.add("falta"); t.focus(); document.getElementById("ccf_e").style.display = ""; return; }
+  ccFimNotas(); ccFimFechar(); setEstado(id, "concluida");
+}
+function ccFimNao(id){
+  const o = S.ots[id]; ccFimNotas(); ccFimFechar(); if(!o) return;
+  if(o.estado === "aberta") updOt(id, { estado: "curso" }, true);
+  saveClose(id);
 }
 const TEMPOS_RAP = [["30 min", 30], ["1 h", 60], ["1 h 30", 90], ["2 h", 120], ["Meio dia", 240]];
 // põe o tempo na última linha (apaga o "das … às …" dessa linha)
@@ -6634,7 +6663,7 @@ function openNvTec(id){
   openSheet("Ecrã do técnico", `<div class="fchips">${l.map(x => fChip(x.id === nvTecSel, `openNvTec('${x.id}')`, esc((x.nome || "").split(" ").slice(0, 2).join(" ")))).join("")}</div><p class="mini">Com as ordens verdadeiras, mas só para ver. Os técnicos continuam com o ecrã de sempre.</p><div class="nvi">${nvTecBloco(nvTecSel, true)}</div>`);
 }
 
-Object.assign(window, { nvReabrir, nvZona, openCondosMais, nvPer, nvPerLer, nvVerAntigas, nvRegistar, nvVoltar, openNvAtribuir, openNvTec, nvSoVer, nvTerminei, openAtualizarCdm, acLer, acMarca, acApagar, acEsconder, acRepor, acGravar, smsLer, smsInfo, smsTel, cdmNovo, smsCancelar, openSms, smsLigar, smsTeste, smsChave, avisoFechar, mvQuemAuto, printMovFolha, repDesenhar, repJuntar, repOutra, concEscolhe, concMudar, folhaExcelSemana, folhaExcelPeriodo, descFolha, setRondaOn, rvAgora, rvAddPart, rvTirar, rvGuardar, rvServico, rvCompleta, openRondas, rondaAbrir, rondaServico, openRonda, rondaMarca, rondaFiltrar, rondaGuardar, rondaImprimir, devolverExcesso, openAvisos, setTema, setVePrev, raImprimir, openResumoAno, printResumoAno, pnPasso, ccComecei, ccPausa, ccRetomar, ccTerminei, tempoRapido, openFatTec, fatPasso, fatAtualizar, setVeFat, printFat, pTog, dcSet, dcOutra, dcAbrir, dcMud, qStep, chipPick, zVer, mvJuntar, mvQ, mvQset, mvPreco, ftFiltro, rqResumo, rqVer, bSemana, notifsTodasLidas, rcConta, hAgora, openCondoFiltro, cf2Lista, openOrdensMais, openPrintMenu, otSecToggle, agLimparArm, openOt, openFolhaOc, focFechar, focNaoE, setSemCusto, setAcomp, openEqSec, openPainelCondo, openTile, updOt, ctPrintLoc, openLocStock, openStockTudo, openMovs, mvSet, mvMais, openRegContagem, rcSet, rcRever, rcGuardar, openContagem, ctTog, ctSet, printContagem, rqVoltar, openLotacao, guardarLotacao, mrSemana, openMinhaReq, printMinhaReq, openRequisicao, entregarRequisicao, printRequisicao, rqMudar, rqSemana, rqSet, cdmPor, agTec, agSugerir, agLimpar, agSemana, agSel, agPor, agCelula, agTirar, agDrop, agNaoAbrir, agNaoGuardar, agMarcar, agMarcarTipo, agMarcarGuardar, agMarcarTirar, condoSync, condoAbrir, avalAbrir, pedirOrc, setOrc, orcAprovar, orcRecusarAbrir, orcRecusar, fhModo, fhTog, fhDia, fhApagarSel, ftProcurar, jtAbrir, fecharTratada, openFecharTratadas, ftDesenhar, ftUma, ftTodas, ftFechar, markNotifsRead, batchUma, batchGrupo, batchTodas, go, tarefaRapida, setFolhaVer, printSemana, printPeriodo, fecharFolha, abrirFolha, openHora, hTot, guardarHora, apagarHora, openFolha, printFolha, openDeclaracao, printDeclaracao, setFolhaHoras, fhMover, mpkAbrir, mpkLista, mpkEscolher, geoInfo, geoAqui, guardarAqui, detetarPredio, mudarLocalMeteo, procLocalMeteo, escolherLocalMeteo, usarLocalizacaoMeteo, togAlmoco, mudarForn, procCondoF, sugMat, verPredio, openResumos, svcTab, setSoRegMat, poeServico, cdmVoltar, naoTerminado, setFalta, horaDia, limparHoras, tirarDia, maisDia, twDiasMud, onTempo, ajudaNotificacoes, origemEntrega, verAcessos, abrirAcessos, escolherCondo, setOculto, openDesativar, desativarPassar, setZonaResp, passarZona, atribuirPorZona, armMat, togMat, onGrpSel, mudarGrupo, empresaTexto, empresaGuardar, empresaLogo, openEntrega, apagarEntrega, confirmarApagarEntrega, guiaPronta, render, renderListOnly, openSheet, closeSheet, armDelete, filterCondoSel, onCondoChange,
+Object.assign(window, { ccFimFechar, ccFimMat, ccFimSim, ccFimNao, nvReabrir, nvZona, openCondosMais, nvPer, nvPerLer, nvVerAntigas, nvRegistar, nvVoltar, openNvAtribuir, openNvTec, nvSoVer, nvTerminei, openAtualizarCdm, acLer, acMarca, acApagar, acEsconder, acRepor, acGravar, smsLer, smsInfo, smsTel, cdmNovo, smsCancelar, openSms, smsLigar, smsTeste, smsChave, avisoFechar, mvQuemAuto, printMovFolha, repDesenhar, repJuntar, repOutra, concEscolhe, concMudar, folhaExcelSemana, folhaExcelPeriodo, descFolha, setRondaOn, rvAgora, rvAddPart, rvTirar, rvGuardar, rvServico, rvCompleta, openRondas, rondaAbrir, rondaServico, openRonda, rondaMarca, rondaFiltrar, rondaGuardar, rondaImprimir, devolverExcesso, openAvisos, setTema, setVePrev, raImprimir, openResumoAno, printResumoAno, pnPasso, ccComecei, ccPausa, ccRetomar, ccTerminei, tempoRapido, openFatTec, fatPasso, fatAtualizar, setVeFat, printFat, pTog, dcSet, dcOutra, dcAbrir, dcMud, qStep, chipPick, zVer, mvJuntar, mvQ, mvQset, mvPreco, ftFiltro, rqResumo, rqVer, bSemana, notifsTodasLidas, rcConta, hAgora, openCondoFiltro, cf2Lista, openOrdensMais, openPrintMenu, otSecToggle, agLimparArm, openOt, openFolhaOc, focFechar, focNaoE, setSemCusto, setAcomp, openEqSec, openPainelCondo, openTile, updOt, ctPrintLoc, openLocStock, openStockTudo, openMovs, mvSet, mvMais, openRegContagem, rcSet, rcRever, rcGuardar, openContagem, ctTog, ctSet, printContagem, rqVoltar, openLotacao, guardarLotacao, mrSemana, openMinhaReq, printMinhaReq, openRequisicao, entregarRequisicao, printRequisicao, rqMudar, rqSemana, rqSet, cdmPor, agTec, agSugerir, agLimpar, agSemana, agSel, agPor, agCelula, agTirar, agDrop, agNaoAbrir, agNaoGuardar, agMarcar, agMarcarTipo, agMarcarGuardar, agMarcarTirar, condoSync, condoAbrir, avalAbrir, pedirOrc, setOrc, orcAprovar, orcRecusarAbrir, orcRecusar, fhModo, fhTog, fhDia, fhApagarSel, ftProcurar, jtAbrir, fecharTratada, openFecharTratadas, ftDesenhar, ftUma, ftTodas, ftFechar, markNotifsRead, batchUma, batchGrupo, batchTodas, go, tarefaRapida, setFolhaVer, printSemana, printPeriodo, fecharFolha, abrirFolha, openHora, hTot, guardarHora, apagarHora, openFolha, printFolha, openDeclaracao, printDeclaracao, setFolhaHoras, fhMover, mpkAbrir, mpkLista, mpkEscolher, geoInfo, geoAqui, guardarAqui, detetarPredio, mudarLocalMeteo, procLocalMeteo, escolherLocalMeteo, usarLocalizacaoMeteo, togAlmoco, mudarForn, procCondoF, sugMat, verPredio, openResumos, svcTab, setSoRegMat, poeServico, cdmVoltar, naoTerminado, setFalta, horaDia, limparHoras, tirarDia, maisDia, twDiasMud, onTempo, ajudaNotificacoes, origemEntrega, verAcessos, abrirAcessos, escolherCondo, setOculto, openDesativar, desativarPassar, setZonaResp, passarZona, atribuirPorZona, armMat, togMat, onGrpSel, mudarGrupo, empresaTexto, empresaGuardar, empresaLogo, openEntrega, apagarEntrega, confirmarApagarEntrega, guiaPronta, render, renderListOnly, openSheet, closeSheet, armDelete, filterCondoSel, onCondoChange,
   doLogin, logout, enablePush, openPerfil, openPerfilDados, openPerfilAss, openPerfilPw, savePerfil, changePw, newUser, createUser, openPessoa, savePessoa, resetPw, setAtivo, copyText,
   exportJSON, exportCSV, openNotifs, editCondo, saveCondo, delCondo, openCondo, editEquip, saveEquip, delEquip, openEquip,
   editPlan, savePlan, openPlan, genFromPlan, editOt, saveOt, assignOt, setEstado, toggleCk, addPart, rmPart, onNotes, onTempo,
