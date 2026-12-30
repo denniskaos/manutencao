@@ -1,0 +1,22 @@
+{
+  "name": "Manutenção de Condomínios",
+  "short_name": "Manutenção",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#1d2125",
+  "theme_color": "#1d2125",
+  "lang": "pt-PT",
+  "icons": [
+    {
+      "src": "icone3-192.png",
+      "sizes": "192x192",
+      "type": "image/png"
+    },
+    {
+      "src": "icone3-512.png",
+      "sizes": "512x512",
+      "type": "image/png"
+    }
+  ]
+}

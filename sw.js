@@ -1,6 +1,6 @@
 // Service worker: permite instalar a aplicação e receber notificações.
-const CACHE = "manutencao-v322";
-const SHELL = ["./", "./index.html", "./app.js?v=322", "./config.js?v=322", "./manifest.webmanifest", "./icone2-192.png", "./icone2-512.png", "./flat-logo.png"];
+const CACHE = "manutencao-v323";
+const SHELL = ["./", "./index.html", "./app.js?v=323", "./config.js?v=323", "./manifest.webmanifest", "./icone2-192.png", "./icone2-512.png", "./icone3-180.png", "./icone3-192.png", "./flat-logo.png"];
 
 self.addEventListener("install", e => {
   e.waitUntil(caches.open(CACHE).then(c => c.addAll(SHELL.map(x => new Request(x, { cache: "reload" })))).catch(() => {}));
@@ -18,6 +18,7 @@ self.addEventListener("fetch", e => {
   const cdn = u.hostname === "cdn.jsdelivr.net";
   if(u.origin !== location.origin && !cdn) return;
   const nav = e.request.mode === "navigate";
+  if(nav && u.pathname.endsWith("/icone-branco.html")) return; // página à parte: não pode ficar guardada no lugar da app
   const chave = nav ? new URL("./", self.registration.scope).href : e.request;
   const rede = fetch(e.request, cdn ? {} : { cache: "no-cache" }).then(r => {
     if(r && (r.ok || r.type === "opaque")){ const copy = r.clone(); caches.open(CACHE).then(c => c.put(chave, copy)); }
