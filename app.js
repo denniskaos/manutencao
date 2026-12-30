@@ -307,7 +307,7 @@ async function start(){
 }
 
 // Cópia local dos dados: a app abre logo com o que tinha da última vez e atualiza por trás.
-const SNAP_KEYS = ["equipa","condos","equip","plans","ots","cdm","mat","notifs","precos","tarifas","tiposM","enc","tarTec","empresa","zonas","zonasOk","matGrupoCol","diasCol","faltaCol","stk"];
+const SNAP_KEYS = ["equipa","condos","equip","plans","ots","cdm","mat","notifs","precos","tarifas","tiposM","enc","enf","tarTec","empresa","zonas","zonasOk","matGrupoCol","diasCol","faltaCol","stk"];
 function guardarSnap(){ try{ const o = { v: 1, t: Date.now() }; for(const k of SNAP_KEYS) o[k] = S[k]; localStorage.setItem("snap:" + ME, JSON.stringify(o)); }catch(_){ try{ localStorage.removeItem("snap:" + ME); }catch(__){} } }
 function lerSnap(uid){ try{ const o = JSON.parse(localStorage.getItem("snap:" + uid) || "null"); if(!o || o.v !== 1 || Date.now() - o.t > 7 * 86400e3) return null; return o; }catch(_){ return null; } }
 let snapTimer = null; const snapDepois = () => { clearTimeout(snapTimer); snapTimer = setTimeout(guardarSnap, 3000); };
@@ -2884,7 +2884,7 @@ async function backupCompleto(btn){
   if(!VE_STOCK()) return;
   if(!IS_ADMIN) return;
   if(btn){ btn.disabled = true; btn.textContent = "A preparar…"; }
-  const tabelas = ["condominios", "condominos", "equipamentos", "planos", "ordens", "materiais", "materiais_precos", "tarifas", "tarifas_tecnico", "tipos_manutencao", "empresa", "zonas_resp", "perfis", ...(VE_STOCK() ? ["stock_locais", "stock_artigos", "stock_mov"] : []), ...(ENC() ? ["encomendas"] : [])];
+  const tabelas = ["condominios", "condominos", "equipamentos", "planos", "ordens", "materiais", "materiais_precos", "tarifas", "tarifas_tecnico", "tipos_manutencao", "empresa", "zonas_resp", "perfis", ...(VE_STOCK() ? ["stock_locais", "stock_artigos", "stock_mov"] : []), ...(ENC() ? ["encomendas", "fornecedores"] : [])];
   const out = { app: "Manutenção", versao: 1, exportado_em: nowIso(), exportado_por: nm(ME), tabelas: {} }; const falhas = [];
   for(const t of tabelas){
     const rows = []; let from = 0;
@@ -6775,9 +6775,9 @@ let enTab = 0, enSel = "", enVolta = "", encTimer = null;
 const EN_POR = ["Email", "Telefone", "Site", "Loja"];
 async function loadEnc(){
   if(!ENC()) return;
-  const { data, error } = await sb.from("encomendas").select("*").order("criada_em").range(0, 999);
-  if(error){ console.warn("encomendas", error); return; }
-  S.enc = Object.fromEntries((data || []).map(r => [r.id, fromRow(r)]));
+  const l = []; for(let de = 0; ; de += 1000){ const { data, error } = await sb.from("encomendas").select("*").order("id").range(de, de + 999); if(error){ console.warn("encomendas", error); return; } l.push(...(data || [])); if((data || []).length < 1000) break; }
+  S.enc = Object.fromEntries(l.map(r => [r.id, fromRow(r)]));
+  const f = await sb.from("fornecedores").select("*").range(0, 999); if(!f.error) S.enf = (f.data || []).map(x => x.nome);
 }
 function encMudou(){ clearTimeout(encTimer); encTimer = setTimeout(async () => { await loadEnc(); renderDepois(); }, 400); }
 const enRec = (e, i) => (e.entregas || []).reduce((s, x) => s + (x.l || []).reduce((a, [k, q]) => a + (k === i ? Number(q) || 0 : 0), 0), 0);
@@ -6790,10 +6790,21 @@ const enMat = e => (e.linhas || []).map(l => `${numTxt(l.q)} × ${esc(l.n)}`).jo
 const enOnde = e => { const o = e.ordemId && S.ots[e.ordemId]; return esc(e.condoId ? (S.condos[e.condoId] || {}).nome || "Prédio removido" : "Sem prédio") + (o ? ", ordem " + esc(numOt(o)) : ""); };
 const enQuando = e => { if(!e.prevista) return "Sem data"; const k = diffDays(e.prevista, today()); return k < 0 ? `<span class="nvw">Atrasada ${-k} ${nvPlural(-k, "dia", "dias")}</span>` : k === 0 ? "Chega hoje" : k === 1 ? "Chega amanhã" : "Chega a " + fmtCurta(e.prevista); };
 const enLista = () => Object.values(S.enc || {});
-const enForn = () => { const m = new Map(); for(const f of [...enLista().map(e => e.fornecedor), ...fornNomes()]){ const t = String(f || "").trim(); if(t && !m.has(t.toLowerCase())) m.set(t.toLowerCase(), t); } return [...m.values()].sort((a, b) => a.localeCompare(b, "pt")); };
+// cada fornecedor uma só vez: nas compras antigas o nome traz o tipo de material colado («Pakril — Quadros e placas») ou outros acentos
+const enFNome = f => String(f || "").split(/\s+—\s+/)[0].replace(/\s+/g, " ").trim(), enFKey = f => semAcento(enFNome(f)).toLowerCase();
+const enForn = () => { const m = new Map(); for(const f of [...(S.enf || []), ...Object.values(S.mat).map(x => x.fornecedor), ...enLista().map(e => e.fornecedor), ...S.stk.mov.map(x => x.fornecedor)]){ const k = enFKey(f); if(k && !m.has(k)) m.set(k, enFNome(f)); } return [...m.values()].sort((a, b) => a.localeCompare(b, "pt")); };
+async function enFornNovo(){
+  const i = $("#en_forn"), n = enFNome(i.value); if(!n){ toast("Escreva o nome do fornecedor e toque em Gravar."); i.focus(); return; }
+  const ja = enForn().find(f => enFKey(f) === enFKey(n)); if(ja){ i.value = ja; toast(ja + " já está na lista."); return; }
+  const { error } = await sb.from("fornecedores").insert({ nome: n }); if(error) return writeErr(error);
+  S.enf = [...(S.enf || []), n]; i.value = n; const d = $("#dl_enf"); if(d) d.innerHTML = enForn().map(f => `<option value="${esc(f)}">`).join(""); toast(n + " ficou gravado na lista.");
+}
+// pagamento: os nomes são os do Gecond
+const EN_PAG = ["Transferência", "Numerário", "Multibanco", "Débito directo"];
+const enPagF = v => `<label class="f"><span>Método de pagamento</span><select id="en_pag"><option value="">Escolher</option>${[...EN_PAG, ...(v && !EN_PAG.includes(v) ? [v] : [])].map(p => `<option${p === v ? " selected" : ""}>${p}</option>`).join("")}</select></label>`;
 async function enGravar(e){
   const n = v => v === "" || v === undefined ? null : v;
-  const { error } = await sb.from("encomendas").upsert({ id: e.id, condo_id: n(e.condoId), ordem_id: n(e.ordemId), pediu: e.pediu || "", linhas: e.linhas, nota: e.nota || "", fornecedor: e.fornecedor || "", por: e.por || "", preco: n(e.preco), pedida: n(e.pedida), prevista: n(e.prevista), entregas: e.entregas || [], fechada: !!e.fechada });
+  const { error } = await sb.from("encomendas").upsert({ id: e.id, condo_id: n(e.condoId), ordem_id: n(e.ordemId), pediu: e.pediu || "", linhas: e.linhas, nota: e.nota || "", fornecedor: e.fornecedor || "", por: e.por || "", preco: n(e.preco), pagamento: e.pagamento || "", pedida: n(e.pedida), prevista: n(e.prevista), entregas: e.entregas || [], fechada: !!e.fechada });
   if(error){ writeErr(error); return false; }
   (S.enc ||= {})[e.id] = e; render(); return true;
 }
@@ -6809,7 +6820,7 @@ async function enNaOrdem(e, fn){
 const enBloq = b => { if(b){ if(b.disabled) return false; b.disabled = true; } return true; };   // um segundo toque não grava duas vezes
 function viewEnc(){
   if(!ENC()) return emptyBox("Sem acesso.");
-  const cab = `<h2>Encomendas <button class="btn pri sm" onclick="enNova()">+ Material</button></h2>`;
+  const cab = `<h2>Encomendas <button class="btn pri sm" onclick="enNova()">+ Material</button></h2>`, nx = S.enc ? enEntregas().filter(y => !y.x.gx).length : 0;
   if(!S.enc) return `<div class="pnov ordn">${cab}${emptyBox("Não foi possível carregar as encomendas. Confirme a ligação à internet.", `<button class="btn" onclick="loadEnc().then(render)">Tentar de novo</button>`)}</div>`;
   const g = [[], [], []]; for(const e of enLista()) g[enEst(e)].push(e);
   g[0].sort((a, b) => String(b.criadaEm).localeCompare(String(a.criadaEm))); g[1].sort((a, b) => (a.prevista || "9").localeCompare(b.prevista || "9"));
@@ -6820,7 +6831,7 @@ function viewEnc(){
     return `<div class="nvo nven" data-en="${e.id}" onclick="openEnc('${e.id}')"><span class="tx"><b>${enMat(e)}</b><span class="qm">${enOnde(e)}</span><span class="qm">${est ? esc(e.fornecedor) : e.pediu ? "Pediu " + esc(e.pediu) + ", " + fmtCurta(iso(new Date(e.criadaEm))).toLowerCase() : "Junto " + fmtCurta(iso(new Date(e.criadaEm))).toLowerCase()}</span></span>${est ? `<span class="enr">${dir}</span>` : `<button class="btn sm" onclick="event.stopPropagation();enPedir('${e.id}')">Encomendar</button>`}</div>`; };
   const vazio = ["Nada por encomendar. Junte o que os técnicos pedirem em «+ Material».", "Nada à espera de chegar.", "Ainda não chegou nenhuma encomenda."][enTab];
   return `<div class="pnov ordn">${cab}<div class="nv-tabs ent">${["Por encomendar", "À espera", "Recebido"].map((t, i) => `<button class="${enTab === i ? "on" : ""}" onclick="enVer(${i})">${t} <small>${g[i].length}</small></button>`).join("")}</div>
-  <div id="lst">${g[enTab].map(linha).join("") || emptyBox(vazio)}</div></div>`;
+  ${enTab === 2 && g[2].length + g[1].length ? `<button class="btn" style="margin:12px 0 4px" onclick="enExcel()"><i class=ico-down></i>Excel para o Gecond${nx ? ` (${nx} por lançar)` : ""}</button>` : ""}<div id="lst">${g[enTab].map(linha).join("") || emptyBox(vazio)}</div></div>`;
 }
 function enIr(i){ enTab = i; go('enc'); }
 function enVer(i){ if(nvDoca()) hideSheet(); enTab = i; histAcerta(); render(); }
@@ -6830,9 +6841,9 @@ function openEnc(id){
   const est = enEst(e), ent = e.entregas || [], o = e.ordemId && S.ots[e.ordemId], kv = l => l.filter(x => x[1]).map(([a, b]) => `<dt>${a}</dt><dd>${b}</dd>`).join("");
   const html = `<div class="nvf">
     ${est === 1 ? `<div class="enq${enAtras(e) ? " at" : ""}">${enAtras(e) ? "Devia ter chegado a " + fmtCurta(e.prevista).toLowerCase() : enQuando(e)}${ent.length ? ". Já chegou uma parte." : ""}</div>` : ""}${enSemFat(e) ? `<div class="enq at">Material recebido sem fatura</div>` : ""}
-    <dl class="kv">${kv([["Prédio", e.condoId ? esc(cName(e.condoId)) : "Sem prédio"], ["Ordem", o ? `<a href="#" onclick="event.preventDefault();openOt('${o.id}')">${esc(numOt(o))} · ${esc(o.titulo)}</a>` : ""], ["Quem pediu", esc(e.pediu)], ["Fornecedor", est ? esc(e.fornecedor) : ""], ["Encomendada", est ? fmtDate(e.pedida) + (e.por ? " · " + esc(e.por.toLowerCase()) : "") : ""], ["Preço combinado", est && e.preco !== "" && e.preco != null ? eur(e.preco) : ""], ["Nota", esc(e.nota)]])}</dl>
+    <dl class="kv">${kv([["Prédio", e.condoId ? esc(cName(e.condoId)) : "Sem prédio"], ["Ordem", o ? `<a href="#" onclick="event.preventDefault();openOt('${o.id}')">${esc(numOt(o))} · ${esc(o.titulo)}</a>` : ""], ["Quem pediu", esc(e.pediu)], ["Fornecedor", est ? esc(e.fornecedor) : ""], ["Encomendada", est ? fmtDate(e.pedida) + (e.por ? " · " + esc(e.por.toLowerCase()) : "") : ""], ["Preço combinado", est && e.preco !== "" && e.preco != null ? eur(e.preco) : ""], ["Pagamento", est ? esc(e.pagamento || "") : ""], ["Nota", esc(e.nota)]])}</dl>
     <h3>Material</h3><div>${e.linhas.map((l, i) => { const r = enRec(e, i), f = l.q - r; return `<div class="enl"><b>${esc(l.n)}</b><span>${est ? `<b>${numTxt(r)} de ${numTxt(l.q)}</b><small${f > 0 && ent.length && !e.fechada ? ' class="nvw"' : ""}>${f <= 0 ? "chegou tudo" : e.fechada ? "o resto não vem" : nvPlural(f, "falta ", "faltam ") + numTxt(f)}</small>` : `<b>${numTxt(l.q)}</b>`}</span></div>`; }).join("")}</div>
-    ${ent.length ? `<h3>Entregas</h3>${ent.map(x => `<div class="enl"><span class="t"><b>${fmtDate(x.d)}</b><small>${(x.l || []).map(([i, q]) => numTxt(q) + " × " + esc((e.linhas[i] || {}).n || "")).join(", ")}</small></span><span><b>${x.fn ? "Fatura " + esc(x.fn) : '<span class="nvw">Sem fatura</span>'}</b>${x.v ? `<small>${eur(x.v)}</small>` : ""}<button class="nv-mais" onclick="enFatura('${id}','${x.id}')">${x.fn ? "Corrigir" : "Juntar fatura"}</button></span></div>`).join("")}` : ""}
+    ${ent.length ? `<h3>Entregas</h3>${ent.map(x => `<div class="enl"><span class="t"><b>${fmtDate(x.d)}</b><small>${(x.l || []).map(([i, q]) => numTxt(q) + " × " + esc((e.linhas[i] || {}).n || "")).join(", ")}</small></span><span><b>${x.fn ? "Fatura " + esc(x.fn) : '<span class="nvw">Sem fatura</span>'}</b>${x.v ? `<small>${eur(x.v)}${x.pg ? " · " + esc(x.pg) : ""}</small>` : ""}${x.gx ? `<small>no Excel de ${fmtCurta(x.gx).toLowerCase()}</small>` : ""}<button class="nv-mais" onclick="enFatura('${id}','${x.id}')">${enFaltas(x) ? "Completar fatura" : "Corrigir"}</button></span></div>`).join("")}` : ""}
     <div class="actions">${est === 0 ? `<button class="btn" onclick="enNova('${id}')">Alterar</button>` : est === 1 ? `<button class="btn" onclick="enPedir('${id}')">Alterar</button>${ent.length ? `<button class="btn" onclick="enFechar('${id}',true)">O resto já não vem</button>` : ""}` : e.fechada && enFalta(e) > 0 ? `<button class="btn" onclick="enFechar('${id}',false)">Afinal ainda vem</button>` : ""}<span class="sp"></span>${ent.length ? "" : `<button class="btn" onclick="armDelete(this,()=>enApagar('${id}'))">Apagar</button>`}</div>
     ${est === 0 ? `<div class="ofoot"><button class="btn pri" onclick="enPedir('${id}')">Encomendar</button></div>` : est === 1 ? `<div class="ofoot"><button class="btn pri" onclick="enChegou('${id}')">Chegou material</button></div>` : ""}</div>`;
   enAbre("Encomenda", html, id, () => { const y = enSel; openEnc(id); enSel = y || id; });
@@ -6875,8 +6886,8 @@ function enPedir(id){
   enAbre(ja ? "Alterar encomenda" : "Encomendar", `
     <div class="mini" style="margin-top:0">Para ${enOnde(e)}${e.pediu ? " · pediu " + esc(e.pediu) : ""}</div>
     <div>${e.linhas.map((l, i) => `<div class="enl"><b>${esc(l.n)}</b>${fixo ? `<span><b>${numTxt(l.q)}</b></span>` : enQty(i, l.q)}</div>`).join("")}</div>
-    <div class="grid2" style="margin-top:14px"><label class="f"><span>Fornecedor *</span><input id="en_forn" list="dl_enf" autocomplete="off" placeholder="Escolher ou escrever" value="${esc(e.fornecedor)}"><datalist id="dl_enf">${enForn().map(f => `<option value="${esc(f)}">`).join("")}</datalist></label>
-      <label class="f"><span>Preço combinado (€)</span><input id="en_preco" inputmode="decimal" placeholder="Opcional" value="${e.preco !== "" && e.preco != null ? String(e.preco).replace(".", ",") : ""}"></label></div>
+    <div class="grid2 enp" style="margin-top:14px"><div class="f"><span>Fornecedor *</span><div class="enfo"><input id="en_forn" list="dl_enf" autocomplete="off" placeholder="Escolher ou escrever" value="${esc(e.fornecedor)}"><datalist id="dl_enf">${enForn().map(f => `<option value="${esc(f)}">`).join("")}</datalist><button type="button" class="btn" onclick="enFornNovo()">+ Gravar</button></div></div>
+      <label class="f"><span>Preço combinado (€)</span><input id="en_preco" inputmode="decimal" placeholder="Opcional" value="${e.preco !== "" && e.preco != null ? String(e.preco).replace(".", ",") : ""}"></label>${enPagF(e.pagamento)}</div>
     <div class="f"><span>Como encomendou</span><input type="hidden" id="en_por" value="${esc(e.por || "")}"><div class="fchips" id="en_pc">${EN_POR.map(p => `<button type="button" class="fc${e.por === p ? " on" : ""}" onclick="enPor('${p}')">${p}</button>`).join("")}</div></div>
     <div class="f"><span>Quando deve chegar</span>${dChips("en_prev", prev, { ops: [[addDays(t, 1), "Amanhã"], [addDays(t, 3), "3 dias"], [addDays(t, 7), "1 semana"]] })}</div>
     <button type="button" class="nv-mais" onclick="enCopiar('${id}')">Copiar o pedido para o email ou WhatsApp</button>
@@ -6893,23 +6904,24 @@ function enCopiar(id){
   navigator.clipboard.writeText(t).then(() => toast("Pedido copiado."), () => toast("O telemóvel não deixou copiar."));
 }
 async function enPedida(b, id){
-  const e = S.enc[id], fornecedor = val("en_forn"); if(!fornecedor){ toast("Falta dizer o fornecedor."); $("#en_forn").focus(); return; }
+  const e = S.enc[id], fornecedor = enFNome(val("en_forn")); if(!fornecedor){ toast("Falta dizer o fornecedor."); $("#en_forn").focus(); return; }
   const qs = enLerQ(e, true); if(!qs) return;
   const pv = val("en_preco"), preco = pv ? parsePrice(pv) : ""; if(preco === null || preco < 0){ toast("Preço inválido."); return; }
+  if(preco > 0 && !val("en_pag")){ toast("Escolha o método de pagamento."); return; }
   if(!enBloq(b)) return; const nova = !e.pedida, mudou = e.fornecedor !== fornecedor && (e.entregas || []).length;
-  const n = { ...e, linhas: e.linhas.map((l, i) => qs[i] === null ? l : { ...l, q: qs[i] }), fornecedor, preco, por: val("en_por"), prevista: val("en_prev"), pedida: e.pedida || today() };
+  const n = { ...e, linhas: e.linhas.map((l, i) => qs[i] === null ? l : { ...l, q: qs[i] }), fornecedor, preco, pagamento: val("en_pag"), por: val("en_por"), prevista: val("en_prev"), pedida: e.pedida || today() };
   if(!(await enGravar(n))){ b.disabled = false; return; }
   toast(nova ? "Encomenda registada." : "Guardado."); if(nova){ enTab = 1; render(); } openEnc(id);
   if(mudou) await enNaOrdem(n, L => L.map(p => p.ee && n.entregas.some(x => x.id === p.ee) ? { ...p, fo: fornecedor } : p));
 }
 /* chegou material */
-const enFatF = x => `<div class="grid2" style="margin-top:14px"><label class="f"><span>N.º da fatura</span><input id="en_fn" autocomplete="off" placeholder="Pode juntar depois" value="${esc(x.fn || "")}"></label><label class="f"><span>Valor da fatura (€)</span><input id="en_fv" inputmode="decimal" placeholder="Opcional" value="${x.v ? String(x.v).replace(".", ",") : ""}"></label></div>`;
-function enLerFat(){ const s = val("en_fv"), v = s ? parsePrice(s) : 0; if(v === null || v < 0){ toast("Valor da fatura inválido."); return null; } return { fn: val("en_fn"), v }; }
+const enFatF = x => `<div class="grid2" style="margin-top:14px"><label class="f"><span>N.º da fatura</span><input id="en_fn" autocomplete="off" placeholder="Pode juntar depois" value="${esc(x.fn || "")}"></label><label class="f"><span>Valor da fatura com IVA (€)</span><input id="en_fv" inputmode="decimal" placeholder="Pode juntar depois" value="${x.v ? String(x.v).replace(".", ",") : ""}"></label></div>${enPagF(x.pg)}`;
+function enLerFat(){ const s = val("en_fv"), v = s ? parsePrice(s) : 0; if(v === null || v < 0){ toast("Valor da fatura inválido."); return null; } if(v > 0 && !val("en_pag")){ toast("Escolha o método de pagamento."); return null; } return { fn: val("en_fn"), v, pg: val("en_pag") }; }
 function enChegou(id){
   const e = S.enc[id]; if(!e) return; const o = e.ordemId && S.ots[e.ordemId];
   enAbre("O que chegou", `<div class="mini" style="margin-top:0">${esc(e.fornecedor)}, para ${enOnde(e)}</div>
     <div>${e.linhas.map((l, i) => { const f = Math.round((l.q - enRec(e, i)) * 100) / 100; return f > 0 ? `<div class="enl"><span class="t"><b>${esc(l.n)}</b><small>${nvPlural(f, "Falta", "Faltam")} ${numTxt(f)}</small></span>${enQty(i, f, f)}</div>` : ""; }).join("")}</div>
-    <div class="f" style="margin-top:14px"><span>Quando chegou</span>${dChips("en_dia", today(), { max: today() })}</div>${enFatF({})}
+    <div class="f" style="margin-top:14px"><span>Quando chegou</span>${dChips("en_dia", today(), { max: today() })}</div>${enFatF({ pg: e.pagamento })}
     <div class="mini">${o ? `Fica na ordem ${esc(numOt(o))} como «Comprado com fatura». ` : ""}Não mexe no stock.</div>
     <div class="ofoot"><button class="btn" onclick="openEnc('${id}')">Cancelar</button><button class="btn pri" onclick="enEntrou(this,'${id}')">Registar que chegou</button></div>`, id);
 }
@@ -6926,7 +6938,7 @@ async function enEntrou(b, id){
 const enF1 = (e, i) => Math.round((e.linhas[i].q - enRec(e, i)) * 100) / 100;
 function enFatura(id, eid){
   const e = S.enc[id], x = e && e.entregas.find(y => y.id === eid); if(!x) return;
-  enAbre(x.fn ? "Corrigir entrega" : "Juntar fatura", `<div class="mini" style="margin-top:0">${esc(e.fornecedor)}, entrega de ${fmtDate(x.d)}</div>${enFatF(x)}
+  enAbre(enFaltas(x) ? "Completar fatura" : "Corrigir entrega", `<div class="mini" style="margin-top:0">${esc(e.fornecedor)}, entrega de ${fmtDate(x.d)}</div>${enFatF({ ...x, pg: x.pg || e.pagamento })}
     <button type="button" class="nv-mais" onclick="armDelete(this,()=>enTiraEnt('${id}','${eid}'))">Apagar esta entrega</button>
     <div class="ofoot"><button class="btn" onclick="openEnc('${id}')">Cancelar</button><button class="btn pri" onclick="enFatGuardar(this,'${id}','${eid}')">Guardar</button></div>`, id);
 }
@@ -6935,6 +6947,39 @@ async function enFatGuardar(b, id, eid){
   const n = { ...e, entregas: e.entregas.map(x => x.id === eid ? { ...x, ...f } : x) }; if(!(await enGravar(n))){ b.disabled = false; return; }
   toast("Guardado."); openEnc(id);
   await enNaOrdem(n, L => L.map(p => { if(p.ee !== eid) return p; const { fn, ...r } = p; return f.fn ? { ...r, fn: f.fn } : r; }));
+}
+/* Excel para o Gecond: uma linha por fatura, nas 12 colunas do Lancar Gecond. Como nos outros fornecedores, o Numero é o mês e o n.º da fatura vai na Nota.
+   A entrega fica marcada (gx) quando vai para o Excel, para não se lançar duas vezes. */
+const enFaltas = x => [!x.fn && "o n.º da fatura", !(Number(x.v) > 0) && "o valor", !x.pg && "o pagamento"].filter(Boolean).join(", ").replace(/, ([^,]*)$/, " e $1");
+const enEntregas = () => enLista().flatMap(e => (e.entregas || []).map(x => ({ e, x }))).sort((a, b) => a.x.d.localeCompare(b.x.d) || a.x.id.localeCompare(b.x.id));
+const enItens = (e, x) => (x.l || []).map(([i, q]) => ({ n: (e.linhas[i] || {}).n || "", q }));
+const RUB_PORTAO = "Manutenção Portão;Portão;Portões;Automatismos;" + RUB_MANUT;
+function enGecLinha({ e, x }, todas){
+  const c = S.condos[e.condoId] || {}, o = e.ordemId && S.ots[e.ordemId], it = enItens(e, x), t = it.map(y => y.n).join(" ") + " " + (o ? o.titulo : "");
+  const rub = /garage/i.test(t) ? RUB_GARAGEM : /port[ãõ][oe]/i.test(t) ? RUB_PORTAO : RUB_MANUT, cod = (c.codigo || "").toUpperCase();
+  const q = [!cod && "falta o código do prédio", todas.some(y => y.x !== x && enFKey(y.e.fornecedor) === enFKey(e.fornecedor) && semAcento(y.x.fn).toLowerCase() === semAcento(x.fn).toLowerCase()) && "esta fatura está em mais do que uma entrega; confirmar se o valor não está repetido"].filter(Boolean), s = q.length ? 2 : 0;
+  const mat = it.map(y => y.n.charAt(0).toLowerCase() + y.n.slice(1)).join(", ");
+  return [cod, rub, abreviarDesc("Fornecimento de " + mat), e.fornecedor, MESES_PT[Number(x.d.slice(5, 7)) - 1], { v: r2(Number(x.v)), s: s ? 4 : 3 }, x.pg, "", "", "", "",
+    [`Fatura ${x.fn}`, o ? "Ocorrência " + numOt(o) : "", "recebido a " + fmtDate(x.d), it.map(y => `${numTxt(y.q)}× ${y.n}`).join(", ")].filter(Boolean).join(" · ") + (q.length ? " — DÚVIDA: " + q.join("; ") : "")].map(v => v && typeof v === "object" ? v : { v, s });
+}
+function enExcel(){
+  const l = enEntregas(), falta = l.filter(y => enFaltas(y.x)), por = l.filter(y => !enFaltas(y.x) && !y.x.gx), ja = l.filter(y => !enFaltas(y.x) && y.x.gx).reverse();
+  const li = on => ({ e, x }) => `<label class="enl"><input type="checkbox" class="en-x" value="${e.id}|${x.id}"${on ? " checked" : ""} onchange="enExcelN()"><span class="t"><b>${esc(e.fornecedor)}</b><small>Fatura ${esc(x.fn)} · ${esc((S.condos[e.condoId] || {}).nome || "Sem prédio")}${x.gx ? " · já saiu a " + fmtDate(x.gx) : ""}</small></span><span><b>${eur(x.v)}</b><small>${esc(x.pg)}</small></span></label>`;
+  enAbre("Excel para o Gecond", `${por.length ? `<div>${por.map(li(true)).join("")}</div>` : `<p class="nvf-0">Não há faturas novas para lançar.</p>`}
+    ${falta.length ? `<h3>Falta completar <span>${falta.length}</span></h3>${falta.map(({ e, x }) => `<div class="enl" style="cursor:pointer" onclick="enFatura('${e.id}','${x.id}')"><span class="t"><b>${esc(e.fornecedor)}</b><small>${enItens(e, x).map(y => esc(y.n)).join(", ")}</small></span><span><small class="nvw">Falta ${enFaltas(x)}</small></span></div>`).join("")}` : ""}
+    ${ja.length ? `<details style="margin-top:18px"><summary class="nv-mais" style="line-height:44px">Já saíram num Excel (${ja.length})</summary>${ja.map(li(false)).join("")}</details>` : ""}
+    <div class="ofoot"><button class="btn pri" id="en_xb" onclick="enExcelTirar(this)">Descarregar Excel</button></div>`);
+  enExcelN();
+}
+const enExcelSel = () => { const s = new Set([...document.querySelectorAll(".en-x:checked")].map(c => c.value)); return enEntregas().filter(y => s.has(y.e.id + "|" + y.x.id)); };
+function enExcelN(){ const l = enExcelSel(), b = $("#en_xb"); if(!b) return; b.disabled = !l.length; b.textContent = l.length ? `Descarregar Excel · ${l.length} ${nvPlural(l.length, "fatura", "faturas")}, ${eur(l.reduce((a, y) => a + Number(y.x.v), 0))}` : "Descarregar Excel"; }
+async function enExcelTirar(b){
+  const l = enExcelSel(); if(!l.length || !enBloq(b)) return; const todas = enEntregas(), t = today();
+  const L = [["Condominio","Rubrica","Descricao","Fornecedor","Numero","Valor","Pagamento","Data","Zonas","Resultado","Lancamento","Nota"].map(v => ({ v, s: 1 })), ...l.map(y => enGecLinha(y, todas))];
+  const a = document.createElement("a"); a.href = URL.createObjectURL(xlsxBlob([{ nome: "Lançamentos", linhas: L, larg: [10, 45, 50, 28, 11, 11, 15, 8, 7, 10, 11, 80] }])); a.download = `lancamentos_material_${t}.xlsx`; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+  const ids = new Set(l.map(y => y.x.id)); let ok = true;
+  for(const id of new Set(l.map(y => y.e.id))){ const e = S.enc[id]; ok = await enGravar({ ...e, entregas: e.entregas.map(x => ids.has(x.id) ? { ...x, gx: t } : x) }) && ok; }
+  if(ok) toast(`Excel criado: ${l.length} ${nvPlural(l.length, "linha", "linhas")} para lançar.`); enExcel();
 }
 async function enTiraEnt(id, eid){
   const e = S.enc[id], n = { ...e, entregas: e.entregas.filter(x => x.id !== eid), fechada: false }; if(!(await enGravar(n))) return;
@@ -7001,7 +7046,7 @@ function openNvTec(id){
   openSheet("Ecrã do técnico", `<div class="fchips">${l.map(x => fChip(x.id === nvTecSel, `openNvTec('${x.id}')`, esc((x.nome || "").split(" ").slice(0, 2).join(" ")))).join("")}</div><p class="mini">Com as ordens verdadeiras, mas só para ver. Os técnicos continuam com o ecrã de sempre.</p><div class="nvi">${nvTecBloco(nvTecSel, true)}</div>`);
 }
 
-Object.assign(window, { loadEnc, enIr, enVer, openEnc, enNova, enMais, enTira, enOrdemMud, enGuardar, enPedir, enQ, enPor, enCopiar, enPedida, enChegou, enEntrou, enFatura, enFatGuardar, enTiraEnt, enFechar, enApagar, openPrevArranque, prevArranqueVer, prevComecar, filaRepetir, filaLimpar, ccFimFechar, ccFimMat, ccFimSim, ccFimNao, nvReabrir, nvZona, openCondosMais, nvPer, nvPerLer, nvVerAntigas, nvRegistar, nvVoltar, openNvAtribuir, openNvTec, nvSoVer, nvTerminei, openAtualizarCdm, acLer, acMarca, acApagar, acEsconder, acRepor, acGravar, smsLer, smsInfo, smsTel, cdmNovo, smsCancelar, openSms, smsLigar, smsTeste, smsChave, avisoFechar, mvQuemAuto, printMovFolha, repDesenhar, repJuntar, repOutra, concEscolhe, concMudar, folhaExcelSemana, folhaExcelPeriodo, descFolha, setRondaOn, rvAgora, rvAddPart, rvTirar, rvGuardar, rvServico, rvCompleta, openRondas, rondaAbrir, rondaServico, openRonda, rondaMarca, rondaFiltrar, rondaGuardar, rondaImprimir, devolverExcesso, openAvisos, setTema, setVePrev, raImprimir, openResumoAno, printResumoAno, pnPasso, ccComecei, ccPausa, ccRetomar, ccTerminei, tempoRapido, openFatTec, fatPasso, fatAtualizar, setVeFat, printFat, pTog, dcSet, dcOutra, dcAbrir, dcMud, qStep, chipPick, zVer, mvJuntar, mvQ, mvQset, mvPreco, ftFiltro, rqResumo, rqVer, bSemana, notifsTodasLidas, rcConta, hAgora, openCondoFiltro, cf2Lista, openOrdensMais, openPrintMenu, otSecToggle, agLimparArm, openOt, openFolhaOc, focFechar, focNaoE, setSemCusto, setAcomp, openEqSec, openPainelCondo, openTile, updOt, ctPrintLoc, openLocStock, openStockTudo, openMovs, mvSet, mvMais, openRegContagem, rcSet, rcRever, rcGuardar, openContagem, ctTog, ctSet, printContagem, rqVoltar, openLotacao, guardarLotacao, mrSemana, openMinhaReq, printMinhaReq, openRequisicao, entregarRequisicao, printRequisicao, rqMudar, rqSemana, rqSet, cdmPor, agTec, agSugerir, agLimpar, agSemana, agSel, agPor, agCelula, agTirar, agDrop, agNaoAbrir, agNaoGuardar, agMarcar, agMarcarTipo, agMarcarGuardar, agMarcarTirar, condoSync, condoAbrir, avalAbrir, pedirOrc, setOrc, orcAprovar, orcRecusarAbrir, orcRecusar, fhModo, fhTog, fhDia, fhApagarSel, ftProcurar, jtAbrir, fecharTratada, openFecharTratadas, ftDesenhar, ftUma, ftTodas, ftFechar, markNotifsRead, batchUma, batchGrupo, batchTodas, go, tarefaRapida, setFolhaVer, printSemana, printPeriodo, fecharFolha, abrirFolha, openHora, hTot, guardarHora, apagarHora, openFolha, printFolha, openDeclaracao, printDeclaracao, setFolhaHoras, fhMover, mpkAbrir, mpkLista, mpkEscolher, geoInfo, geoAqui, guardarAqui, detetarPredio, mudarLocalMeteo, procLocalMeteo, escolherLocalMeteo, usarLocalizacaoMeteo, togAlmoco, mudarForn, procCondoF, sugMat, verPredio, openResumos, svcTab, setSoRegMat, poeServico, cdmVoltar, naoTerminado, setFalta, horaDia, limparHoras, tirarDia, maisDia, twDiasMud, onTempo, ajudaNotificacoes, origemEntrega, verAcessos, abrirAcessos, escolherCondo, setOculto, openDesativar, desativarPassar, setZonaResp, passarZona, atribuirPorZona, armMat, togMat, onGrpSel, mudarGrupo, empresaTexto, empresaGuardar, empresaLogo, openEntrega, apagarEntrega, confirmarApagarEntrega, guiaPronta, render, renderListOnly, openSheet, closeSheet, armDelete, filterCondoSel, onCondoChange,
+Object.assign(window, { enFornNovo, enExcel, enExcelN, enExcelTirar, loadEnc, enIr, enVer, openEnc, enNova, enMais, enTira, enOrdemMud, enGuardar, enPedir, enQ, enPor, enCopiar, enPedida, enChegou, enEntrou, enFatura, enFatGuardar, enTiraEnt, enFechar, enApagar, openPrevArranque, prevArranqueVer, prevComecar, filaRepetir, filaLimpar, ccFimFechar, ccFimMat, ccFimSim, ccFimNao, nvReabrir, nvZona, openCondosMais, nvPer, nvPerLer, nvVerAntigas, nvRegistar, nvVoltar, openNvAtribuir, openNvTec, nvSoVer, nvTerminei, openAtualizarCdm, acLer, acMarca, acApagar, acEsconder, acRepor, acGravar, smsLer, smsInfo, smsTel, cdmNovo, smsCancelar, openSms, smsLigar, smsTeste, smsChave, avisoFechar, mvQuemAuto, printMovFolha, repDesenhar, repJuntar, repOutra, concEscolhe, concMudar, folhaExcelSemana, folhaExcelPeriodo, descFolha, setRondaOn, rvAgora, rvAddPart, rvTirar, rvGuardar, rvServico, rvCompleta, openRondas, rondaAbrir, rondaServico, openRonda, rondaMarca, rondaFiltrar, rondaGuardar, rondaImprimir, devolverExcesso, openAvisos, setTema, setVePrev, raImprimir, openResumoAno, printResumoAno, pnPasso, ccComecei, ccPausa, ccRetomar, ccTerminei, tempoRapido, openFatTec, fatPasso, fatAtualizar, setVeFat, printFat, pTog, dcSet, dcOutra, dcAbrir, dcMud, qStep, chipPick, zVer, mvJuntar, mvQ, mvQset, mvPreco, ftFiltro, rqResumo, rqVer, bSemana, notifsTodasLidas, rcConta, hAgora, openCondoFiltro, cf2Lista, openOrdensMais, openPrintMenu, otSecToggle, agLimparArm, openOt, openFolhaOc, focFechar, focNaoE, setSemCusto, setAcomp, openEqSec, openPainelCondo, openTile, updOt, ctPrintLoc, openLocStock, openStockTudo, openMovs, mvSet, mvMais, openRegContagem, rcSet, rcRever, rcGuardar, openContagem, ctTog, ctSet, printContagem, rqVoltar, openLotacao, guardarLotacao, mrSemana, openMinhaReq, printMinhaReq, openRequisicao, entregarRequisicao, printRequisicao, rqMudar, rqSemana, rqSet, cdmPor, agTec, agSugerir, agLimpar, agSemana, agSel, agPor, agCelula, agTirar, agDrop, agNaoAbrir, agNaoGuardar, agMarcar, agMarcarTipo, agMarcarGuardar, agMarcarTirar, condoSync, condoAbrir, avalAbrir, pedirOrc, setOrc, orcAprovar, orcRecusarAbrir, orcRecusar, fhModo, fhTog, fhDia, fhApagarSel, ftProcurar, jtAbrir, fecharTratada, openFecharTratadas, ftDesenhar, ftUma, ftTodas, ftFechar, markNotifsRead, batchUma, batchGrupo, batchTodas, go, tarefaRapida, setFolhaVer, printSemana, printPeriodo, fecharFolha, abrirFolha, openHora, hTot, guardarHora, apagarHora, openFolha, printFolha, openDeclaracao, printDeclaracao, setFolhaHoras, fhMover, mpkAbrir, mpkLista, mpkEscolher, geoInfo, geoAqui, guardarAqui, detetarPredio, mudarLocalMeteo, procLocalMeteo, escolherLocalMeteo, usarLocalizacaoMeteo, togAlmoco, mudarForn, procCondoF, sugMat, verPredio, openResumos, svcTab, setSoRegMat, poeServico, cdmVoltar, naoTerminado, setFalta, horaDia, limparHoras, tirarDia, maisDia, twDiasMud, onTempo, ajudaNotificacoes, origemEntrega, verAcessos, abrirAcessos, escolherCondo, setOculto, openDesativar, desativarPassar, setZonaResp, passarZona, atribuirPorZona, armMat, togMat, onGrpSel, mudarGrupo, empresaTexto, empresaGuardar, empresaLogo, openEntrega, apagarEntrega, confirmarApagarEntrega, guiaPronta, render, renderListOnly, openSheet, closeSheet, armDelete, filterCondoSel, onCondoChange,
   doLogin, logout, enablePush, openPerfil, openPerfilDados, openPerfilAss, openPerfilPw, savePerfil, changePw, newUser, createUser, openPessoa, savePessoa, resetPw, setAtivo, copyText,
   exportJSON, exportCSV, openNotifs, editCondo, saveCondo, delCondo, openCondo, editEquip, saveEquip, delEquip, openEquip,
   editPlan, savePlan, openPlan, genFromPlan, editOt, saveOt, assignOt, setEstado, toggleCk, addPart, rmPart, onNotes, onTempo,
