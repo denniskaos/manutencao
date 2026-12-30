@@ -1235,6 +1235,56 @@ function otLinha(o, semCondo, semTec){
   const pr = isUrg(o) ? `<b style="color:var(--${o.prioridade === "muito" ? "red" : "amber"})"><i class=ico-alert></i></b> ` : "";
   return `<tr onclick="openOt('${o.id}')"><td class="mono n">${esc(numOt(o) || "")}</td><td class="tt" title="${esc(o.titulo)}">${pr}${isTrab(o) ? "<i class=ico-wrench></i> " : ""}${esc(o.titulo)}${isExt(o) ? " <i class=ico-lift></i>" : ""}<small class="som">${esc([semCondo ? "" : pred, semTec ? "" : tec].filter(Boolean).join(" · "))}${o.estado !== "aberta" ? " · " + est : ""}</small></td>${semCondo ? "" : `<td class="pr hm" title="${esc(cName(condoOf(o)))}">${esc(pred)}</td>`}${semTec ? "" : `<td class="hm ${o.tecnico ? "mu" : "warnTxt"}">${esc(tec)}</td>`}<td class="hm">${est}</td><td class="mono ${late ? "lt" : "mu"}" style="white-space:nowrap">${o.estado==="concluida" ? fmtCurta(o.concluida) : fmtCurta(o.data)}</td></tr>`;
 }
+/* ---------- quando começa a Preventiva (só o dono) ----------
+   Passa a primeira data dos planos que ainda nunca foram feitos para começarem no dia escolhido,
+   mantendo a ordem e a distribuição pelos dias úteis. Não mexe nos técnicos nem cria ordens. */
+const feriadosDe = (() => { const m = {}; return a => m[a] ||= (() => {   // feriados nacionais
+  const g = a % 19, c = Math.floor(a / 100), h = (c - Math.floor(c / 4) - Math.floor((8 * c + 13) / 25) + 19 * g + 15) % 30, i = h - Math.floor(h / 28) * (1 - Math.floor(29 / (h + 1)) * Math.floor((21 - g) / 11));
+  const l = i - (a + Math.floor(a / 4) + i + 2 - c + Math.floor(c / 4)) % 7, me = 3 + Math.floor((l + 40) / 44), di = l + 28 - 31 * Math.floor(me / 4);
+  const pascoa = `${a}-0${me}-${String(di).padStart(2, "0")}`;
+  return new Set([...["01-01", "04-25", "05-01", "06-10", "08-15", "10-05", "11-01", "12-01", "12-08", "12-25"].map(x => a + "-" + x), addDays(pascoa, -2), addDays(pascoa, 60)]); })(); })();
+const diaUtil = d => { const w = new Date(d + "T12:00:00").getDay(); return w !== 0 && w !== 6 && !feriadosDe(+d.slice(0, 4)).has(d); };
+const utilDesde = d => { while(!diaUtil(d)) d = addDays(d, 1); return d; };
+const prevPorFazer = () => Object.values(S.plans).filter(p => !lastExec(p) && p.inicio).sort((a, b) => a.inicio.localeCompare(b.inicio));
+// novas datas a partir do dia escolhido: cada plano fica à mesma distância, em dias úteis, do primeiro
+function prevMapa(d){
+  const ps = prevPorFazer(); if(!ps.length || !d) return [];
+  let x = utilDesde(ps[0].inicio), y = utilDesde(d); const r = [];
+  for(const p of ps){ const alvo = utilDesde(p.inicio); while(x < alvo){ x = utilDesde(addDays(x, 1)); y = utilDesde(addDays(y, 1)); } r.push({ id: p.id, inicio: y }); }
+  return r;
+}
+function prevArranque(){
+  if(!VE_STOCK()) return ""; const ps = prevPorFazer(); if(!ps.length) return "";
+  const ini = ps[0].inicio, algum = ps.length < Object.keys(S.plans).length;
+  return `<div class="panel" style="display:flex;align-items:center;gap:12px;margin:0 0 10px"><span style="flex:1;min-width:0"><b>${algum ? "Primeira ronda por fazer desde" : ini > today() ? "Começa a" : "Primeiro dia marcado:"} ${fmtDate(ini)}</b><small style="display:block;color:var(--muted)">${ps.length} ${ps.length === 1 ? "plano" : "planos"} por fazer pela primeira vez, até ${fmtDate(ps[ps.length - 1].inicio)}</small></span><button class="btn sm" onclick="openPrevArranque()">Mudar</button></div>`;
+}
+function prevArranqueVer(){
+  const d = val("pa_data"), m = prevMapa(d), el = document.getElementById("pa_ver"), b = document.getElementById("pa_ok"); if(!el) return;
+  if(b) b.disabled = !m.length;
+  if(!m.length){ el.innerHTML = "Escolha o dia."; return; }
+  const dias = {}; for(const x of m) dias[x.inicio] = (dias[x.inicio] || 0) + 1;
+  const mx = Math.max(...Object.values(dias)), nd = Object.keys(dias).length, a = m.filter(x => x.inicio < today()).length;
+  el.innerHTML = `<b>${m.length} ${m.length === 1 ? "plano" : "planos"}, de ${fmtDate(m[0].inicio)} a ${fmtDate(m[m.length - 1].inicio)}</b><br>${nd} ${nd === 1 ? "dia útil" : "dias úteis"}, no máximo ${mx} por dia.${m[0].inicio !== d ? "<br>O dia escolhido não é útil: começa no dia útil seguinte." : ""}<br><span class="${a ? "warnTxt" : ""}">${a ? `${a} ${a === 1 ? "fica" : "ficam"} em atraso.` : "Nenhum fica em atraso."}</span>`;
+}
+function openPrevArranque(){
+  if(!VE_STOCK() || !prevPorFazer().length) return;
+  const t = today(), mes = utilDesde(addDays(t.slice(0, 8) + "01", 32).slice(0, 8) + "01"), seg = utilDesde(addDays(semanaDe(t), 7)), ini = prevPorFazer()[0].inicio;
+  const ops = [...new Set([seg, mes])].sort().map(d => [d, fmtCurta(d)]);
+  openSheet("Quando começa a Preventiva", `<div class="panel"><div class="f"><span>Primeiro dia</span>${dChips("pa_data", ini > t ? ini : mes, { ops, onch: "prevArranqueVer()" })}</div>
+    <div id="pa_ver" style="margin-top:12px;line-height:1.5"></div></div>
+    <div class="mini">Os prédios mantêm a ordem e o técnico, distribuídos pelos dias úteis. Os que já foram feitos não mudam e nenhuma ordem é criada. Para mudar um prédio só: abra-o na lista → Editar → Primeira execução.</div>
+    <div class="ofoot"><button class="btn" onclick="closeSheet()">Cancelar</button><button class="btn pri" id="pa_ok" onclick="prevComecar(this)">Guardar</button></div>`);
+  prevArranqueVer();
+}
+async function prevComecar(b){
+  const m = prevMapa(val("pa_data")); if(!VE_STOCK() || !m.length) return;
+  if(!navigator.onLine){ toast("Precisa de rede para mudar o arranque."); return; }
+  b.disabled = true; const { data, error } = await sb.rpc("prev_comecar", { mapa: m });
+  if(error){ b.disabled = false; writeErr(error); return; }
+  for(const x of m) if(S.plans[x.id]) S.plans[x.id] = { ...S.plans[x.id], inicio: x.inicio };
+  prevF = ""; prevOpen = null; closeSheet(); render();
+  toast(data === m.length ? `A Preventiva começa a ${fmtDate(m[0].inicio)}.` : `Mudaram ${data} de ${m.length} planos. Atualize a página para confirmar.`);
+}
 let prevF = "", prevTec = "", prevQ = "", prevOpen = null;
 const semanaDe = d => { const x = new Date(d + "T12:00:00"); const dow = (x.getDay() + 6) % 7; x.setDate(x.getDate() - dow); return iso(x); };
 function viewPrev(){
@@ -1251,7 +1301,7 @@ function viewPrev(){
   if(prevOpen === null) prevOpen = new Set(prevF === "atraso" || prevF === "semana" ? groups.map(g => g[0]) : []);
   const tecs = [...new Set(Object.values(S.plans).map(p => p.tecnico || ""))];
   const fmtCurto = d => d.slice(8, 10) + "/" + d.slice(5, 7);
-  return `<h2>Manutenção preventiva ${IS_ADMIN ? `<button class="btn pri sm" onclick="editPlan()">+ Novo plano</button>` : ""}</h2>
+  return `<h2>Manutenção preventiva ${IS_ADMIN ? `<button class="btn pri sm" onclick="editPlan()">+ Novo plano</button>` : ""}</h2>${prevArranque()}
   <div class="chips">${[["atraso","Em atraso"],["semana","Esta semana"],["mes","Próximos 30 dias"],["","Todas"]].map(([k,l]) => `<button class="chip ${prevF===k?"on":""}" onclick="prevF='${k}';prevOpen=null;render()">${l} <span class="mono" style="opacity:.7">${cnt[k]}</span></button>`).join("")}</div>
   <div class="grid2" style="gap:8px"><input class="search" placeholder="Procurar prédio…" value="${esc(prevQ)}" oninput="prevQ=this.value;prevOpen=null;renderListOnly()" style="margin:0">
   ${IS_ADMIN ? `<select class="search" style="margin:0" onchange="prevTec=this.value;prevOpen=null;render()"><option value="">Todos os técnicos</option>${tecs.includes("") ? `<option value="-" ${prevTec==="-"?"selected":""}>Sem técnico</option>` : ""}${tecnicos().filter(p => p.papel === "tec").sort((a, b) => (a.nome || "").localeCompare(b.nome || "", "pt")).map(p => `<option value="${p.id}" ${prevTec===p.id?"selected":""}>${esc(p.nome)}</option>`).join("")}</select>` : ""}</div>
@@ -6760,7 +6810,7 @@ function openNvTec(id){
   openSheet("Ecrã do técnico", `<div class="fchips">${l.map(x => fChip(x.id === nvTecSel, `openNvTec('${x.id}')`, esc((x.nome || "").split(" ").slice(0, 2).join(" ")))).join("")}</div><p class="mini">Com as ordens verdadeiras, mas só para ver. Os técnicos continuam com o ecrã de sempre.</p><div class="nvi">${nvTecBloco(nvTecSel, true)}</div>`);
 }
 
-Object.assign(window, { filaRepetir, filaLimpar, ccFimFechar, ccFimMat, ccFimSim, ccFimNao, nvReabrir, nvZona, openCondosMais, nvPer, nvPerLer, nvVerAntigas, nvRegistar, nvVoltar, openNvAtribuir, openNvTec, nvSoVer, nvTerminei, openAtualizarCdm, acLer, acMarca, acApagar, acEsconder, acRepor, acGravar, smsLer, smsInfo, smsTel, cdmNovo, smsCancelar, openSms, smsLigar, smsTeste, smsChave, avisoFechar, mvQuemAuto, printMovFolha, repDesenhar, repJuntar, repOutra, concEscolhe, concMudar, folhaExcelSemana, folhaExcelPeriodo, descFolha, setRondaOn, rvAgora, rvAddPart, rvTirar, rvGuardar, rvServico, rvCompleta, openRondas, rondaAbrir, rondaServico, openRonda, rondaMarca, rondaFiltrar, rondaGuardar, rondaImprimir, devolverExcesso, openAvisos, setTema, setVePrev, raImprimir, openResumoAno, printResumoAno, pnPasso, ccComecei, ccPausa, ccRetomar, ccTerminei, tempoRapido, openFatTec, fatPasso, fatAtualizar, setVeFat, printFat, pTog, dcSet, dcOutra, dcAbrir, dcMud, qStep, chipPick, zVer, mvJuntar, mvQ, mvQset, mvPreco, ftFiltro, rqResumo, rqVer, bSemana, notifsTodasLidas, rcConta, hAgora, openCondoFiltro, cf2Lista, openOrdensMais, openPrintMenu, otSecToggle, agLimparArm, openOt, openFolhaOc, focFechar, focNaoE, setSemCusto, setAcomp, openEqSec, openPainelCondo, openTile, updOt, ctPrintLoc, openLocStock, openStockTudo, openMovs, mvSet, mvMais, openRegContagem, rcSet, rcRever, rcGuardar, openContagem, ctTog, ctSet, printContagem, rqVoltar, openLotacao, guardarLotacao, mrSemana, openMinhaReq, printMinhaReq, openRequisicao, entregarRequisicao, printRequisicao, rqMudar, rqSemana, rqSet, cdmPor, agTec, agSugerir, agLimpar, agSemana, agSel, agPor, agCelula, agTirar, agDrop, agNaoAbrir, agNaoGuardar, agMarcar, agMarcarTipo, agMarcarGuardar, agMarcarTirar, condoSync, condoAbrir, avalAbrir, pedirOrc, setOrc, orcAprovar, orcRecusarAbrir, orcRecusar, fhModo, fhTog, fhDia, fhApagarSel, ftProcurar, jtAbrir, fecharTratada, openFecharTratadas, ftDesenhar, ftUma, ftTodas, ftFechar, markNotifsRead, batchUma, batchGrupo, batchTodas, go, tarefaRapida, setFolhaVer, printSemana, printPeriodo, fecharFolha, abrirFolha, openHora, hTot, guardarHora, apagarHora, openFolha, printFolha, openDeclaracao, printDeclaracao, setFolhaHoras, fhMover, mpkAbrir, mpkLista, mpkEscolher, geoInfo, geoAqui, guardarAqui, detetarPredio, mudarLocalMeteo, procLocalMeteo, escolherLocalMeteo, usarLocalizacaoMeteo, togAlmoco, mudarForn, procCondoF, sugMat, verPredio, openResumos, svcTab, setSoRegMat, poeServico, cdmVoltar, naoTerminado, setFalta, horaDia, limparHoras, tirarDia, maisDia, twDiasMud, onTempo, ajudaNotificacoes, origemEntrega, verAcessos, abrirAcessos, escolherCondo, setOculto, openDesativar, desativarPassar, setZonaResp, passarZona, atribuirPorZona, armMat, togMat, onGrpSel, mudarGrupo, empresaTexto, empresaGuardar, empresaLogo, openEntrega, apagarEntrega, confirmarApagarEntrega, guiaPronta, render, renderListOnly, openSheet, closeSheet, armDelete, filterCondoSel, onCondoChange,
+Object.assign(window, { openPrevArranque, prevArranqueVer, prevComecar, filaRepetir, filaLimpar, ccFimFechar, ccFimMat, ccFimSim, ccFimNao, nvReabrir, nvZona, openCondosMais, nvPer, nvPerLer, nvVerAntigas, nvRegistar, nvVoltar, openNvAtribuir, openNvTec, nvSoVer, nvTerminei, openAtualizarCdm, acLer, acMarca, acApagar, acEsconder, acRepor, acGravar, smsLer, smsInfo, smsTel, cdmNovo, smsCancelar, openSms, smsLigar, smsTeste, smsChave, avisoFechar, mvQuemAuto, printMovFolha, repDesenhar, repJuntar, repOutra, concEscolhe, concMudar, folhaExcelSemana, folhaExcelPeriodo, descFolha, setRondaOn, rvAgora, rvAddPart, rvTirar, rvGuardar, rvServico, rvCompleta, openRondas, rondaAbrir, rondaServico, openRonda, rondaMarca, rondaFiltrar, rondaGuardar, rondaImprimir, devolverExcesso, openAvisos, setTema, setVePrev, raImprimir, openResumoAno, printResumoAno, pnPasso, ccComecei, ccPausa, ccRetomar, ccTerminei, tempoRapido, openFatTec, fatPasso, fatAtualizar, setVeFat, printFat, pTog, dcSet, dcOutra, dcAbrir, dcMud, qStep, chipPick, zVer, mvJuntar, mvQ, mvQset, mvPreco, ftFiltro, rqResumo, rqVer, bSemana, notifsTodasLidas, rcConta, hAgora, openCondoFiltro, cf2Lista, openOrdensMais, openPrintMenu, otSecToggle, agLimparArm, openOt, openFolhaOc, focFechar, focNaoE, setSemCusto, setAcomp, openEqSec, openPainelCondo, openTile, updOt, ctPrintLoc, openLocStock, openStockTudo, openMovs, mvSet, mvMais, openRegContagem, rcSet, rcRever, rcGuardar, openContagem, ctTog, ctSet, printContagem, rqVoltar, openLotacao, guardarLotacao, mrSemana, openMinhaReq, printMinhaReq, openRequisicao, entregarRequisicao, printRequisicao, rqMudar, rqSemana, rqSet, cdmPor, agTec, agSugerir, agLimpar, agSemana, agSel, agPor, agCelula, agTirar, agDrop, agNaoAbrir, agNaoGuardar, agMarcar, agMarcarTipo, agMarcarGuardar, agMarcarTirar, condoSync, condoAbrir, avalAbrir, pedirOrc, setOrc, orcAprovar, orcRecusarAbrir, orcRecusar, fhModo, fhTog, fhDia, fhApagarSel, ftProcurar, jtAbrir, fecharTratada, openFecharTratadas, ftDesenhar, ftUma, ftTodas, ftFechar, markNotifsRead, batchUma, batchGrupo, batchTodas, go, tarefaRapida, setFolhaVer, printSemana, printPeriodo, fecharFolha, abrirFolha, openHora, hTot, guardarHora, apagarHora, openFolha, printFolha, openDeclaracao, printDeclaracao, setFolhaHoras, fhMover, mpkAbrir, mpkLista, mpkEscolher, geoInfo, geoAqui, guardarAqui, detetarPredio, mudarLocalMeteo, procLocalMeteo, escolherLocalMeteo, usarLocalizacaoMeteo, togAlmoco, mudarForn, procCondoF, sugMat, verPredio, openResumos, svcTab, setSoRegMat, poeServico, cdmVoltar, naoTerminado, setFalta, horaDia, limparHoras, tirarDia, maisDia, twDiasMud, onTempo, ajudaNotificacoes, origemEntrega, verAcessos, abrirAcessos, escolherCondo, setOculto, openDesativar, desativarPassar, setZonaResp, passarZona, atribuirPorZona, armMat, togMat, onGrpSel, mudarGrupo, empresaTexto, empresaGuardar, empresaLogo, openEntrega, apagarEntrega, confirmarApagarEntrega, guiaPronta, render, renderListOnly, openSheet, closeSheet, armDelete, filterCondoSel, onCondoChange,
   doLogin, logout, enablePush, openPerfil, openPerfilDados, openPerfilAss, openPerfilPw, savePerfil, changePw, newUser, createUser, openPessoa, savePessoa, resetPw, setAtivo, copyText,
   exportJSON, exportCSV, openNotifs, editCondo, saveCondo, delCondo, openCondo, editEquip, saveEquip, delEquip, openEquip,
   editPlan, savePlan, openPlan, genFromPlan, editOt, saveOt, assignOt, setEstado, toggleCk, addPart, rmPart, onNotes, onTempo,
