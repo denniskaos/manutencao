@@ -1,5 +1,5 @@
 // Teste automático do trabalho sem rede, com a conta de um técnico (Supabase falso, dados inventados).
-// Correr: node tests/semrede.js
+// Correr: node tests/semrede.js  (a primeira parte usa o visual novo; todas com ele: VISUAL=1)
 const { chromium } = require("playwright");
 const http = require("http"), fs = require("fs"), path = require("path");
 const ROOT = path.join(__dirname, ".."), T = __dirname, FOTOS = process.env.CAPTURAS || "";
@@ -17,7 +17,7 @@ const PNG = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR
   // sw = true usa o service worker a sério (abrir a app sem rede nenhuma)
   const abrir = async (me, sw) => {
     const ctx = await b.newContext({ viewport: { width: 390, height: 844 }, serviceWorkers: sw ? "allow" : "block", locale: "pt-PT", timezoneId: "Europe/Lisbon", isMobile: true, hasTouch: true });
-    await ctx.addInitScript({ content: fs.readFileSync(T + "/dados.js", "utf8") + `;window.__MOCKME=${JSON.stringify(me)};window.__MOCK_GRAVA=1;window.__MOCK_SEM_SESSAO=1;for(const a of [2026,2027])localStorage.setItem("natal-msg-"+a+"-"+${JSON.stringify(me)},"1");
+    await ctx.addInitScript({ content: fs.readFileSync(T + "/dados.js", "utf8") + `;window.__MOCKME=${JSON.stringify(me)};${process.env.VISUAL || sw ? "__MOCKDB.perfis.filter(p => p.papel !== 'admin').forEach(p => { p.visual_novo = true; });" : ""}window.__MOCK_GRAVA=1;window.__MOCK_SEM_SESSAO=1;for(const a of [2026,2027])localStorage.setItem("natal-msg-"+a+"-"+${JSON.stringify(me)},"1");
       if(!localStorage.getItem("sb-${ref}-auth-token"))localStorage.setItem("sb-${ref}-auth-token",JSON.stringify({access_token:"a",refresh_token:"r",expires_at:1,user:{id:${JSON.stringify(me)}}}));` });
     await ctx.route(/^https?:\/\/(?!localhost)/, r => r.abort());
     await ctx.route(/cdn\.jsdelivr\.net/, r => r.fulfill({ contentType: "text/javascript", headers: { "access-control-allow-origin": "*" }, body: fs.readFileSync(T + "/mock-supabase.js", "utf8") }));
