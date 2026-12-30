@@ -369,14 +369,14 @@ async function refreshQuiet(){
 
 /* ---------- login ---------- */
 function viewLogin(){
-  return `<div class="login"><div class="logo"><span class="dot"></span>Manutenção</div>
+  return `<div class="login">${nvEntrada() ? `<div class="nv-marca">${NV_SIMB}<b>Manutenção</b></div>` : `<div class="logo"><span class="dot"></span>Manutenção</div>`}
     <p style="color:var(--muted);margin-top:0">Entre com o e-mail e a palavra-passe que o escritório lhe deu.</p>
     <form onsubmit="event.preventDefault();doLogin()">
       <label class="f"><span>E-mail</span><input id="l_email" type="email" autocomplete="username" required></label>
       <label class="f"><span>Palavra-passe</span><input id="l_pass" type="password" autocomplete="current-password" required></label>
       <button class="btn pri" style="width:100%;padding:12px" id="l_btn">Entrar</button>
     </form>
-    <p style="font-size:13px;color:var(--muted);margin-top:16px">Esqueceu-se da palavra-passe? Peça ao escritório para a repor.</p></div>`;
+    <p style="font-size:13px;color:var(--muted);margin-top:16px">Esqueceu-se da palavra-passe? Peça ao escritório para a repor.</p>${nvEntrada() ? `<img class="nv-flat" src="flat-logo.png" alt="FLAT Condomínios">` : ""}</div>`;
 }
 async function doLogin(){
   const btn = $("#l_btn"); btn.disabled = true; btn.textContent = "A entrar…";
@@ -643,6 +643,10 @@ const ICONS = {
 const DANIEL_ID = "62145059-1ea3-4c04-8c37-c1cbee438d08";
 // Visual 2027 (modo escuro, avisos do técnico, filtros dos Prédios, topo da ordem): por agora só para o Daniel.
 const VIS27 = () => ME === DANIEL_ID;
+// Visual "Claro Grafite" (30/12/2026): por agora só para o Daniel. Cores e desenho em index.html (html.nv); ecrãs no fim deste ficheiro (nv…).
+const NV = () => VIS27();
+// ecrã de entrada: antes de entrar não se sabe quem é, por isso fica marcado neste aparelho
+const nvEntrada = () => mode === "login" && lsGet("nv") === 1;
 // Estilo novo (botões e tabelas) para todos desde 14/12/2026; o antigo foi retirado a 16/12/2026
 const TEC_NOVO = () => !IS_ADMIN;
 const ESTILO_NOVO = () => IS_ADMIN;
@@ -657,6 +661,7 @@ const tabsFor = () => IS_ADMIN
   ? [["inicio","Início"],["ordens","Ordens"],...(minhasAdm() ? [["minhas","As minhas"]] : []),...(PREV_ON() ? [["prev","Preventiva"]] : []),["condos","Condomínios"],...(VE_STOCK() ? [["stock","Stock"]] : []),...(VE_FAT() ? [["fat","Faturação"]] : []),...(VE_PLANO() ? [["plano","Plano"]] : []),["equipa","Equipa"]]
   : [["inicio","Hoje"],["ordens","As minhas"],...(PREV_ON() ? [["prev","Preventiva"]] : []),["condos","Condomínios"]];
 function go(t){
+  if(nvDoca()) hideSheet();   // a ordem aberta ao lado fecha ao mudar de separador
   tab = t; histAcerta(); q = ""; listMax = 50; render(); scroller().scrollTop = 0;
 }
 function renderNav(){
@@ -787,6 +792,7 @@ function renderWho(){
 function otRow(o, hideCondo){ return otCard(o, hideCondo); }
 // Linha de ordem igual em todo o lado: barra da urgência, nº + título, prédio · técnico, data curta e estado
 function otCard(o, semCondo, semTec){
+  if(NV()) return nvCard(o, semCondo, semTec);
   const late = ativa(o) && o.data && o.data < today();
   const est = o.estado === "concluida" ? '<span class="badge b-green">Concluída</span>' : o.estado === "curso" ? '<span class="badge b-blue">Em curso</span>' : o.estado === "orcamento" ? '<span class="badge b-amber">Orçamento</span>' : "";
   const cd = S.condos[condoOf(o)] || {}; const pred = [cd.codigo, (cd.nome || "").replace(/^(Edif[ií]cio|Ed\.|Condom[ií]nio|Residencial)\s+/i, "")].filter(Boolean).join(" ");
@@ -911,6 +917,7 @@ function viewInicioAdm(){
     const mine = ots.filter(o => o.tecnico === x.id); const pend = mine.filter(o => ativa(o)); const lt = pend.filter(o => o.data && o.data < t).length; const curso = mine.filter(o => o.estado === "curso").length;
     const ini = String(x.nome || "?").trim().split(/\s+/); const iniciais = ((ini[0] || "?")[0] + (ini.length > 1 ? ini[ini.length - 1][0] : "")).toUpperCase();
     return `<div class="pf-row" style="cursor:pointer" onclick="techF='${x.id}';otFilter='ativas';go('ordens')"><span class="av">${esc(iniciais)}</span><span class=t><b>${esc(x.nome)}</b><span>${pend.length} pendente${pend.length === 1 ? "" : "s"} · ${curso} em curso</span></span>${lt ? `<span class="cnt r" onclick="event.stopPropagation();techF='${x.id}';otFilter='atraso';go('ordens')">${lt} em atraso</span>` : `<span class="cnt g">em dia</span>`}${pend.length ? `<button class="prt" title="Imprimir as ocorrências em aberto" onclick="event.stopPropagation();openPendPrint('${esc(x.nome).replace(/'/g, "\\'")}')"><i class=ico-print></i></button>` : ""}</div>`; }).join("");
+  if(NV()) return nvInicio({ t, ots, porAtribuir, tecs, tl, L, linha });
   return `<div class="pnov"><h2>Painel <span class="hoje-data"><i class=ico-cal></i>${dataLonga(t)}</span></h2>${avisosEquipa()}${installBanner()}${pushBanner()}${copiaBanner()}${smsAviso()}${folhaOcBanner()}${meteoAviso()}
   <div class="kpi3"><button class="${porAtribuir.length ? "w" : ""}" onclick="techF='-';otFilter='ativas';otOrig='';go('ordens')"><b>${porAtribuir.length}</b><span>Por atribuir</span></button><button onclick="techF='';otFilter='aberta';otOrig='';go('ordens')"><b>${ots.filter(o=>o.estado==="aberta").length}</b><span>Abertas</span></button><button onclick="techF='';otFilter='curso';otOrig='';go('ordens')"><b>${ots.filter(o=>o.estado==="curso").length}</b><span>Em curso</span></button></div>
   <button class="btn pri bigbtn inbig" onclick="editOt()">+ Nova ocorrência</button>
@@ -933,6 +940,7 @@ function viewInicio(){
     return `<div class="pnov">${h}</div>`;
   }
   const t = today();
+  if(NV()) return nvTecInicio();
   if(TEC_NOVO()){
     const mine = otsSorted();
     const hoje = mine.filter(o => ativa(o) && (!o.data || o.data <= t));
@@ -1110,6 +1118,7 @@ function viewOrdensNovo(c){
     ${sel(!!otOrig, "otOrig=this.value;listMax=50;render()", tipos.map(([k, l, n]) => `<option value="${k}" ${otOrig === k ? "selected" : ""}>${l} (${n})</option>`).join(""))}
     ${ks.length > 1 ? sel(!!otGrp, "otGrp=this.value;listMax=50;render()", `<option value="">Todas as categorias</option>${ks.map(k => `<option value="${esc(k)}" ${otGrp === k ? "selected" : ""}>${esc(k)} (${gs[k].length})</option>`).join("")}`) : ""}
   </div>`;
+  if(NV()) return nvOrdens(c, { estC, filtros, gs, ks, semTec });
   const acoes = `<button class="btn sm" onclick="openSaidaDireta()"><i class=ico-box></i>Entrega de material</button><button class="btn sm" onclick="openFecharTratadas()"><i class=ico-check></i>Fechar já tratadas</button><button class="btn sm" onclick="openPendPrint()"><i class=ico-print></i>Por fechar</button><button class="btn sm" onclick="openBatchPrint()"><i class=ico-print></i>Imprimir semana</button>`;
   return `<div class="pnov ordn"><h2>Ordens <span style="display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end"><span class="so-desk" style="gap:6px;flex-wrap:wrap">${acoes}</span><button class="btn sm so-mob" onclick="openOrdensMais()" aria-label="Mais ações">•••</button><button class="btn pri sm" onclick="editOt()">+ Nova</button></span></h2>
   <input class="search" placeholder="Procurar por nº, título, prédio, zona…" value="${esc(q)}" oninput="q=this.value;renderListOnly()">
@@ -1298,7 +1307,7 @@ function viewCondosNovo(){
 ${VIS27() ? `
   <div class="fchips">
     <button class="fc${!condoPend ? " on" : ""}" onclick="condoPend=false;render()">Todos <small>${tot}</small></button>
-    <button class="fc${condoPend ? " on" : ""}" onclick="condoPend=true;render()">Com pendentes <small style="color:${condoPend ? "#ffd38a" : "var(--amber)"};opacity:1">${nPend}</small></button>
+    <button class="fc${condoPend ? " on" : ""}" onclick="condoPend=true;render()">Com pendentes <small style="color:${condoPend ? "inherit" : "var(--amber)"};opacity:1">${nPend}</small></button>
     <select class="fc${czSel ? " on" : ""}" onchange="czSel=this.value;render()"><option value="">Todas as zonas (${tot})</option>${zonas.map(([z, cs]) => `<option value="${esc(z)}" ${czSel === z ? "selected" : ""}>${esc(z)} (${cs.length})</option>`).join("")}</select>
   </div>
 ` : `
@@ -1507,6 +1516,7 @@ function natalMensagem(){
 function render(){
   document.documentElement.classList.add("fundoC");
   document.documentElement.classList.toggle("v27", VIS27());
+  nvAplicar();
   temaAplicar();
   natalTema();
   if(mode === "ok" && ME) snapDepois();
@@ -1587,11 +1597,12 @@ function reporForm(m){
   try{ condoSync(); }catch(e){}
 }
 function openSheet(title, html, refresh){
+  nvDocar(false);
   $("#sheet").innerHTML = `<div class="top"><h4>${title}</h4><button class="x" onclick="closeSheet()" aria-label="Fechar">×</button></div><div class="body">${html}</div>`;
   $("#scrim").classList.add("open"); $("#sheet").scrollTop = 0; histAcerta();
   sheetRefresh = refresh ? () => { const m = guardarForm(); const y = $("#sheet").scrollTop; refresh(); reporForm(m); mpkSync(); $("#sheet").scrollTop = y; } : null;
 }
-function hideSheet(){ $("#scrim").classList.remove("open"); sheetRefresh = null; }
+function hideSheet(){ $("#scrim").classList.remove("open"); sheetRefresh = null; nvDocar(false); }
 function closeSheet(){ DIAS_RASC = {}; hideSheet(); histAcerta(); }
 $("#scrim").addEventListener("click", e => { if(e.target.id === "scrim") closeSheet(); });
 document.addEventListener("keydown", e => { if(e.key === "Escape") closeSheet(); });
@@ -1769,7 +1780,7 @@ const temaEscolha = () => { try{ return localStorage.getItem("tema") || "auto"; 
 const temaMQ = window.matchMedia ? matchMedia("(prefers-color-scheme: dark)") : null;
 function temaAplicar(){
   const t = temaEscolha();
-  const dk = !!ME && VIS27() && (t === "escuro" || (t === "auto" && !!(temaMQ && temaMQ.matches)));
+  const dk = ((!!ME && VIS27()) || nvEntrada()) && (t === "escuro" || (t === "auto" && !!(temaMQ && temaMQ.matches)));
   document.documentElement.classList.toggle("dk", dk);
 }
 if(temaMQ){ try{ temaMQ.addEventListener("change", temaAplicar); }catch(e){ try{ temaMQ.addListener(temaAplicar); }catch(_){} } }
@@ -1793,7 +1804,8 @@ function openPerfil(){
     </div>
     ${VIS27() ? `<h3>Aspeto</h3>
     <div class="seg" style="margin-bottom:14px">${[["auto", "Automático"], ["claro", "Claro"], ["escuro", "Escuro"]].map(([k, l]) => `<button class="${temaEscolha() === k ? "on" : ""}" onclick="setTema('${k}')">${l}</button>`).join("")}</div>
-    <div style="font-size:12.5px;color:var(--muted);margin:-8px 2px 14px">Automático segue o modo claro ou escuro do telemóvel.</div>` : ""}
+    <div style="font-size:12.5px;color:var(--muted);margin:-8px 2px 14px">Automático segue o modo claro ou escuro do telemóvel.</div>
+    <div class=pf-list style="margin-bottom:14px">${row("ico-worker", "c-grey", "<b>Ver o ecrã do técnico</b>", "O novo «Hoje», só para ver", "", "openNvTec()")}</div>` : ""}
     <h3>Relatórios</h3>
     <div class=pf-list>
       ${row("ico-sign", "c-blue", "<b>Assinatura</b>", me.assinatura ? "Nos relatórios impressos" : "Ainda não tem assinatura", me.assinatura ? `<img class=pf-sig src="${esc(me.assinatura)}" alt="">` : `<span class=pf-warn>Assinar</span>`, "openPerfilAss()")}
@@ -4403,6 +4415,7 @@ function openOt(id){
   if(isEntrega(S.ots[id])) return openEntrega(id);
   if(rondaVisita(S.ots[id]) && !RV_COMPLETA) return openRondaVisita(id);
   RV_COMPLETA = false;
+  if(nvDoca()) nvGuardarNotas(id);
   readNotifsForOrder(id);
   const draw = () => {
     const o = S.ots[id]; if(!o) return "";
@@ -4415,8 +4428,8 @@ function openOt(id){
     if(fotos.length) ensureUrls(fotos).then(ch => { if(ch && sheetRefresh) sheetRefresh(); });
     const maps = rotaUrl(c) ? ` <a href="${rotaUrl(c)}" target="_blank" rel="noopener" style="color:var(--blue);font-size:13px;white-space:nowrap"><i class=ico-pin></i>como chegar ↗</a>` : "";
     const segE = `<div class="seg" style="margin-bottom:12px">${Object.entries(ESTADOS).map(([k,l]) => k==="concluida"
-        ? `<button class="${o.estado===k?"on":""}" onclick="${o.estado===k||!mine?"":`setEstado('${id}','concluida',true)`}">${l}</button>`
-        : `<button class="${o.estado===k?"on":""}" onclick="setEstado('${id}','${k}')">${k === "orcamento" ? "Orçamento" : l}</button>`).join("")}</div>`;
+        ? `<button class="${o.estado===k?"on":""}" data-e="${k}" onclick="${o.estado===k||!mine?"":`setEstado('${id}','concluida',true)`}">${l}</button>`
+        : `<button class="${o.estado===k?"on":""}" data-e="${k}" onclick="setEstado('${id}','${k}')">${k === "orcamento" ? "Orçamento" : l}</button>`).join("")}</div>`;
     return `${rondaPainel(o, id, locked)}${IS_ADMIN || !VIS27() ? segE : ""}
       ${IS_ADMIN?`<div class="panel"><label class="f" style="margin:0"><span>${isExt(o) ? "Responsável" : "Atribuída a"}</span><select onchange="assignOt('${id}', this.value)">${techOptions(o.tecnico)}</select></label>
         ${o.tecnico && o.tecnico !== ME && !locked && phoneOf(o.tecnico) ? `<div style="margin-top:10px">${waBtn(phoneOf(o.tecnico), waOrdem(o), "Enviar também por WhatsApp")}</div>` : ""}</div>`:""}
@@ -4503,7 +4516,7 @@ ${VIS27() ? `
     if(keep){ const el = document.getElementById(keep.id); if(el && "value" in el){ el.value = keep.v; el.focus(); try{ el.setSelectionRange(keep.s, keep.s); }catch(e){} } }
     $("#sheet").scrollTop = st;
   });
-  sheetOrdem = id; delete SMSF[id]; smsOrdem(id);
+  sheetOrdem = id; nvDocar(true); delete SMSF[id]; smsOrdem(id);
   setTimeout(() => preTempoVisita(id), 50);
   // vai buscar a versão atual da ordem (o aparelho pode ter ficado desatualizado em segundo plano)
   sb.from("ordens").select("*").eq("id", id).maybeSingle().then(({ data }) => { if(!data || !S.ots[id]) return; const f = fromRow(data); if(JSON.stringify(f) !== JSON.stringify({ ...S.ots[id], ...f })) { S.ots[id] = { ...S.ots[id], ...f }; render(); } }).catch(() => {});
@@ -6370,7 +6383,136 @@ function dadosPanelNovo(){
     <div class="mini">O Supabase suspende projetos gratuitos sem uso durante uma semana — em férias, abra a app pelo menos uma vez por semana.</div>`;
 }
 
-Object.assign(window, { openAtualizarCdm, acLer, acMarca, acApagar, acEsconder, acRepor, acGravar, smsLer, smsInfo, smsTel, cdmNovo, smsCancelar, openSms, smsLigar, smsTeste, smsChave, avisoFechar, mvQuemAuto, printMovFolha, repDesenhar, repJuntar, repOutra, concEscolhe, concMudar, folhaExcelSemana, folhaExcelPeriodo, descFolha, setRondaOn, rvAgora, rvAddPart, rvTirar, rvGuardar, rvServico, rvCompleta, openRondas, rondaAbrir, rondaServico, openRonda, rondaMarca, rondaFiltrar, rondaGuardar, rondaImprimir, devolverExcesso, openAvisos, setTema, setVePrev, raImprimir, openResumoAno, printResumoAno, pnPasso, ccComecei, ccPausa, ccRetomar, ccTerminei, tempoRapido, openFatTec, fatPasso, fatAtualizar, setVeFat, printFat, pTog, dcSet, dcOutra, dcAbrir, dcMud, qStep, chipPick, zVer, mvJuntar, mvQ, mvQset, mvPreco, ftFiltro, rqResumo, rqVer, bSemana, notifsTodasLidas, rcConta, hAgora, openCondoFiltro, cf2Lista, openOrdensMais, openPrintMenu, otSecToggle, agLimparArm, openOt, openFolhaOc, focFechar, focNaoE, setSemCusto, setAcomp, openEqSec, openPainelCondo, openTile, updOt, ctPrintLoc, openLocStock, openStockTudo, openMovs, mvSet, mvMais, openRegContagem, rcSet, rcRever, rcGuardar, openContagem, ctTog, ctSet, printContagem, rqVoltar, openLotacao, guardarLotacao, mrSemana, openMinhaReq, printMinhaReq, openRequisicao, entregarRequisicao, printRequisicao, rqMudar, rqSemana, rqSet, cdmPor, agTec, agSugerir, agLimpar, agSemana, agSel, agPor, agCelula, agTirar, agDrop, agNaoAbrir, agNaoGuardar, agMarcar, agMarcarTipo, agMarcarGuardar, agMarcarTirar, condoSync, condoAbrir, avalAbrir, pedirOrc, setOrc, orcAprovar, orcRecusarAbrir, orcRecusar, fhModo, fhTog, fhDia, fhApagarSel, ftProcurar, jtAbrir, fecharTratada, openFecharTratadas, ftDesenhar, ftUma, ftTodas, ftFechar, markNotifsRead, batchUma, batchGrupo, batchTodas, go, tarefaRapida, setFolhaVer, printSemana, printPeriodo, fecharFolha, abrirFolha, openHora, hTot, guardarHora, apagarHora, openFolha, printFolha, openDeclaracao, printDeclaracao, setFolhaHoras, fhMover, mpkAbrir, mpkLista, mpkEscolher, geoInfo, geoAqui, guardarAqui, detetarPredio, mudarLocalMeteo, procLocalMeteo, escolherLocalMeteo, usarLocalizacaoMeteo, togAlmoco, mudarForn, procCondoF, sugMat, verPredio, openResumos, svcTab, setSoRegMat, poeServico, cdmVoltar, naoTerminado, setFalta, horaDia, limparHoras, tirarDia, maisDia, twDiasMud, onTempo, ajudaNotificacoes, origemEntrega, verAcessos, abrirAcessos, escolherCondo, setOculto, openDesativar, desativarPassar, setZonaResp, passarZona, atribuirPorZona, armMat, togMat, onGrpSel, mudarGrupo, empresaTexto, empresaGuardar, empresaLogo, openEntrega, apagarEntrega, confirmarApagarEntrega, guiaPronta, render, renderListOnly, openSheet, closeSheet, armDelete, filterCondoSel, onCondoChange,
+/* =====================================================================
+   Visual "Claro Grafite" (por agora só para o Daniel, ver NV): topo, Início por prioridades,
+   Ordens por urgência com a ordem aberta ao lado no PC, e cartão grande do técnico.
+   ===================================================================== */
+const NV_SIMB = `<span class="nv-simb"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 21V5a1 1 0 0 1 1-1h9a1 1 0 0 1 1 1v16M15 9h4a1 1 0 0 1 1 1v11M2 21h20M8 8h3M8 12h3"/><path d="M8.5 16.5l2.5-2.5"/><circle cx="12" cy="13" r="1.6"/></svg></span>`;
+function nvAplicar(){
+  const on = NV() || nvEntrada(), h = document.documentElement;
+  if(mode === "ok" && ME && NV() && lsGet("nv") !== 1) lsSet("nv", 1);
+  h.classList.toggle("nv", on);
+  h.classList.toggle("nv-ord", NV() && mode === "ok" && tab === "ordens");
+  h.classList.toggle("nv-eq", tab === "equipa");
+  const h1 = document.querySelector("header h1"); const f = h1 && h1.querySelector(".nv-flat");
+  if(h1 && on && !f) h1.insertAdjacentHTML("beforeend", `<img class="nv-flat" src="flat-logo.png" alt="FLAT Condomínios">`);
+  if(!on && f) f.remove();
+}
+// PC, separador Ordens: a janela da ordem fica encostada à direita da lista em vez de abrir por cima
+const nvMQ = window.matchMedia ? matchMedia("(min-width:1100px)") : { matches: false };
+const nvDoca = () => document.documentElement.classList.contains("nv-doca") && $("#scrim").classList.contains("open");
+function nvDocar(on){
+  on = !!on && NV() && tab === "ordens" && nvMQ.matches;
+  document.documentElement.classList.toggle("nv-doca", on); nvMarcar();
+}
+function nvMarcar(){ const on = nvDoca(); document.querySelectorAll("#lst .nvo").forEach(e => e.classList.toggle("sel", on && e.dataset.ot === String(sheetOrdem))); }
+// ao saltar de uma ordem para outra, grava já as notas que ainda estavam à espera
+function nvGuardarNotas(nova){
+  const a = sheetOrdem, tn = document.getElementById("t_notas");
+  if(!a || a === nova || !S.ots[a] || !tn || tn.disabled || tn.readOnly) return;
+  clearTimeout(notesTimer); if(tn.value !== (S.ots[a].notas || "")) updOt(a, { notas: tn.value }, true);
+}
+const nvAtraso = o => ativa(o) && !!o.data && o.data < today();
+const nvPlural = (n, a, b) => n === 1 ? a : b;
+const nvIniciais = n => { const x = String(n || "?").trim().split(/\s+/); return ((x[0] || "?")[0] + (x.length > 1 ? x[x.length - 1][0] : "")).toUpperCase(); };
+const nvEtiqueta = o => o.estado === "concluida" ? '<span class="nve feito">Concluída</span>' : o.estado === "curso" ? '<span class="nve curso">Em curso</span>' : o.estado === "orcamento" ? '<span class="nve">Orçamento</span>' : nvAtraso(o) ? '<span class="nve atraso">Em atraso</span>' : '<span class="nve">Aberta</span>';
+// linha de ordem: dia, prédio em destaque, o que é, pessoa e número
+function nvCard(o, semCondo, semTec){
+  const c = S.condos[condoOf(o)] || {}; const d = String((o.estado === "concluida" ? o.concluida : o.data) || "").slice(0, 10);
+  const [y, m, dd] = d.split("-"); const nf = (o.fotos || []).length;
+  const tit = `${o.agendaFixa ? "📌 " : ""}${isTrab(o) ? "<i class=ico-wrench></i>" : ""}${esc(o.titulo)}${isExt(o) ? " <i class=ico-lift></i>" : ""}`;
+  const pess = !IS_ADMIN || semTec ? "" : o.tecnico ? esc(nm(o.tecnico)) : `<span class="nvw">Por atribuir</span>${gecResp(o) ? " (Gecond: " + esc(gecResp(o)) + ")" : ""}`;
+  const urg = ativa(o) && isUrg(o) ? `<span class="nvw">${o.prioridade === "muito" ? "Muito urgente" : "Urgente"}</span>` : "";
+  const pe = [urg, pess, numOt(o) ? "n.º&nbsp;" + esc(numOt(o)) : "", nf ? `<i class=ico-camera></i>${nf}` : ""].filter(Boolean).join(" · ");
+  const pred = semCondo ? "" : c.nome ? `${esc(c.nome)}${c.codigo ? ` <span class="cod">${esc(c.codigo)}</span>` : ""}` : "Sem condomínio";
+  return `<div class="nvo${nvAtraso(o) ? " atraso" : ""}${nvDoca() && sheetOrdem === o.id ? " sel" : ""}" data-ot="${o.id}" onclick="openOt('${o.id}')"><span class="dia">${d ? `${+dd}<small>${MES_CURTO[+m - 1]}${y !== today().slice(0, 4) ? " " + y.slice(2) : ""}</small>` : "<small>sem data</small>"}</span><span class="tx">${pred ? `<b>${pred}</b><span class="oq">${tit}</span>` : `<b>${tit}</b>`}<span class="qm">${pe}</span></span>${nvEtiqueta(o)}</div>`;
+}
+const nvLista = (l, a, b) => `<div class="ocl">${l.map(o => nvCard(o, a, b)).join("")}</div>`;
+const nvPri = o => ({ muito: 0, alta: 1 })[o.prioridade] ?? 2;
+// grupos por urgência. Em "Pendentes" os atrasados mostram só os primeiros, para hoje e os próximos dias não ficarem lá no fundo
+const NV_ATR = 8;
+function nvGrupos(lista, semCondo, semTec, curto, verMais){
+  const t = today(), porData = (a, b) => (a.data || "9999").localeCompare(b.data || "9999") || nvPri(a) - nvPri(b);
+  const at = lista.filter(nvAtraso).sort((a, b) => nvPri(a) - nvPri(b) || porData(a, b)), pt = lista.filter(o => ativa(o) && !nvAtraso(o)).sort(porData);
+  const lim = addDays(t, -30), g = [];
+  if(curto) g.push(["Em atraso", at, NV_ATR]);
+  else { g.push(["Em atraso até 30 dias", at.filter(o => o.data >= lim)]); g.push(["Em atraso há mais de 30 dias", at.filter(o => o.data < lim)]); }
+  g.push(["Hoje", pt.filter(o => o.data === t)], ["Próximos dias", pt.filter(o => o.data > t)], ["Sem data", pt.filter(o => !o.data)], ["À espera de orçamento", lista.filter(o => o.estado === "orcamento")], ["Concluídas", lista.filter(o => o.estado === "concluida")]);
+  let resta = listMax, h = "", falta = 0;
+  for(const [tit, l, max] of g){
+    if(!l.length) continue;
+    const n = Math.min(l.length, max || l.length, Math.max(0, resta)); resta -= n;
+    if(n) h += `<h3>${tit} <span>${l.length}</span></h3>${nvLista(l.slice(0, n), semCondo, semTec)}`;
+    if(max && l.length > n && n) h += `<button class="nv-mais" onclick="${verMais}">Ver as ${l.length} em atraso</button>`;
+    else falta += l.length - n;
+  }
+  return h + (falta ? `<div class="actions" style="justify-content:center;margin:12px 0"><button class="btn" onclick="listMax+=100;renderListOnly()">Mostrar mais (${falta} restantes)</button></div>` : "");
+}
+function nvInicio({ t, ots, porAtribuir, tecs, tl, L, linha }){
+  const atr = ots.filter(nvAtraso), orc = ots.filter(o => o.estado === "orcamento").sort((a, b) => (a.criada || "").localeCompare(b.criada || "")), cur = sortOts(ots.filter(o => o.estado === "curso"));
+  window.__nvPA = L.filter(x => x.includes("openTile('pa:"));
+  const resto = L.filter(x => !x.includes("openTile('pa:") && !x.includes("openTile('orc:todos')"));
+  const num = (n, tit, sub, onc, red) => `<button class="nvp" onclick="${onc}"><span class="n${red && n ? " r" : ""}">${n}</span><span class="t"><b>${tit}</b><small>${sub}</small></span><span class="chev">›</span></button>`;
+  const urgPA = porAtribuir.filter(isUrg).length, a30 = atr.filter(o => o.data < addDays(t, -30)).length, dOrc = orc.length && orc[0].criada ? diffDays(t, orc[0].criada) : 0;
+  const pri = num(porAtribuir.length, "Por atribuir", porAtribuir.length ? (urgPA ? `${urgPA} ${nvPlural(urgPA, "urgente", "urgentes")}` : "Toque para atribuir") : "Está tudo atribuído", porAtribuir.length ? "openNvAtribuir()" : "techF='-';otFilter='ativas';otOrig='';go('ordens')", true)
+    + num(atr.length, "Em atraso", atr.length ? (a30 ? `${a30} há mais de 30 dias` : "Todas dos últimos 30 dias") : "Nada em atraso", "techF='';otOrig='';condoF='';otFilter='atraso';go('ordens')", true)
+    + num(orc.length, nvPlural(orc.length, "Orçamento por aprovar", "Orçamentos por aprovar"), orc.length ? (dOrc > 1 ? `O mais antigo há ${dOrc} dias` : "Toque para ver") : "Nenhum à espera", orc.length ? "openTile('orc:todos')" : "techF='';otOrig='';otFilter='orcamento';go('ordens')");
+  const curso = cur.slice(0, 5).map(o => { const c = S.condos[condoOf(o)] || {}; return `<button class="nvp" onclick="openOt('${o.id}')"><span class="av">${esc(o.tecnico ? nvIniciais(nm(o.tecnico)) : "?")}</span><span class="t"><b>${esc(c.nome || "Sem condomínio")}</b><small>${esc(o.tecnico ? nm(o.tecnico) : "Por atribuir")} · ${esc(o.titulo)}</small></span><span class="nve${nvAtraso(o) ? " atraso" : ""}">${fmtCurta(o.data)}</span></button>`; }).join("");
+  const nome = ((S.equipa[ME] || {}).nome || "").split(" ")[0];
+  return `<div class="pnov nvi"><h2><span>Olá${nome ? ", " + esc(nome) : ""}<small>${dataLonga(t)}</small></span><button class="btn pri" onclick="editOt()">+ Nova<span class="so-pc">&nbsp;ocorrência</span></button></h2>${avisosEquipa()}${installBanner()}${pushBanner()}${copiaBanner()}${smsAviso()}${folhaOcBanner()}${meteoAviso()}
+  <div class="pdash"><div><h3>Precisa de si</h3><div class="nvl">${pri}</div>
+    ${cur.length ? `<h3>Em curso <span>${cur.length}</span></h3><div class="nvl">${curso}</div>${cur.length > 5 ? `<button class="nv-mais" onclick="techF='';otOrig='';otFilter='curso';go('ordens')">Ver as ${cur.length} em curso</button>` : ""}` : ""}${visitasAdmBloco()}</div>
+  <div><h3>Técnicos</h3>${tecs.length ? `<div class="pf-list">${tl}</div>` : emptyBox("Ainda não há técnicos. Crie as contas no separador <b>Equipa</b>.")}
+    ${resto.length ? `<h3>Acompanhar</h3><div class="pf-list">${resto.join("")}</div>` : ""}
+    <h3>Imprimir e registar</h3><div class="nv-imp"><button onclick="openBatchPrint()">Relatórios da semana</button><button onclick="openPendPrint()">Em aberto por técnico</button><button onclick="openSaidaDireta()">Entrega de material</button><button onclick="openResumos()">Resumos</button></div></div></div></div>`;
+}
+function openNvAtribuir(){ openSheet("Por atribuir", `<div class="pf-list">${(window.__nvPA || []).join("")}</div>`); }
+function nvOrdens(c, { estC, filtros, gs, ks, semTec }){
+  const lista = otGrp ? gs[otGrp] : c.list;
+  return `<div class="pnov ordn"><h2>Ordens <span style="display:flex;gap:6px"><button class="btn sm" onclick="openOrdensMais()" aria-label="Mais ações">•••</button><button class="btn pri sm" onclick="editOt()">+ Nova</button></span></h2>
+  <input class="search" placeholder="Procurar por nº, título, prédio, zona…" value="${esc(q)}" oninput="q=this.value;renderListOnly()">
+  ${otOrig === "entr" ? "" : `<div class="fchips">${estC.map(([k, l, n]) => fChip(otFilter === k, `otFilter='${k}';listMax=50;render()`, l, n, k === "atraso")).join("")}</div>`}
+  ${filtros}
+  <div id="lst">${lista && lista.length ? nvGrupos(lista, !!condoF, semTec, otFilter !== "atraso" && !q, "otFilter='atraso';listMax=50;render();document.getElementById('app').scrollTop=0") : emptyBox(c.any ? "Nenhuma ordem corresponde ao filtro." : "Ainda não há ordens de trabalho.")}</div></div>`;
+}
+/* ---------- técnico: trabalho seguinte num cartão grande ---------- */
+const ccDe = (id, tec) => tec === ME ? ccLer(id) : null;
+function nvTecBloco(tec, ver){
+  const t = today(), minhas = Object.values(S.ots).filter(o => o.tecnico === tec && !isEntrega(o) && !rondaVisita(o));
+  const plano = !!(S.equipa[tec] || {}).vePlano && minhas.some(o => ativa(o) && o.agendaDia && o.agendaDia <= t);
+  const pend = plano ? minhas.filter(o => ativa(o) && o.agendaDia && o.agendaDia <= t).sort((a, b) => a.agendaDia.localeCompare(b.agendaDia) || (a.agendaOrdem || 0) - (b.agendaOrdem || 0))
+    : minhas.filter(o => ativa(o) && (!o.data || o.data <= t)).sort((a, b) => nvPri(a) - nvPri(b) || (a.data || "9999").localeCompare(b.data || "9999"));
+  const feitas = minhas.filter(o => o.estado === "concluida" && o.concluida === t);
+  const aberto = pend.find(o => { const c = ccDe(o.id, tec); return c && !c.f; }) || minhas.find(o => { const c = ativa(o) && ccDe(o.id, tec); return c && !c.f; });
+  const o = aberto || pend[0]; const cc = o && ccDe(o.id, tec); const anda = cc && !cc.f, pausa = anda && ccPausado(cc);
+  const act = js => ver ? "nvSoVer()" : js; const c = o ? S.condos[condoOf(o)] || {} : {};
+  const depois = pend.filter(x => x !== o);
+  const h = o ? `<div class="nvh${anda ? " curso" : ""}"><div class="q"><span>${pausa ? "Em pausa desde as " + esc(ccPausas(cc).slice(-1)[0].i) : anda ? "A trabalhar desde as " + esc(cc.i) : "A seguir"}</span>${!anda && nvAtraso(o) ? '<span class="nve atraso">Em atraso</span>' : ""}</div>
+    <div class="p">${esc(c.nome || "Sem condomínio")}</div>${c.morada ? `<div class="m">${esc(c.morada)}</div>` : ""}<div class="o">${esc(o.titulo)}</div>
+    ${anda ? `<button class="btn ok" onclick="${act(`nvTerminei('${o.id}')`)}"><i class=ico-check></i>Terminei</button><div class="par"><button class="btn" onclick="${act(`${pausa ? "ccRetomar" : "ccPausa"}('${o.id}');render()`)}">${pausa ? "Retomar" : "Pausa"}</button><button class="btn" onclick="${act(`openOt('${o.id}')`)}">Ver ordem</button></div>`
+      : `<button class="btn pri" onclick="${act(`ccComecei('${o.id}');render()`)}">Comecei</button><div class="par">${rotaUrl(c) ? `<a class="btn" href="${rotaUrl(c)}" target="_blank" rel="noopener"><i class=ico-pin></i>Ir</a>` : ""}<button class="btn" onclick="${act(`openOt('${o.id}')`)}">Ver ordem</button></div>`}
+    ${plano && !anda ? `<button class="nao" onclick="${act(`agNaoAbrir('${o.id}')`)}">Não consegui</button>` : ""}</div>` : `<div class="nvh"><div class="p" style="margin:0">Nada para hoje</div><div class="o" style="margin-bottom:0">${feitas.length ? `Hoje já ${nvPlural(feitas.length, "fechou 1 ordem", "fechou " + feitas.length + " ordens")}.` : "Não tem ordens para hoje nem em atraso."}</div></div>`;
+  const li = l => ver ? nvLista(l, false, true).replace(/onclick="openOt\([^"]*"/g, 'onclick="nvSoVer()"') : nvLista(l, false, true);
+  return `${h}${depois.length ? `<h3>Depois <span>${depois.length}</span></h3>${li(depois.slice(0, 8))}${depois.length > 8 ? `<button class="nv-mais" onclick="${act("otFilter='hoje';go('ordens')")}">Ver as ${depois.length}</button>` : ""}` : ""}${feitas.length ? `<h3>Feitas hoje <span>${feitas.length}</span></h3>${li(feitas)}` : ""}`;
+}
+function nvSoVer(){ toast("Isto é só para ver: não mexe nas ordens."); }
+// Terminei: abre a ordem, põe as horas e fica pronta para escrever o que foi feito e concluir
+function nvTerminei(id){ openOt(id); setTimeout(() => { ccTerminei(id); const n = document.getElementById("t_notas"); if(n) n.scrollIntoView({ block: "center" }); }, 120); }
+function nvTecInicio(){
+  const t = today(), nome = ((S.equipa[ME] || {}).nome || "").split(" ")[0];
+  const prox = otsSorted().filter(o => ativa(o) && o.data && o.data > t);
+  return `<div class="pnov nvi tecn"><h2><span>Olá${nome ? ", " + esc(nome) : ""}<small>${dataLonga(t)}</small></span><button class="btn" onclick="openTrabalho()">+ Registar</button></h2>${avisosEquipa()}${meteoAviso()}${avisosTec()}${visitaBloco()}${rondaBloco()}${nvTecBloco(ME, false)}
+    ${prox.length ? `<h3>Próximos dias <span>${prox.length}</span></h3>${nvLista(prox.slice(0, 8), false, true)}${prox.length > 8 ? `<button class="nv-mais" onclick="otFilter='proximas';go('ordens')">Ver as ${prox.length}</button>` : ""}` : ""}
+    ${folhaBloco()}<h3>Material</h3><div class="nv-imp"><button onclick="openMinhaReq()">Requisição da semana</button>${VE_PLANO() ? `<button onclick="agMarcar()">Pôr no plano</button>` : ""}</div></div>`;
+}
+let nvTecSel = "";
+function openNvTec(id){
+  const l = tecnicos().filter(x => x.papel === "tec"); if(!l.length){ toast("Ainda não há técnicos."); return; }
+  if(id) nvTecSel = id; if(!l.some(x => x.id === nvTecSel)) nvTecSel = l.map(x => [Object.values(S.ots).filter(o => o.tecnico === x.id && ativa(o)).length, x.id]).sort((a, b) => b[0] - a[0])[0][1];
+  openSheet("Ecrã do técnico", `<div class="fchips">${l.map(x => fChip(x.id === nvTecSel, `openNvTec('${x.id}')`, esc((x.nome || "").split(" ").slice(0, 2).join(" ")))).join("")}</div><p class="mini">Com as ordens verdadeiras, mas só para ver. Os técnicos continuam com o ecrã de sempre.</p><div class="nvi">${nvTecBloco(nvTecSel, true)}</div>`);
+}
+
+Object.assign(window, { openNvAtribuir, openNvTec, nvSoVer, nvTerminei, openAtualizarCdm, acLer, acMarca, acApagar, acEsconder, acRepor, acGravar, smsLer, smsInfo, smsTel, cdmNovo, smsCancelar, openSms, smsLigar, smsTeste, smsChave, avisoFechar, mvQuemAuto, printMovFolha, repDesenhar, repJuntar, repOutra, concEscolhe, concMudar, folhaExcelSemana, folhaExcelPeriodo, descFolha, setRondaOn, rvAgora, rvAddPart, rvTirar, rvGuardar, rvServico, rvCompleta, openRondas, rondaAbrir, rondaServico, openRonda, rondaMarca, rondaFiltrar, rondaGuardar, rondaImprimir, devolverExcesso, openAvisos, setTema, setVePrev, raImprimir, openResumoAno, printResumoAno, pnPasso, ccComecei, ccPausa, ccRetomar, ccTerminei, tempoRapido, openFatTec, fatPasso, fatAtualizar, setVeFat, printFat, pTog, dcSet, dcOutra, dcAbrir, dcMud, qStep, chipPick, zVer, mvJuntar, mvQ, mvQset, mvPreco, ftFiltro, rqResumo, rqVer, bSemana, notifsTodasLidas, rcConta, hAgora, openCondoFiltro, cf2Lista, openOrdensMais, openPrintMenu, otSecToggle, agLimparArm, openOt, openFolhaOc, focFechar, focNaoE, setSemCusto, setAcomp, openEqSec, openPainelCondo, openTile, updOt, ctPrintLoc, openLocStock, openStockTudo, openMovs, mvSet, mvMais, openRegContagem, rcSet, rcRever, rcGuardar, openContagem, ctTog, ctSet, printContagem, rqVoltar, openLotacao, guardarLotacao, mrSemana, openMinhaReq, printMinhaReq, openRequisicao, entregarRequisicao, printRequisicao, rqMudar, rqSemana, rqSet, cdmPor, agTec, agSugerir, agLimpar, agSemana, agSel, agPor, agCelula, agTirar, agDrop, agNaoAbrir, agNaoGuardar, agMarcar, agMarcarTipo, agMarcarGuardar, agMarcarTirar, condoSync, condoAbrir, avalAbrir, pedirOrc, setOrc, orcAprovar, orcRecusarAbrir, orcRecusar, fhModo, fhTog, fhDia, fhApagarSel, ftProcurar, jtAbrir, fecharTratada, openFecharTratadas, ftDesenhar, ftUma, ftTodas, ftFechar, markNotifsRead, batchUma, batchGrupo, batchTodas, go, tarefaRapida, setFolhaVer, printSemana, printPeriodo, fecharFolha, abrirFolha, openHora, hTot, guardarHora, apagarHora, openFolha, printFolha, openDeclaracao, printDeclaracao, setFolhaHoras, fhMover, mpkAbrir, mpkLista, mpkEscolher, geoInfo, geoAqui, guardarAqui, detetarPredio, mudarLocalMeteo, procLocalMeteo, escolherLocalMeteo, usarLocalizacaoMeteo, togAlmoco, mudarForn, procCondoF, sugMat, verPredio, openResumos, svcTab, setSoRegMat, poeServico, cdmVoltar, naoTerminado, setFalta, horaDia, limparHoras, tirarDia, maisDia, twDiasMud, onTempo, ajudaNotificacoes, origemEntrega, verAcessos, abrirAcessos, escolherCondo, setOculto, openDesativar, desativarPassar, setZonaResp, passarZona, atribuirPorZona, armMat, togMat, onGrpSel, mudarGrupo, empresaTexto, empresaGuardar, empresaLogo, openEntrega, apagarEntrega, confirmarApagarEntrega, guiaPronta, render, renderListOnly, openSheet, closeSheet, armDelete, filterCondoSel, onCondoChange,
   doLogin, logout, enablePush, openPerfil, openPerfilDados, openPerfilAss, openPerfilPw, savePerfil, changePw, newUser, createUser, openPessoa, savePessoa, resetPw, setAtivo, copyText,
   exportJSON, exportCSV, openNotifs, editCondo, saveCondo, delCondo, openCondo, editEquip, saveEquip, delEquip, openEquip,
   editPlan, savePlan, openPlan, genFromPlan, editOt, saveOt, assignOt, setEstado, toggleCk, addPart, rmPart, onNotes, onTempo,
