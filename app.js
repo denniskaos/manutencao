@@ -6327,9 +6327,9 @@ function spkPos(p, b){
   const r = b.getBoundingClientRect(); const W = Math.min(p.classList.contains("dcal") ? 300 : Math.max(r.width + 24, 240), innerWidth - 16); p.style.width = W + "px";
   p.style.left = Math.max(8, Math.min(r.left - 12, innerWidth - W - 8)) + "px";
   const vv = window.visualViewport, H = vv ? Math.min(innerHeight, vv.height + vv.offsetTop) : innerHeight;
-  const abaixo = H - r.bottom - 12, h = Math.min(p.scrollHeight, 340);
-  if(abaixo >= Math.min(h, 220) || abaixo >= r.top){ p.style.top = (r.bottom + 6) + "px"; p.style.maxHeight = Math.max(160, Math.min(340, abaixo)) + "px"; }
-  else { p.style.maxHeight = Math.min(340, r.top - 14) + "px"; p.style.top = (r.top - 6 - Math.min(h, r.top - 14)) + "px"; }
+  const abaixo = H - r.bottom - 12, cal = p.classList.contains("dcal"), h = Math.min(p.scrollHeight + 2, cal ? 380 : 340);   // o calendário tem de caber inteiro: senão abre para cima
+  if(abaixo >= (cal ? h : Math.min(h, 220)) || abaixo >= r.top){ p.style.top = (r.bottom + 6) + "px"; p.style.maxHeight = Math.max(160, Math.min(cal ? 380 : 340, abaixo)) + "px"; }
+  else { p.style.maxHeight = Math.min(cal ? 380 : 340, r.top - 14) + "px"; p.style.top = (r.top - 6 - Math.min(h, r.top - 14)) + "px"; }
 }
 function spkSync(s){ const b = s.__pkb; if(!b) return; const o = s.options[s.selectedIndex]; const t = o ? o.textContent : ""; if(b.firstChild.textContent !== t) b.firstChild.textContent = t;
   b.disabled = s.disabled; if(s.classList.contains("fc")){ const c = s.className + " dd spkb"; if(b.className !== c) b.className = c; } }

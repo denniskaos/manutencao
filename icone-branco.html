@@ -25,15 +25,35 @@ img{width:120px;border-radius:27px;border:1px solid #4a5057}
 h1{font-size:22px;margin:20px 0 8px;text-align:center}
 ol{max-width:340px;padding-left:24px;margin:12px 0}
 li{margin:12px 0}
+[hidden]{display:none!important}
+#pc{display:flex;flex-direction:column;align-items:center}
+#inst{font:inherit;font-weight:600;color:#1d2125;background:#fff;border:0;border-radius:12px;padding:14px 28px;margin-top:12px;cursor:pointer}
 </style>
 </head>
 <body>
 <img src="icone3-180.png" alt="Ícone branco da Manutenção">
 <h1>Instalar com o ícone branco</h1>
-<ol>
+<ol id="ios">
 <li>Toca em <b>Partilhar</b>, no Safari.</li>
 <li>Escolhe <b>Adicionar ao ecrã principal</b>.</li>
 <li>Confirma que o ícone está branco e toca em <b>Adicionar</b>.</li>
 </ol>
+<div id="pc" hidden>
+<button type="button" id="inst" hidden>Instalar a app</button>
+<ol>
+<li>Se a app antiga ainda estiver instalada, abre-a, carrega nos <b>três pontos</b> em cima e escolhe <b>Desinstalar</b>.</li>
+<li>Volta a esta página, atualiza-a e carrega em <b>Instalar a app</b>.</li>
+<li>Se o botão não aparecer: três pontos do navegador → no Chrome, <b>Transmitir, guardar e partilhar → Instalar página como app</b>; no Edge, <b>Mais ferramentas → Aplicações → Instalar este site como aplicação</b>.</li>
+</ol>
+</div>
+<script>
+const ios = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+document.getElementById("ios").hidden = !ios; document.getElementById("pc").hidden = ios;
+let pedido = null; const bt = document.getElementById("inst");
+addEventListener("beforeinstallprompt", e => { e.preventDefault(); pedido = e; bt.hidden = false; });
+bt.addEventListener("click", async () => { if(!pedido) return; pedido.prompt(); await pedido.userChoice; pedido = null; bt.hidden = true; });
+// ao instalar, o navegador passa esta página para a janela da app: abre logo a app
+matchMedia("(display-mode: standalone)").addEventListener("change", e => { if(e.matches) location.replace("./"); });
+</script>
 </body>
 </html>
