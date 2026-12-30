@@ -1,6 +1,6 @@
 // Service worker: permite instalar a aplicação e receber notificações.
-const CACHE = "manutencao-v339";
-const SHELL = ["./", "./index.html", "./app.js?v=339", "./config.js?v=339", "./manifest.webmanifest", "./icone2-192.png", "./icone2-512.png", "./icone3-180.png", "./icone3-192.png", "./flat-logo.png"];
+const CACHE = "manutencao-v340";
+const SHELL = ["./", "./index.html", "./app.js?v=340", "./config.js?v=340", "./manifest.webmanifest", "./icone2-192.png", "./icone2-512.png", "./icone3-180.png", "./icone3-192.png", "./flat-logo.png"];
 
 self.addEventListener("install", e => {
   e.waitUntil(caches.open(CACHE).then(c => c.addAll(SHELL.map(x => new Request(x, { cache: "reload" })))).catch(() => {}));
